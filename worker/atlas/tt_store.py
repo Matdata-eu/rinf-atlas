@@ -1,4 +1,4 @@
-"""Keep a TripleTrail server in step with the mirror (phase 1 of docs/tripletrail-migration.md).
+"""Keep a TripleTrail server in step with the mirror (docs/tripletrail-migration.md: for comparing while 2.0 is built).
 
 When `ATLAS_TRIPLETRAIL_URL` is set, every environment has a dataset of the same name on that
 TripleTrail server (`tripletrail serve --dataset prod --dataset uat --union-default-graph '*'`),

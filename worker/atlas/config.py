@@ -101,7 +101,7 @@ class Settings:
     # Features per batch an export reads from the index (small values are for tests).
     export_batch: int = 500
     eratv: "Eratv" = field(default_factory=lambda: Eratv())
-    # TripleTrail server kept in step with the mirror (docs/tripletrail-migration.md, phase 1):
+    # TripleTrail server kept in step with the mirror (docs/tripletrail-migration.md: for comparing while 2.0 is built):
     # empty = off. Each environment is the dataset of its key on that server.
     tripletrail_url: str = ""
     tripletrail_token: str = ""

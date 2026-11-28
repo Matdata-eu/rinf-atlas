@@ -114,7 +114,7 @@ services:
     depends_on:
       - api
 
-  # TripleTrail (docs/tripletrail-migration.md, phase 1): the same data as PostGIS, one dataset
+  # TripleTrail (docs/tripletrail-migration.md: for comparing while 2.0 is built): the same data as PostGIS, one dataset
   # per environment and a named graph per ERA graph, filled by the worker. Its map, OGC API and
   # SPARQL are on 127.0.0.1:${ATLAS_TRIPLETRAIL_PORT:-7878} for comparing; the atlas UI still
   # uses PostGIS. Opt-in: docker compose --profile tripletrail up -d

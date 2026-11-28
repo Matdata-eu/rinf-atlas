@@ -1,6 +1,6 @@
 # Moving RINF Atlas to TripleTrail
 
-Status: plan; phase 1 is implemented (2026-11-28). The figures come from TripleTrail 0.2.0 and
+Status: plan, on hold until tripletrail#436 to #439 are done (2026-11-28). The figures come from TripleTrail 0.2.0 and
 `main`, on the same 8 PROD infrastructure managers (DE, FR, AT, CH, BE, NL, LU, NO: 616,026
 elements), 4 cores.
 
@@ -25,15 +25,15 @@ flowchart LR
     W[worker<br/>poll, download, validate, exports, ERATV]
     TT[(tripletrail<br/>one dataset per environment,<br/>a named graph per ERA graph)]
     API[api<br/>vehicle check, line profile, scorecard,<br/>exports, datasets, quality, ERATV, layers]
-    ST[(state<br/>jobs, exports, dataset status, ERATV)]
+    ST[(tripletrail dataset atlas<br/>jobs, exports, dataset status, ERATV)]
     WEB[web<br/>nginx + MapLibre UI]
   end
   EXP --> W
   GDB -- graph downloads --> W
   W -- GSP PUT/DELETE, shapes, reports --> TT
-  W <--> ST
+  W -- SPARQL updates --> ST
   API -- SPARQL --> TT
-  API <--> ST
+  API -- SPARQL --> ST
   WEB -- /api --> API
   WEB -- /tt: tiles, facets, search, OGC, describe --> TT
 ```
@@ -70,88 +70,133 @@ That is about 2,500 lines of Python and SQL and 10 GB of disk on PROD (6.9 GB mi
 | Unlocated counts, extent of a state | n/a | **missing (#439)** |
 | Record facets (train length, braking) | left out by import-atlas | **missing (#439)** |
 | SHACL validation | `tripletrail validate`, messages filled | ready (already used since #103) |
-| Describe | describe pages from rinf-describe shapes, local | ready; the atlas's live ERA describe can stay |
+| Describe and graph view | local SPARQL, or describe pages from rinf-describe's shapes | ready, about 100 times faster than ERA (below) |
 
-## Phases
+## No migration: a new version next to the old one
 
-Each phase ships on its own and leaves a working atlas.
+The TripleTrail atlas is a new major version (2.0), not an upgrade of a running instance:
+- it has its own compose project (`name: rinf-atlas-2`), volumes and port;
+- it fills itself from ERA, which takes a few minutes per environment;
+- an operator runs both versions side by side and points the public name at 2.0 once it is
+  ready, then removes the 1.x stack with its volumes;
+- there is no upgrade path, no data migration and no compatibility layer: no redirect of
+  `/api/ogc`, no copy of export jobs or ERATV harvests.
 
-### Phase 1: TripleTrail beside PostGIS (this PR)
+Links into the app (the `#…` state in [urls.md](urls.md)) keep working, because the web app
+reads the same state. 1.x keeps getting fixes on a branch until 2.0 replaces it.
 
-- A `tripletrail` service in `docker-compose.yml` (image `ghcr.io/matdata-eu/tripletrail:0.2.0`),
-  one on-disk dataset per environment, union default graph, opt-in through the compose profile
-  `tripletrail`. Its UI and APIs are bound to `127.0.0.1` by default.
-- The worker writes every graph it mirrors to TripleTrail too (`ATLAS_TRIPLETRAIL_URL`): a GSP
-  `PUT` of the downloaded file, a `DELETE` for a removed graph. After the shapes change it
-  installs them as the dataset's own shape set (`import-atlas`, with the generated layers hidden).
-  A failure there is logged and retried on the next cycle. It never fails the sync, so PostGIS
-  stays authoritative.
-- `atlas tripletrail-sync [--env E]` copies the whole mirror into TripleTrail once, for an
-  existing instance. The worker remembers what it wrote (`{env}.tripletrail.json` next to the
-  mirror) and starts over when `ATLAS_TRIPLETRAIL_URL` changes. It cannot see that a server lost
-  its data (a removed `tripletrail` volume): run `atlas tripletrail-sync --force` then.
-- The worker image ships TripleTrail 0.2.0 (also the SHACL validator).
+The copy to TripleTrail that 1.x's worker can make (`ATLAS_TRIPLETRAIL_URL`, `atlas
+tripletrail-sync`, merged in #110) stays as it is. It is useful for comparing the two on the same
+data while 2.0 is built, and 2.0's worker reuses its `tt_store.TripleTrail` client.
 
-Nothing in the UI changes. Operators can open TripleTrail's own map and OGC API on the same data
-and compare.
+## What 2.0 is made of
 
-### Phase 2: the map from TripleTrail (after #436 to #439)
+| Service | Role |
+|---|---|
+| `tripletrail` | `ghcr.io/matdata-eu/tripletrail`, pinned. One dataset per environment (`prod`, `uat`), union default graph, a named graph per ERA graph, the facet shapes as its shape set, a named graph per validation report. Plus the dataset `atlas` for the app's own state (below). Writes and admin requests need a token. |
+| `worker` | Python. It polls the ERA explorer and downloads each changed graph, then writes it with a GSP `PUT` (a `DELETE` when it goes). It validates with `tripletrail validate` and stores the report. It runs export jobs from SPARQL and harvests ERATV. No Oxigraph, no psycopg. |
+| `api` | FastAPI, only what TripleTrail doesn't do: the vehicle check, line profile, scorecard, exports queue and files, datasets and data quality, ERATV, extra layers, `envs`/`meta`. It reads over SPARQL. |
+| `web` | The same MapLibre app. `api.ts` sends facets, search, tiles, colouring, extent and the feature panel to TripleTrail through nginx (`/tt/`, read-only paths only), the rest to `/api`. |
 
-- nginx proxies `/tt/` to TripleTrail, read-only: only `GET` on `/{env}/tiles/`, `/{env}/ogc/`
-  and `/{env}/describe`. Writes and `/$/` stay on the internal network, and the server runs with
-  `--auth-config` so only the worker can write.
-- `web/src/api.ts` sends facets, search, tiles, colouring, extent and the feature panel to
-  TripleTrail. One small module (`tt.ts`) maps the atlas query state onto TripleTrail's
-  parameters:
-  - `classes` becomes `collection=`;
-  - a plain filter key becomes `{key}=` and a `class/key` filter becomes `{class}.{key}=`;
-  - range `min`/`max` becomes `.min`/`.max`;
-  - `graphs` becomes `graph=`, `bbox` becomes `bbox=` and `q` becomes `q=`;
-  - `all_zoom` becomes the new parameter from #439.
-- The vehicle check and other id-based colouring switch from PostGIS ids to TripleTrail's MVT
-  feature ids: the low 40 bits of the IRI's FNV-1a hash, which the API can compute. Above z8
-  tiles carry the `iri` too.
-- The OGC API moves to `/tt/{env}/ogc`. `/api/ogc` answers `308` there for a release, so QGIS
-  connections keep working.
-- The links in `urls.md` stay as they are: the state in the `#` part is unchanged.
+The atlas query state maps onto TripleTrail's parameters in one module (`web/src/tt.ts`):
+- `classes` becomes `collection=`;
+- a plain filter key becomes `{key}=`, and a `class/key` filter becomes `{class}.{key}=`;
+- range `min`/`max` becomes `.min`/`.max`;
+- `graphs` becomes `graph=`, `bbox` becomes `bbox=` and `q` becomes `q=`;
+- `all_zoom` becomes the parameter that #439 adds.
 
-### Phase 3: PostGIS and the mirror go
+The vehicle check colours sections by TripleTrail's MVT feature id: the low 40 bits of the IRI's
+FNV-1a hash, which the API computes. From z8 tiles also carry the `iri`.
 
-- The remaining API features read TripleTrail over SPARQL instead of `feature.facets`:
-  - **vehicle check:** the compiled profile becomes one SPARQL `SELECT` per check over tracks and
-    sections, or a computed facet. This is the riskiest part for speed, so it needs its own
-    measurement against today's 1 query per profile;
-  - **line profile:** sections via `opStart`/`opEnd`. Routing can use TripleTrail's `pgr`
-    services or stay in Python on a cached edge list;
-  - **scorecard;**
-  - **lines search.**
-- Exports read `CONSTRUCT`/`SELECT` from TripleTrail instead of the mirror: same recipes, same
-  fingerprints.
-- Validation reports go to a named graph per dataset (`urn:atlas:quality:{graph}`). One
-  `tts:qualityReport` graph collects the results, so the map's quality facet comes from
-  TripleTrail.
-- Operational state moves out of PostgreSQL. That covers dataset status, ingest runs, jobs,
-  export jobs and ERATV requests and types. See the open decision below.
-- `db` leaves `docker-compose.yml`. An upgrade note explains how to drop the `pgdata` and
-  `mirror` volumes.
+## The app's own state in TripleTrail
+
+Jobs, export jobs, dataset status, ingest runs and ERATV live in a third TripleTrail dataset,
+`atlas`, next to `prod` and `uat`. There is no SQL database.
+
+- **Records with shapes.** Each kind is a class with a node shape in the `atlas` dataset's own
+  shape set:
+  - `atlas:Job` (kind, env, status, times);
+  - `atlas:ExportJob` (state, format, progress, file name, expiry);
+  - `dcat:Dataset` per ERA graph (fingerprint, status, triples, error, explorer metadata), with an
+    `atlas:Validation` for its last check (counts, status, shapes used, report graph);
+  - `atlas:IngestRun`;
+  - the ERATV types, which are already RDF (the converter's output), plus `atlas:EratvRequest`.
+
+  TripleTrail's REST API (`/atlas/api/v1/{class}`) then reads and writes them as JSON. A write is
+  checked against the shapes first and refused with 422, which replaces the `CHECK`s of
+  `init.sql`.
+- **Queues.** A worker claims a job with one SPARQL update, which TripleTrail runs as one
+  transaction, so two workers never take the same job. The update's `WHERE` picks the oldest
+  queued job in a sub-select (`ORDER BY ?created LIMIT 1`), deletes its `atlas:status "queued"`
+  and inserts `"running"` with `atlas:claimedBy` the worker's id. The worker then reads back the
+  job it claimed.
+- **Not in a triple store.** The export files stay on a shared volume, as today. Only their
+  metadata is in `atlas`. The validation reports go into the environment's dataset, as the named
+  graph `urn:atlas:quality:{graph}`, so the map's quality facet (`tts:qualityReport`) reads them
+  where the data is.
+- **Kept small.** Finished jobs and expired exports are deleted by the worker after the retention
+  period, as today. The dataset holds thousands of triples, not millions.
+- **A bonus.** The dataset catalogue is real DCAT. TripleTrail can serve it read-only
+  (`/atlas/api/v1/Dataset`, or SPARQL) as an open catalogue of what the atlas has indexed, with no
+  extra code.
+
+The risk is the job queue's write rate: a progress update every batch of an export. If that
+proves slow, progress can stay in the worker's memory and be written every few seconds.
+
+## Describe from TripleTrail too
+
+1.x describes an element and draws its graph view live from ERA's GraphDB, the one call that
+reaches ERA. With every graph in TripleTrail, 2.0 answers these locally. On an operational point
+of Infrabel (67 triples, the same set as ERA's):
+
+| | ERA (GraphDB) | TripleTrail |
+|---|---|---|
+| outgoing triples (SPARQL) | 115 ms (666 ms first) | 1 to 10 ms |
+| incoming triples | 115 ms | 1 to 2 ms |
+| the atlas's `/api/describe` (with labels), first call | 2.3 to 8.7 s | n/a |
+
+So 2.0 drops the live describe and ERA is only a data source. The data is then as fresh as the
+last poll (30 minutes) instead of live. That is the same as for the map today.
+
+[RINF Describe](https://github.com/Matdata-eu/rinf-describe) can use TripleTrail the same way, in
+one of two forms:
+- point its SPARQL endpoint at the atlas's TripleTrail (`/tt/{env}/sparql`, read-only), which
+  needs no code change. This is the same open decision as the public SPARQL endpoint below;
+- or let TripleTrail's own describe pages replace it. TripleTrail reads rinf-describe's `shapes/`
+  as they are, and on ERA's Luxembourg sample all 237 pages show the same groups and rows as
+  rinf-describe. The atlas's "Full describe" link (`ATLAS_DESCRIBE_URL`) then points at
+  `/tt/{env}/describe?iri={iri}`.
+
+## Work, in order
+
+1. Wait for tripletrail#436 (bbox facets), #437 (graph facets), #438 (warm-up after a write)
+   and #439 (the API pieces). Then re-run the benchmark (`rinf-atlas-plans/tripletrail/v0.2.0`).
+2. Start the `2.0` branch:
+   - compose with `tripletrail`, `worker`, `api` and `web`;
+   - the worker writes graphs, shapes and reports to TripleTrail;
+   - the `atlas` dataset with its shapes, and the dataset status there.
+3. The web app on TripleTrail's map API (`tt.ts`). The remaining `/api` endpoints read from
+   TripleTrail.
+4. Vehicle check, line profile and scorecard over SPARQL. Measure the vehicle check first: today
+   it is one SQL query per profile over `feature.facets`, and it is the part most likely to be
+   slow. A computed facet per rule is the fallback.
+5. Exports from SPARQL, with the same recipes and fingerprints. Describe and the graph view from
+   TripleTrail instead of ERA.
+6. Run 2.0 next to 1.x on the public data, compare, switch the public name, and archive 1.x.
 
 ## Open decisions
 
-1. **Operational state after phase 3.** The proposal is SQLite in a volume shared by `worker`
-   and `api` (WAL mode, one host, as today's compose). The alternatives are a plain PostgreSQL
-   without PostGIS (least code change, since everything uses psycopg), or RDF in TripleTrail (a
-   DCAT catalogue of the datasets is natural, but job queues are not).
-2. **Public SPARQL.** Phase 2 could also expose `/tt/{env}/sparql` read-only, with a timeout. That
-   gives users a fast local endpoint, at the cost of load on the server that draws the map.
-3. **UAT and PROD.** One TripleTrail server with two datasets (proposed) or one per environment.
-   One server shares the 256 MiB tile cache and the memory: about 2.3 GB for 8 PROD IMs, so
-   expect about 4 GB for all of PROD plus UAT.
+1. **Public SPARQL.** 2.0 could expose `/tt/{env}/sparql` read-only, with a timeout. That gives
+   users a fast local endpoint, at the cost of load on the server that draws the map.
+2. **One server or two.** One TripleTrail server with three datasets (proposed), or one per
+   environment. One server shares the 256 MiB tile cache and the memory: about 2.3 GB for 8 PROD
+   IMs, so expect about 4 GB for all of PROD plus UAT.
 
 ## Risks
 
-- Uncached tiles from z9 up are slower than PostGIS. Repeats come from TripleTrail's tile cache,
-  and nginx can cache `/tt/*/tiles/` for 5 minutes as the API's `Cache-Control` does today. Every
-  update empties TripleTrail's cache (#438).
-- Warm-up is 2 minutes per start on 8 IMs. Start TripleTrail before the web app (healthcheck on
-  `/$/ready`).
-- The vehicle check over SPARQL is unmeasured. Phase 3 measures it first.
+- Uncached tiles from z9 up are 2 to 10 times slower than PostGIS. Repeats come from
+  TripleTrail's tile cache, and nginx can cache `/tt/*/tiles/` for 5 minutes. Every update
+  empties TripleTrail's cache (#438).
+- Warm-up takes 2 minutes per start on 8 IMs. Start the web app after TripleTrail is ready
+  (healthcheck on `/$/ready`).
+- The vehicle check over SPARQL has not been measured yet (step 4).
