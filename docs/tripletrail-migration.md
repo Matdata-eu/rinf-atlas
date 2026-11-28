@@ -87,7 +87,9 @@ Each phase ships on its own and leaves a working atlas.
   A failure there is logged and retried on the next cycle. It never fails the sync, so PostGIS
   stays authoritative.
 - `atlas tripletrail-sync [--env E]` copies the whole mirror into TripleTrail once, for an
-  existing instance.
+  existing instance. The worker remembers what it wrote (`{env}.tripletrail.json` next to the
+  mirror) and starts over when `ATLAS_TRIPLETRAIL_URL` changes. It cannot see that a server lost
+  its data (a removed `tripletrail` volume): run `atlas tripletrail-sync --force` then.
 - The worker image ships TripleTrail 0.2.0 (also the SHACL validator).
 
 Nothing in the UI changes. Operators can open TripleTrail's own map and OGC API on the same data

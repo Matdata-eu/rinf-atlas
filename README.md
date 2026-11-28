@@ -195,7 +195,7 @@ up by the loop (`--now` runs `sync`, `reindex`, `generate-shapes` or
 | Command | What it does |
 |---|---|
 | `atlas sync [--env prod] [--force]` | poll now; `--force` re-downloads everything |
-| `atlas tripletrail-sync [--env prod]` | copy the mirror and the facet shapes to TripleTrail now (`ATLAS_TRIPLETRAIL_URL`; the worker also does it after every sync) |
+| `atlas tripletrail-sync [--env prod] [--force]` | copy the mirror and the facet shapes to TripleTrail now (`ATLAS_TRIPLETRAIL_URL`; the worker also does it after every sync); `--force` copies everything again, for a TripleTrail server that lost its data |
 | `atlas reindex [--env prod]` | re-extract from the mirror (also automatic on shape changes) |
 | `atlas validate [--env prod] [--graph G] [--force]` | data quality: validate graphs against ERA's SHACL shapes (automatic after a sync) |
 | `atlas shapes-tags [--env prod]` | list the ERA ontology tags `quality.shapes_tag` can pin the shapes to |
