@@ -238,7 +238,7 @@ def sync_env(cfg: Settings, conn: psycopg.Connection, shapes: ShapeSet, env: Env
 
 
 def copy_to_tripletrail(cfg: Settings, conn, store, env: Env, shapes: ShapeSet, should_stop=lambda: False) -> None:
-    """Phase 1 of docs/tripletrail-migration.md: TripleTrail gets what the mirror has. Never fails the caller."""
+    """TripleTrail gets what the mirror has (docs/tripletrail-migration.md). Never fails the caller."""
     if not cfg.tripletrail_url:
         return
     try:
