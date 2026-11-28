@@ -195,6 +195,7 @@ up by the loop (`--now` runs `sync`, `reindex`, `generate-shapes` or
 | Command | What it does |
 |---|---|
 | `atlas sync [--env prod] [--force]` | poll now; `--force` re-downloads everything |
+| `atlas tripletrail-sync [--env prod]` | copy the mirror and the facet shapes to TripleTrail now (`ATLAS_TRIPLETRAIL_URL`; the worker also does it after every sync) |
 | `atlas reindex [--env prod]` | re-extract from the mirror (also automatic on shape changes) |
 | `atlas validate [--env prod] [--graph G] [--force]` | data quality: validate graphs against ERA's SHACL shapes (automatic after a sync) |
 | `atlas shapes-tags [--env prod]` | list the ERA ontology tags `quality.shapes_tag` can pin the shapes to |
@@ -231,6 +232,7 @@ default).
 | `ATLAS_EXPORT_MAX_ENTITIES`, `ATLAS_EXPORT_QUEUE` | no cap, `20` | most entities in one export, and most queued plus running jobs |
 | `ATLAS_QUALITY` | `1` | `0` turns data quality validation off |
 | `ATLAS_QUALITY_ENGINE`, `ATLAS_TRIPLETRAIL_BIN` | `auto`, `tripletrail` | SHACL validator: `builtin`, `tripletrail` (TripleTrail's `tripletrail validate`, many times faster) or `auto` (TripleTrail when installed, as in the worker image) ([docs/datasets.md](docs/datasets.md#which-validator)) |
+| `ATLAS_TRIPLETRAIL_URL`, `ATLAS_TRIPLETRAIL_TOKEN`, `ATLAS_TRIPLETRAIL_PORT` | empty, empty, `7878` | keep a TripleTrail server (compose profile `tripletrail`, URL `http://tripletrail:7878`) in step with the mirror, with this write token, its own UI on `127.0.0.1:7878`; the atlas still serves from PostGIS ([docs/tripletrail-migration.md](docs/tripletrail-migration.md)) |
 | `ATLAS_ERATV_LOOKUP`, `ATLAS_ERATV_LOOKUPS_PER_HOUR` | `1`, `30` | users can load one vehicle type from ERATV in the vehicle check; the worker fetches it (two requests), at most this many per hour across all users ([docs/eratv.md](docs/eratv.md)) |
 | `ATLAS_ERATV`, `ATLAS_ERATV_CONTACT` | `0`, empty | `1` lets the worker harvest ERATV's vehicle types, only with ERA's agreement; the contact goes in the User-Agent ([docs/eratv.md](docs/eratv.md)) |
 | `ATLAS_QUALITY_MAX_TRIPLES`, `ATLAS_QUALITY_MINUTES`, `ATLAS_QUALITY_SHAPES_TAG` | `environments.yaml` | size limit, time budget per dataset and pinned shapes tag; one value or `prod=…,uat=…` ([docs/datasets.md](docs/datasets.md#data-quality)) |
@@ -358,8 +360,9 @@ the data the app shows or the services it loads at runtime:
   and embedded in its HTML reports, all permissive) ship with it in the image
   under `/usr/share/licenses/shacl-report/`.
 - **TripleTrail**: the worker image includes the
-  [TripleTrail](https://github.com/Matdata-eu/tripletrail) 0.1.0 binary
-  (Apache-2.0) to validate the datasets; its `LICENSE`, `NOTICE` and
+  [TripleTrail](https://github.com/Matdata-eu/tripletrail) 0.2.0 binary
+  (Apache-2.0) to validate the datasets and convert the facet shapes; the optional
+  `tripletrail` service runs its published image unmodified; its `LICENSE`, `NOTICE` and
   `THIRD_PARTY_LICENSES.md` ship with it in the image under
   `/usr/share/licenses/tripletrail/`.
 - **Dependencies** are under permissive licences (MIT, BSD, ISC, Apache-2.0)
