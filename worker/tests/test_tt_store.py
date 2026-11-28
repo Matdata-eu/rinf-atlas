@@ -61,6 +61,9 @@ class Conn:
     def cursor(self):
         return Cur(self.rows)
 
+    def rollback(self):
+        pass
+
 
 @dataclass
 class Q:
@@ -112,7 +115,7 @@ def test_writes_new_graphs_shapes_and_keeps_state(tmp_path, monkeypatch):
     assert server.graphs[G1].count(b"\n") == 2 and server.graphs[G2].count(b"\n") == 3
     assert "hidesGenerated" in server.shapes["files"][tt_store.SET_FILE]
     state = json.loads(tt_store.state_path(cfg.mirror_dir, "prod").read_text())
-    assert state == {"graphs": {G1: "a", G2: "b"}, "shapes": "d1"}
+    assert state == {"server": "http://tt/prod", "graphs": {G1: "a", G2: "b"}, "shapes": "d1"}
     assert not list((tmp_path / "tmp").iterdir())  # dumps are removed
 
     # Unchanged: nothing is written again.
@@ -150,3 +153,23 @@ def test_state_survives_a_removed_graph_already_gone(tmp_path, monkeypatch):
     server = FakeServer()
     done, _ = _run(tmp_path, server, [])
     assert done["deleted"] == 1 and server.deleted == [GONE]
+
+
+def test_another_server_or_forgotten_state_gets_everything_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(tt_store, "atlas_pack", lambda d, b: {})
+    rows = [(G1, "a"), (G2, "b")]
+    done, cfg = _run(tmp_path, FakeServer(), rows)
+    assert done["put"] == 2
+    # the same state file, another server: nothing there yet
+    other = FakeServer()
+    tt = tt_store.TripleTrail("http://tt2", "prod", client=httpx.Client(transport=httpx.MockTransport(other)))
+    done = tt_store.reconcile(cfg, Conn(rows), _store(), Env(), Shapes(), tt=tt)
+    assert done["put"] == 2 and done["shapes"] and set(other.graphs) == {G1, G2}
+    # a state file from before the server was recorded is taken as this server's
+    path = tt_store.state_path(tmp_path, "prod")
+    path.write_text(json.dumps({"graphs": {G1: "a", G2: "b"}, "shapes": "d1"}))
+    assert _run(tmp_path, FakeServer(), rows)[0]["put"] == 0
+    # --force
+    tt_store.forget(tmp_path, "prod")
+    fresh = FakeServer()
+    assert _run(tmp_path, fresh, rows)[0]["put"] == 2 and set(fresh.graphs) == {G1, G2}

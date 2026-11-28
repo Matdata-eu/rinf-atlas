@@ -3,10 +3,11 @@
   atlas run                      poll loop (the worker container's command)
   atlas sync [--env E] [--force] one discovery + ingest pass
   atlas reindex [--env E]        re-extract from the mirror after editing shapes
-  atlas tripletrail-sync [--env E]
+  atlas tripletrail-sync [--env E] [--force]
                                  copy the mirror's graphs and the facet shapes to the
                                  TripleTrail server (ATLAS_TRIPLETRAIL_URL) now; the poll
-                                 loop does this after every sync and reindex
+                                 loop does this after every sync and reindex. --force copies
+                                 everything again (after the server lost its data)
   atlas generate-shapes [--force] [--no-data]
   atlas load-file --env E --graph IRI file.nt   offline testing
   atlas check-shapes             parse shapes/ and print the compiled facets
@@ -52,7 +53,7 @@ from pathlib import Path
 
 import pyoxigraph as ox
 
-from . import db, era_shapes, exporter, mirror, quality
+from . import db, era_shapes, exporter, mirror, quality, tt_store
 from .config import settings
 from .extract import refresh_facet_cache
 from .generate import generate
@@ -136,6 +137,9 @@ def cmd_tripletrail_sync(a) -> None:
     cfg, conn = settings(), _conn()
     if not cfg.tripletrail_url:
         raise SystemExit("ATLAS_TRIPLETRAIL_URL is not set (docs/tripletrail-migration.md)")
+    if a.force:
+        for env in _envs(a.env):
+            tt_store.forget(cfg.mirror_dir, env.key)
     if not a.now and _loop_running(conn):
         return _enqueue(conn, "tripletrail", a.env)
     shapes = load_shapes(cfg.shapes_dir)
@@ -543,6 +547,7 @@ def main(argv=None) -> None:
     s = sub.add_parser("tripletrail-sync", help="copy the mirror to the TripleTrail server now (ATLAS_TRIPLETRAIL_URL)")
     s.add_argument("--env")
     s.add_argument("--now", action="store_true")
+    s.add_argument("--force", action="store_true", help="copy every graph and the shapes again")
     s.set_defaults(fn=cmd_tripletrail_sync)
     s = sub.add_parser("generate-shapes")
     s.add_argument("--force", action="store_true", help="overwrite existing shape files")
