@@ -9,7 +9,7 @@ from dataclasses import asdict
 
 import psycopg
 
-from . import era, mirror, quality
+from . import era, mirror, quality, tt_store
 from .config import Env, Settings
 from .extract import derive_geometry, extract_graph, refresh_facet_cache, update_compat_values, update_term_labels
 from .shapes import ShapeSet, position_rules
@@ -233,7 +233,21 @@ def sync_env(cfg: Settings, conn: psycopg.Connection, shapes: ShapeSet, env: Env
                        WHERE index_state.shapes_hash IS NULL""", (env.key, shapes.digest()))
     conn.commit()
     log.info("%s sync done: %s", env.key, msg)
+    copy_to_tripletrail(cfg, conn, store, env, shapes, should_stop)
     return {"new": new, "changed": changed, "removed": removed, "failed": failed}
+
+
+def copy_to_tripletrail(cfg: Settings, conn, store, env: Env, shapes: ShapeSet, should_stop=lambda: False) -> None:
+    """Phase 1 of docs/tripletrail-migration.md: TripleTrail gets what the mirror has. Never fails the caller."""
+    if not cfg.tripletrail_url:
+        return
+    try:
+        done = tt_store.reconcile(cfg, conn, store, env, shapes, should_stop=should_stop)
+        if done["put"] or done["deleted"] or done["shapes"] or done["failed"]:
+            log.info("%s TripleTrail: %s", env.key, done)
+    except Exception:
+        conn.rollback()
+        log.exception("%s copying to TripleTrail failed", env.key)
 
 
 def reindex_env(cfg: Settings, conn: psycopg.Connection, shapes: ShapeSet, env: Env) -> None:
@@ -266,6 +280,7 @@ def reindex_env(cfg: Settings, conn: psycopg.Connection, shapes: ShapeSet, env: 
                     (env.key, shapes.digest()))
     conn.commit()
     log.info("%s reindexed %d graphs in %.0fs", env.key, len(graphs), time.time() - t0)
+    copy_to_tripletrail(cfg, conn, store, env, shapes)
 
 
 def stale_view_envs(conn: psycopg.Connection, shapes: ShapeSet) -> list[str]:

@@ -101,6 +101,10 @@ class Settings:
     # Features per batch an export reads from the index (small values are for tests).
     export_batch: int = 500
     eratv: "Eratv" = field(default_factory=lambda: Eratv())
+    # TripleTrail server kept in step with the mirror (docs/tripletrail-migration.md, phase 1):
+    # empty = off. Each environment is the dataset of its key on that server.
+    tripletrail_url: str = ""
+    tripletrail_token: str = ""
 
     def env(self, key: str) -> Env:
         if key not in self.envs:
@@ -166,6 +170,8 @@ def settings() -> Settings:
         export_workers=int(os.environ.get("ATLAS_EXPORT_WORKERS") or 2),
         export_retention_hours=float(os.environ.get("ATLAS_EXPORT_RETENTION_HOURS") or 24),
         export_batch=max(1, int(os.environ.get("ATLAS_EXPORT_BATCH") or 500)),
+        tripletrail_url=os.environ.get("ATLAS_TRIPLETRAIL_URL", "").strip() or str(raw.get("tripletrail_url") or ""),
+        tripletrail_token=os.environ.get("ATLAS_TRIPLETRAIL_TOKEN", "").strip(),
         eratv=Eratv(
             enabled=_flag(os.environ.get("ATLAS_ERATV"), bool((raw.get("eratv") or {}).get("enabled", False))),
             base_url=os.environ.get("ATLAS_ERATV_URL") or (raw.get("eratv") or {}).get("base_url") or Eratv.base_url,

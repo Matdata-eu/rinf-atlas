@@ -3,6 +3,10 @@
   atlas run                      poll loop (the worker container's command)
   atlas sync [--env E] [--force] one discovery + ingest pass
   atlas reindex [--env E]        re-extract from the mirror after editing shapes
+  atlas tripletrail-sync [--env E]
+                                 copy the mirror's graphs and the facet shapes to the
+                                 TripleTrail server (ATLAS_TRIPLETRAIL_URL) now; the poll
+                                 loop does this after every sync and reindex
   atlas generate-shapes [--force] [--no-data]
   atlas load-file --env E --graph IRI file.nt   offline testing
   atlas check-shapes             parse shapes/ and print the compiled facets
@@ -54,7 +58,7 @@ from .extract import refresh_facet_cache
 from .generate import generate
 from .profiles import generate_profile, load_profiles
 from .shapes import ShapeError, load_shapes
-from .sync import publish_defs, reindex_env, stale_envs, stale_view_envs, sync_env
+from .sync import copy_to_tripletrail, publish_defs, reindex_env, stale_envs, stale_view_envs, sync_env
 
 log = logging.getLogger("atlas")
 SQL = Path(__file__).resolve().parent.parent / "init.sql"
@@ -126,6 +130,17 @@ def cmd_reindex(a) -> None:
     _publish(conn, cfg, shapes)
     for env in _envs(a.env):
         reindex_env(cfg, conn, shapes, env)
+
+
+def cmd_tripletrail_sync(a) -> None:
+    cfg, conn = settings(), _conn()
+    if not cfg.tripletrail_url:
+        raise SystemExit("ATLAS_TRIPLETRAIL_URL is not set (docs/tripletrail-migration.md)")
+    if not a.now and _loop_running(conn):
+        return _enqueue(conn, "tripletrail", a.env)
+    shapes = load_shapes(cfg.shapes_dir)
+    for env in _envs(a.env):
+        copy_to_tripletrail(cfg, conn, mirror.store(cfg.mirror_dir, env.key), env, shapes)
 
 
 def cmd_generate(a) -> None:
@@ -452,6 +467,9 @@ def cmd_run(a) -> None:
                 for e in ([cfg.env(env)] if env else cfg.envs.values()):
                     if kind == "reindex":
                         reindex_env(cfg, conn, shapes, e)
+                    elif kind == "tripletrail":
+                        copy_to_tripletrail(cfg, conn, mirror.store(cfg.mirror_dir, e.key), e, shapes,
+                                            should_stop=lambda: _stop)
                     elif kind in ("validate", "revalidate"):
                         if quality.validate_pending(cfg, conn, mirror.store(cfg.mirror_dir, e.key), e,
                                                     force=kind == "revalidate", should_stop=lambda: _stop):
@@ -522,6 +540,10 @@ def main(argv=None) -> None:
     s.add_argument("--env")
     s.add_argument("--now", action="store_true")
     s.set_defaults(fn=cmd_reindex)
+    s = sub.add_parser("tripletrail-sync", help="copy the mirror to the TripleTrail server now (ATLAS_TRIPLETRAIL_URL)")
+    s.add_argument("--env")
+    s.add_argument("--now", action="store_true")
+    s.set_defaults(fn=cmd_tripletrail_sync)
     s = sub.add_parser("generate-shapes")
     s.add_argument("--force", action="store_true", help="overwrite existing shape files")
     s.add_argument("--no-data", action="store_true", help="ontology only, ignore mirrored data")

@@ -43,6 +43,10 @@ services:
       ATLAS_QUALITY_SHAPES_TAG: ${ATLAS_QUALITY_SHAPES_TAG:-}
       ATLAS_QUALITY_ENGINE: ${ATLAS_QUALITY_ENGINE:-}
       ATLAS_TRIPLETRAIL_BIN: ${ATLAS_TRIPLETRAIL_BIN:-}
+      # Keep the tripletrail service below in step with the mirror (docs/tripletrail-migration.md):
+      # http://tripletrail:7878 with `docker compose --profile tripletrail up -d`; empty = off.
+      ATLAS_TRIPLETRAIL_URL: ${ATLAS_TRIPLETRAIL_URL:-}
+      ATLAS_TRIPLETRAIL_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:-}
       # Export jobs (docs/export.md): parallel jobs and how long files are kept.
       ATLAS_EXPORTS: /data/exports
       ATLAS_EXPORT_WORKERS: ${ATLAS_EXPORT_WORKERS:-2}
@@ -110,7 +114,28 @@ services:
     depends_on:
       - api
 
+  # TripleTrail (docs/tripletrail-migration.md, phase 1): the same data as PostGIS, one dataset
+  # per environment and a named graph per ERA graph, filled by the worker. Its map, OGC API and
+  # SPARQL are on 127.0.0.1:${ATLAS_TRIPLETRAIL_PORT:-7878} for comparing; the atlas UI still
+  # uses PostGIS. Opt-in: docker compose --profile tripletrail up -d
+  tripletrail:
+    image: ghcr.io/matdata-eu/tripletrail:0.2.0
+    profiles: ["tripletrail"]
+    restart: unless-stopped
+    command: >
+      serve --bind 0.0.0.0:7878 --location /data
+            --dataset prod --dataset uat --union-default-graph '*'
+            --allowed-host tripletrail --timeout 120
+    environment:
+      # Writes and admin requests need this token (the worker sends ATLAS_TRIPLETRAIL_TOKEN).
+      TRIPLETRAIL_ADMIN_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:-}
+    ports:
+      - "127.0.0.1:${ATLAS_TRIPLETRAIL_PORT:-7878}:7878"
+    volumes:
+      - tripletrail:/data
+
 volumes:
+  tripletrail:
   pgdata:
   mirror:
   exports:

@@ -68,7 +68,8 @@ minutes, 7.6 GB mirror and 3.1 GB PostGIS; facet counts 50-200 ms
 (1-3.5 s for a new heavily filtered combination), search about 80 ms, tiles
 80-600 ms.
 
-More detail: [DESIGN.md](DESIGN.md).
+More detail: [DESIGN.md](DESIGN.md). The move to TripleTrail, which replaces the mirror, PostGIS
+and most of the API, is planned in [tripletrail-migration.md](tripletrail-migration.md).
 
 ## Database schema
 
