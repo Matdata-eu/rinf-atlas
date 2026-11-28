@@ -89,6 +89,18 @@ The copy to TripleTrail that 1.x's worker can make (`ATLAS_TRIPLETRAIL_URL`, `at
 tripletrail-sync`, merged in #110) stays as it is. It is useful for comparing the two on the same
 data while 2.0 is built, and 2.0's worker reuses its `tt_store.TripleTrail` client.
 
+To turn that copy on in 1.x:
+- set `ATLAS_TRIPLETRAIL_URL=http://tripletrail:7878` and a token in `ATLAS_TRIPLETRAIL_TOKEN`
+  (`.env`), then start the service with `docker compose --profile tripletrail up -d`. TripleTrail's
+  own map, OGC API and SPARQL are on `127.0.0.1:${ATLAS_TRIPLETRAIL_PORT:-7878}`;
+- the worker writes each graph of the mirror after every sync and reindex (a GSP `PUT`, a `DELETE`
+  for a removed graph) and installs the facet shapes after they change. A failure is logged and
+  retried on the next cycle. It never fails the sync;
+- `atlas tripletrail-sync [--env E]` does it now. The worker remembers what it wrote
+  (`{env}.tripletrail.json` next to the mirror) and starts over when the URL changes. It cannot
+  see that a server lost its data (a removed `tripletrail` volume): run
+  `atlas tripletrail-sync --force` then.
+
 ## What 2.0 is made of
 
 | Service | Role |
