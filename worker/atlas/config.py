@@ -105,6 +105,8 @@ class Settings:
     # empty = off. Each environment is the dataset of its key on that server.
     tripletrail_url: str = ""
     tripletrail_token: str = ""
+    # 2.0 (atlas2): the TripleTrail dataset that holds the app's own state (atlas.state).
+    state_dataset: str = "atlas"
 
     def env(self, key: str) -> Env:
         if key not in self.envs:
@@ -172,6 +174,7 @@ def settings() -> Settings:
         export_batch=max(1, int(os.environ.get("ATLAS_EXPORT_BATCH") or 500)),
         tripletrail_url=os.environ.get("ATLAS_TRIPLETRAIL_URL", "").strip() or str(raw.get("tripletrail_url") or ""),
         tripletrail_token=os.environ.get("ATLAS_TRIPLETRAIL_TOKEN", "").strip(),
+        state_dataset=os.environ.get("ATLAS_STATE_DATASET", "").strip() or "atlas",
         eratv=Eratv(
             enabled=_flag(os.environ.get("ATLAS_ERATV"), bool((raw.get("eratv") or {}).get("enabled", False))),
             base_url=os.environ.get("ATLAS_ERATV_URL") or (raw.get("eratv") or {}).get("base_url") or Eratv.base_url,

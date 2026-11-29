@@ -189,6 +189,15 @@ one of two forms:
    - compose with `tripletrail`, `worker`, `api` and `web`;
    - the worker writes graphs, shapes and reports to TripleTrail;
    - the `atlas` dataset with its shapes, and the dataset status there.
+
+   Done so far (the `2.0` branch): `docker-compose.2.yml` (project `rinf-atlas-2`) with
+   `tripletrail` 0.3.0 (tokens required) and the worker's `atlas2 run`
+   ([worker/atlas/cli2.py](../worker/atlas/cli2.py)). It writes ERA's graphs straight to
+   TripleTrail ([ingest.py](../worker/atlas/ingest.py)) and keeps the dataset status, the
+   ingest runs, a job queue and the installed shapes' digest in the `atlas` dataset
+   ([state.py](../worker/atlas/state.py)), whose own shapes give TripleTrail's REST API
+   (`/atlas/api/v1/datasets`, `/jobs`, `/ingest-runs`). Next: validation reports, then the api
+   and the web app.
 3. The web app on TripleTrail's map API (`tt.ts`). The remaining `/api` endpoints read from
    TripleTrail.
 4. Vehicle check, line profile and scorecard over SPARQL. Measure the vehicle check first: today

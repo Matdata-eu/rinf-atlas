@@ -1,0 +1,222 @@
+"""RINF Atlas 2.0's own state, kept in the TripleTrail dataset `atlas` (docs/tripletrail-migration.md).
+
+There is no SQL database in 2.0. What the worker and the API share lives as RDF in a dataset of
+its own on the same TripleTrail server, next to `prod` and `uat`, in that dataset's default graph:
+
+- `dcat:Dataset` per ERA graph and environment: fingerprint, status, triples, error, explorer
+  metadata (title, provider, country, published, dataset id, file name), when it was loaded;
+- `atlas:IngestRun` per sync of an environment, with its counts;
+- `atlas:Job`: a queue of work for the worker (sync, resync ...), claimed with one SPARQL update
+  so that two workers never take the same job;
+- `atlas:Setting`: small values per environment, such as the digest of the shapes installed.
+
+Every record is an IRI under `urn:atlas:`. A change is one SPARQL update that deletes the
+record's old values of the properties it writes and inserts the new ones.
+
+`SHAPES` describes the same records as SHACL. Installed as the dataset's own shape set, they
+give TripleTrail's REST API (`/atlas/api/v1/datasets`, `/jobs`, ...) and its describe pages.
+"""
+from __future__ import annotations
+
+import hashlib
+import uuid
+from datetime import datetime, timezone
+from urllib.parse import quote
+
+from .tt_store import TripleTrail
+
+ATLAS = "https://rinf-atlas.matdata.eu/ns#"
+XSD = "http://www.w3.org/2001/XMLSchema#"
+PREFIXES = f"""PREFIX atlas: <{ATLAS}>
+PREFIX dcat: <http://www.w3.org/ns/dcat#>
+PREFIX dct: <http://purl.org/dc/terms/>
+PREFIX xsd: <{XSD}>
+"""
+# The records: class -> (REST API key, {field: (property, kind)}). Kinds: str, int, dt, iri.
+RECORDS: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {
+    "dcat:Dataset": ("datasets", {
+        "env": ("atlas:env", "str"),
+        "graph": ("atlas:graph", "iri"),
+        "kind": ("atlas:kind", "str"),                 # provider | vocab
+        "title": ("dct:title", "str"),
+        "provider": ("atlas:provider", "str"),
+        "country": ("atlas:country", "str"),
+        "modified": ("dct:modified", "dt"),            # publication date from ERA's dataset explorer
+        "dataset_id": ("atlas:datasetId", "str"),
+        "file_name": ("atlas:fileName", "str"),
+        "triples": ("atlas:triples", "int"),
+        "fingerprint": ("atlas:fingerprint", "str"),
+        "status": ("atlas:status", "str"),             # loading | loaded | failed | removed
+        "error": ("atlas:error", "str"),
+        "ingested_at": ("atlas:ingestedAt", "dt"),
+    }),
+    "atlas:IngestRun": ("ingest-runs", {
+        "env": ("atlas:env", "str"),
+        "started_at": ("atlas:startedAt", "dt"),
+        "finished_at": ("atlas:finishedAt", "dt"),
+        "new": ("atlas:newGraphs", "int"),
+        "changed": ("atlas:changedGraphs", "int"),
+        "removed": ("atlas:removedGraphs", "int"),
+        "failed": ("atlas:failedGraphs", "int"),
+        "message": ("atlas:message", "str"),
+    }),
+    "atlas:Job": ("jobs", {
+        "kind": ("atlas:jobKind", "str"),              # sync | resync
+        "env": ("atlas:env", "str"),
+        "status": ("atlas:status", "str"),             # queued | running | done | failed
+        "created_at": ("atlas:createdAt", "dt"),
+        "started_at": ("atlas:startedAt", "dt"),
+        "finished_at": ("atlas:finishedAt", "dt"),
+        "claimed_by": ("atlas:claimedBy", "str"),
+        "error": ("atlas:error", "str"),
+    }),
+    "atlas:Setting": ("settings", {
+        "env": ("atlas:env", "str"),
+        "key": ("atlas:key", "str"),
+        "value": ("atlas:value", "str"),
+    }),
+}
+DATASET = RECORDS["dcat:Dataset"][1]
+_DT = {"str": "xsd:string", "int": "xsd:integer", "dt": "xsd:dateTime"}
+
+
+def _shapes() -> str:
+    out = [PREFIXES.replace("PREFIX ", "@prefix ").replace(">\n", "> .\n"),
+           "@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix tts: <http://w3id.org/tripletrail/shapes#> .\n"]
+    for cls, (key, fields) in RECORDS.items():
+        name = cls.split(":")[1]
+        props = []
+        for f, (p, kind) in fields.items():
+            kind_line = "sh:nodeKind sh:IRI" if kind == "iri" else f"sh:datatype {_DT[kind]}"
+            props.append(f"  sh:property [ sh:path {p} ; tts:key \"{f}\" ; {kind_line} ; sh:maxCount 1 ]")
+        out.append(f"atlas:{name}Shape a sh:NodeShape ;\n  sh:targetClass {cls} ;\n  tts:key \"{key}\" ;\n"
+                   + " ;\n".join(props) + " .\n")
+    return "\n".join(out)
+
+
+SHAPES = _shapes()
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def lit(v, kind: str) -> str:
+    """A SPARQL term for a Python value."""
+    if kind == "iri":
+        return f"<{v}>"
+    if kind == "int":
+        return f'"{int(v)}"^^xsd:integer'
+    if kind == "dt":
+        if isinstance(v, datetime):
+            v = (v if v.tzinfo else v.replace(tzinfo=timezone.utc)).isoformat()
+        return f'"{v}"^^xsd:dateTime'
+    s = str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r")
+    return f'"{s}"'
+
+
+def value(b: dict | None):
+    """A Python value for a SPARQL JSON result binding."""
+    if not b:
+        return None
+    v, dt = b["value"], b.get("datatype", "")
+    if dt in (XSD + "integer", XSD + "long", XSD + "int"):
+        return int(v)
+    if dt == XSD + "dateTime":
+        return datetime.fromisoformat(v.replace("Z", "+00:00"))
+    return v
+
+
+def dataset_iri(env: str, graph: str) -> str:
+    return f"urn:atlas:{env}:dataset:{quote(graph, safe='')}"
+
+
+class State:
+    """The records of the `atlas` dataset (TripleTrail client on that dataset)."""
+
+    def __init__(self, tt: TripleTrail):
+        self.tt = tt
+
+    def install_shapes(self) -> None:
+        self.tt.put_shapes({"atlas-state.ttl": SHAPES},
+                           {"name": "rinf-atlas state", "digest": hashlib.sha256(SHAPES.encode()).hexdigest()})
+
+    # --- low level -------------------------------------------------------------------------------
+    def _set(self, iri: str, cls: str, **fields) -> None:
+        """Replace these fields of one record (a value None removes the field)."""
+        spec = RECORDS[cls][1]
+        unknown = set(fields) - set(spec)
+        if unknown:
+            raise KeyError(f"unknown {cls} fields: {', '.join(sorted(unknown))}")
+        props = [spec[f][0] for f in fields]
+        old = " ".join(f"<{iri}> {p} ?o{i} ." for i, p in enumerate(props))
+        where = " ".join(f"OPTIONAL {{ <{iri}> {p} ?o{i} }}" for i, p in enumerate(props))
+        new = " ".join(f"<{iri}> {spec[f][0]} {lit(v, spec[f][1])} ." for f, v in fields.items() if v is not None)
+        self.tt.update(f"{PREFIXES}DELETE {{ {old} }}\nINSERT {{ <{iri}> a {cls} . {new} }}\nWHERE {{ {where} }}")
+
+    def _records(self, cls: str, where: str = "", order: str = "", limit: int | None = None) -> list[dict]:
+        spec = RECORDS[cls][1]
+        opt = " ".join(f"OPTIONAL {{ ?r {p} ?{f} }}" for f, (p, _) in spec.items())
+        q = f"SELECT ?r {' '.join('?' + f for f in spec)} WHERE {{ ?r a {cls} . {where} {opt} }}"
+        if order:
+            q += f" ORDER BY {order}"
+        if limit:
+            q += f" LIMIT {int(limit)}"
+        return [{"iri": r["r"]["value"], **{f: value(r.get(f)) for f in spec}} for r in self.tt.select(PREFIXES + q)]
+
+    # --- datasets --------------------------------------------------------------------------------
+    def datasets(self, env: str) -> dict[str, dict]:
+        """Every dataset record of the environment, by graph IRI."""
+        rows = self._records("dcat:Dataset", f"?r atlas:env {lit(env, 'str')} .")
+        return {r["graph"]: r for r in rows if r["graph"]}
+
+    def set_dataset(self, env: str, graph: str, **fields) -> None:
+        self._set(dataset_iri(env, graph), "dcat:Dataset", env=env, graph=graph, **fields)
+
+    # --- ingest runs -----------------------------------------------------------------------------
+    def start_run(self, env: str) -> str:
+        iri = f"urn:atlas:{env}:run:{uuid.uuid4().hex}"
+        self._set(iri, "atlas:IngestRun", env=env, started_at=now())
+        return iri
+
+    def finish_run(self, iri: str, new: int, changed: int, removed: int, failed: int, message: str) -> None:
+        self._set(iri, "atlas:IngestRun", finished_at=now(), new=new, changed=changed, removed=removed,
+                  failed=failed, message=message)
+
+    def runs(self, env: str, limit: int = 20) -> list[dict]:
+        return self._records("atlas:IngestRun", f"?r atlas:env {lit(env, 'str')} .", "DESC(?started_at)", limit)
+
+    # --- jobs ------------------------------------------------------------------------------------
+    def enqueue(self, kind: str, env: str | None = None) -> str:
+        iri = f"urn:atlas:job:{uuid.uuid4().hex}"
+        self._set(iri, "atlas:Job", kind=kind, env=env, status="queued", created_at=now())
+        return iri
+
+    def claim(self, worker: str) -> dict | None:
+        """Take the oldest queued job in one update, so that two workers never get the same one."""
+        token = f"{worker}:{uuid.uuid4().hex}"
+        self.tt.update(f"""{PREFIXES}DELETE {{ ?j atlas:status "queued" }}
+INSERT {{ ?j atlas:status "running" ; atlas:claimedBy {lit(token, 'str')} ; atlas:startedAt {lit(now(), 'dt')} }}
+WHERE {{ {{ SELECT ?j WHERE {{ ?j a atlas:Job ; atlas:status "queued" ; atlas:createdAt ?c }}
+          ORDER BY ?c ?j LIMIT 1 }} }}""")
+        rows = self._records("atlas:Job", f"?r atlas:claimedBy {lit(token, 'str')} .")
+        return rows[0] if rows else None
+
+    def finish_job(self, iri: str, status: str, error: str | None = None) -> None:
+        self._set(iri, "atlas:Job", status=status, finished_at=now(), error=error)
+
+    def jobs(self, status: str | None = None, limit: int = 50) -> list[dict]:
+        where = f"?r atlas:status {lit(status, 'str')} ." if status else ""
+        return self._records("atlas:Job", where, "DESC(?created_at)", limit)
+
+    # --- settings --------------------------------------------------------------------------------
+    def setting(self, env: str, key: str) -> str | None:
+        rows = self.tt.select(f"{PREFIXES}SELECT ?v WHERE {{ <{self._setting_iri(env, key)}> atlas:value ?v }}")
+        return rows[0]["v"]["value"] if rows else None
+
+    def set_setting(self, env: str, key: str, value_: str | None) -> None:
+        self._set(self._setting_iri(env, key), "atlas:Setting", env=env, key=key, value=value_)
+
+    @staticmethod
+    def _setting_iri(env: str, key: str) -> str:
+        return f"urn:atlas:{env}:setting:{hashlib.sha1(key.encode()).hexdigest()[:16]}"

@@ -1,0 +1,57 @@
+# RINF Atlas 2.0, on TripleTrail alone (docs/tripletrail-migration.md). Work in progress on the
+# `2.0` branch: so far TripleTrail and the worker that fills it from ERA; the api and the web app
+# follow. It is a project of its own (name, volumes, ports), so it runs next to 1.x:
+#
+#   docker compose -f docker-compose.2.yml up -d --build
+#
+# Set ATLAS_TRIPLETRAIL_TOKEN in .env first (a long random string): TripleTrail 0.3.0 refuses to
+# listen beyond loopback without one, and every write and admin request has to send it.
+# TripleTrail's own map, OGC API and SPARQL are then on 127.0.0.1:${ATLAS2_TRIPLETRAIL_PORT:-7879}.
+name: rinf-atlas-2
+
+services:
+  # One dataset per environment (prod, uat) with a named graph per ERA graph and the facet shapes
+  # as its shape set, and the dataset `atlas` with the app's own state (worker/atlas/state.py).
+  tripletrail:
+    image: ghcr.io/matdata-eu/tripletrail:0.3.0
+    restart: unless-stopped
+    command: >
+      serve --bind 0.0.0.0:7878 --location /data
+            --dataset prod --dataset uat --dataset atlas
+            --union-default-graph prod --union-default-graph uat
+            --allowed-host tripletrail --timeout 120
+    environment:
+      TRIPLETRAIL_ADMIN_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
+      TRIPLETRAIL_UPDATE_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
+    ports:
+      - "127.0.0.1:${ATLAS2_TRIPLETRAIL_PORT:-7879}:7878"
+    volumes:
+      - tripletrail:/data
+
+  # Polls ERA (dataset explorer + GraphDB) and writes each new or changed graph to TripleTrail
+  # with one Graph Store PUT; no mirror, no PostGIS.
+  worker:
+    image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-worker:${ATLAS2_VERSION:-2.0-dev}
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    command: ["atlas2", "run"]
+    restart: unless-stopped
+    environment:
+      ATLAS_TRIPLETRAIL_URL: http://tripletrail:7878
+      ATLAS_TRIPLETRAIL_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
+      ATLAS_ENVS: ${ATLAS_ENVS:-}
+      ATLAS_ONLY_GRAPHS: ${ATLAS_ONLY_GRAPHS:-}
+      ATLAS_POLL_MINUTES: ${ATLAS_POLL_MINUTES:-30}
+      ATLAS_QUALITY: ${ATLAS_QUALITY:-1}
+      ATLAS_TMP: /data/tmp
+    volumes:
+      - worker:/data
+      - ./shapes:/app/shapes:ro       # edit shapes on the host; the worker installs them on the next poll
+      - ./config:/app/config:ro
+    depends_on:
+      - tripletrail
+
+volumes:
+  tripletrail:
+  worker:

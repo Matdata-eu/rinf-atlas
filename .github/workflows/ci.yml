@@ -42,6 +42,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install ./worker -r api/requirements.txt pytest ruff
+      - name: TripleTrail (the 2.0 tests run against it)
+        run: |
+          id=$(docker create ghcr.io/matdata-eu/tripletrail:0.3.0)
+          sudo docker cp "$id:/usr/local/bin/tripletrail" /usr/local/bin/tripletrail
+          docker rm "$id"
+          tripletrail --version
       - name: Lint
         run: ruff check worker api
       - name: Worker tests
