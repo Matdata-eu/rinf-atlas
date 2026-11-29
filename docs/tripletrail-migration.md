@@ -196,7 +196,15 @@ one of two forms:
    TripleTrail ([ingest.py](../worker/atlas/ingest.py)) and keeps the dataset status, the
    ingest runs, a job queue and the installed shapes' digest in the `atlas` dataset
    ([state.py](../worker/atlas/state.py)), whose own shapes give TripleTrail's REST API
-   (`/atlas/api/v1/datasets`, `/jobs`, `/ingest-runs`). Next: validation reports, then the api
+   (`/atlas/api/v1/datasets`, `/jobs`, `/ingest-runs`).
+
+   Validation ([quality2.py](../worker/atlas/quality2.py)): after each sync, the graphs whose data
+   or run fingerprint changed are read back from TripleTrail and checked with `tripletrail
+   validate`, as in 1.x. Each report goes into the environment's dataset as
+   `urn:atlas:quality:{graph}`, the outcome onto the graph's `dcat:Dataset` record (`qa_*`), and
+   the results about features into `urn:atlas:quality`, which the shape set names with
+   `tts:qualityReport` for the map's `quality` facet (one graph only until tripletrail#562).
+   `atlas2 validate [--force]` queues a pass. Not yet: the shacl-report HTML viewer. Next: the api
    and the web app.
 3. The web app on TripleTrail's map API (`tt.ts`). The remaining `/api` endpoints read from
    TripleTrail.

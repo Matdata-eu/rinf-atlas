@@ -27,7 +27,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import era
+from . import era, quality2
 from .config import Env, Settings
 from .state import State, now
 from .tt_store import TripleTrail, atlas_pack
@@ -35,6 +35,10 @@ from .tt_store import TripleTrail, atlas_pack
 log = logging.getLogger(__name__)
 
 SHAPES_KEY = "facet-shapes"
+QUALITY_SET_FILE = "_atlas-quality.ttl"
+QUALITY_SET = f"""@prefix tts: <http://w3id.org/tripletrail/shapes#> .
+<https://rinf-atlas.matdata.eu/ns#QualitySet> a tts:ShapeSet ; tts:qualityReport <{quality2.COMBINED}> .
+"""
 
 
 def fingerprint(pub: era.Published | None, size: int, previous: str | None = None) -> str:
@@ -97,7 +101,7 @@ class Ingest:
             self.state.finish_run(run, 0, 0, 0, 1, f"failed: {e}"[:2000])
             raise
         msg = (f"new={res['new']} changed={res['changed']} removed={res['removed']} failed={res['failed']} "
-               f"shapes={'installed' if res['shapes'] else 'same'}")
+               f"shapes={'installed' if res['shapes'] else 'same'} validated={res['validated']}")
         self.state.finish_run(run, res["new"], res["changed"], res["removed"], res["failed"], msg)
         log.info("%s sync done: %s", env.key, msg)
         return res
@@ -173,6 +177,7 @@ class Ingest:
                 if rec["kind"] == "provider" and g not in provider and rec["status"] != "removed":
                     try:
                         tt.delete_graph(g)
+                        quality2.remove(tt, g)
                         self.state.set_dataset(env.key, g, status="removed", error=None)
                         removed += 1
                         log.info("%s %s removed", env.key, g)
@@ -182,16 +187,31 @@ class Ingest:
 
         # 4. The facet shapes.
         shapes = self.install_shapes(env, tt)
-        return {"new": new, "changed": changed, "removed": removed, "failed": failed, "shapes": shapes}
+
+        # 5. Data quality: new or changed graphs, and every graph again when the shapes changed.
+        validated = 0
+        if not should_stop():
+            try:
+                validated = quality2.validate_pending(self.cfg, self.state, tt, env, force=False,
+                                                      should_stop=should_stop)
+                if removed and not validated:
+                    quality2.refresh_combined(tt)
+            except Exception:
+                log.exception("%s data quality pass failed", env.key)
+        return {"new": new, "changed": changed, "removed": removed, "failed": failed, "shapes": shapes,
+                "validated": validated}
 
     def install_shapes(self, env: Env, tt: TripleTrail | None = None, force: bool = False) -> bool:
         """Install the facet shapes as the dataset's shape set when they changed. True when installed."""
         tt = tt or self.tt(env)
         binary = shutil.which(self.cfg.quality.tripletrail_bin) or self.cfg.quality.tripletrail_bin
-        digest = shapes_digest(self.cfg.shapes_dir, binary)
+        quality = (env.quality or self.cfg.quality).enabled
+        digest = shapes_digest(self.cfg.shapes_dir, binary) + ("+quality" if quality else "")
         if not force and self.state.setting(env.key, SHAPES_KEY) == digest:
             return False
         files = atlas_pack(self.cfg.shapes_dir, binary)
+        if quality:  # the map's data quality facet, from the validation reports (atlas.quality2)
+            files[QUALITY_SET_FILE] = QUALITY_SET
         tt.put_shapes(files, {"name": "rinf-atlas shapes", "digest": digest})
         self.state.set_setting(env.key, SHAPES_KEY, digest)
         log.info("%s installed the facet shapes (%d files, %s)", env.key, len(files), digest[:12])
