@@ -84,7 +84,7 @@ def cmd_run(a) -> None:
     if not wait_ready([state.tt] + [ingest.tt(e) for e in cfg.envs.values()]):
         return
     state.install_shapes()
-    host = socket.gethostname()  # a container keeps its host name when it restarts
+    host = socket.gethostname()  # fixed in docker-compose.2.yml, so it survives a new container
     if n := state.requeue(f"{host}:"):
         log.info("queued %d job(s) again that an earlier run of this worker left running", n)
     worker = f"{host}:{os.getpid()}"
