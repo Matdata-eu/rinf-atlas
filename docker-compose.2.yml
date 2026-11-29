@@ -1,6 +1,7 @@
 # RINF Atlas 2.0, on TripleTrail alone (docs/tripletrail-migration.md). Work in progress on the
-# `2.0` branch: so far TripleTrail and the worker that fills it from ERA; the api and the web app
-# follow. It is a project of its own (name, volumes, ports), so it runs next to 1.x:
+# `2.0` branch: so far TripleTrail, the worker that fills it from ERA and the api's first part
+# (127.0.0.1:${ATLAS2_API_PORT:-8079}); the web app follows. It is a project of its own (name,
+# volumes, ports), so it runs next to 1.x:
 #
 #   docker compose -f docker-compose.2.yml up -d --build
 #
@@ -52,6 +53,27 @@ services:
       - worker:/data
       - ./shapes:/app/shapes:ro       # edit shapes on the host; the worker installs them on the next poll
       - ./config:/app/config:ro
+    depends_on:
+      - tripletrail
+
+  # What TripleTrail does not answer (api/app2): datasets and data quality, the compiled shapes,
+  # describe; the vehicle check, line profile, exports and ERATV follow.
+  api:
+    image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-api:${ATLAS2_VERSION:-2.0-dev}
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    command: ["uvicorn", "app2.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--proxy-headers"]
+    restart: unless-stopped
+    environment:
+      ATLAS_TRIPLETRAIL_URL: http://tripletrail:7878
+      ATLAS_ENVS: ${ATLAS_ENVS:-}
+      ATLAS_SHACL_REPORT_URL: ${ATLAS_SHACL_REPORT_URL:-https://shacl-report.matdata.eu/}
+    volumes:
+      - ./shapes:/app/shapes:ro
+      - ./config:/app/config:ro
+    ports:
+      - "127.0.0.1:${ATLAS2_API_PORT:-8079}:8000"
     depends_on:
       - tripletrail
 

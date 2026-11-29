@@ -27,14 +27,16 @@ import time
 import uuid
 from pathlib import Path
 
-from . import era, quality2
+from . import defs, era, quality2
 from .config import Env, Settings
+from .shapes import load_shapes
 from .state import State, now
 from .tt_store import TripleTrail, atlas_pack
 
 log = logging.getLogger(__name__)
 
 SHAPES_KEY = "facet-shapes"
+DEFS_KEY = "defs"  # the compiled shapes for the api (atlas.defs)
 QUALITY_SET_FILE = "_atlas-quality.ttl"
 QUALITY_SET = f"""@prefix tts: <http://w3id.org/tripletrail/shapes#> .
 <https://rinf-atlas.matdata.eu/ns#QualitySet> a tts:ShapeSet ; tts:qualityReport <{quality2.COMBINED}> .
@@ -212,7 +214,9 @@ class Ingest:
         files = atlas_pack(self.cfg.shapes_dir, binary)
         if quality:  # the map's data quality facet, from the validation reports (atlas.quality2)
             files[QUALITY_SET_FILE] = QUALITY_SET
+        compiled = defs.dumps(load_shapes(self.cfg.shapes_dir), quality)  # fails on invalid shapes, before installing
         tt.put_shapes(files, {"name": "rinf-atlas shapes", "digest": digest})
+        self.state.set_setting(env.key, DEFS_KEY, compiled)
         self.state.set_setting(env.key, SHAPES_KEY, digest)
         log.info("%s installed the facet shapes (%d files, %s)", env.key, len(files), digest[:12])
         return True

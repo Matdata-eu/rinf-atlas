@@ -204,8 +204,14 @@ one of two forms:
    `urn:atlas:quality:{graph}`, the outcome onto the graph's `dcat:Dataset` record (`qa_*`), and
    the results about features into `urn:atlas:quality`, which the shape set names with
    `tts:qualityReport` for the map's `quality` facet (one graph only until tripletrail#562).
-   `atlas2 validate [--force]` queues a pass. Not yet: the shacl-report HTML viewer. Next: the api
-   and the web app.
+   `atlas2 validate [--force]` queues a pass. Not yet: the shacl-report HTML viewer.
+
+   The api's first part ([api/app2](../api/app2/main.py), service `api`): `/api/health`, `envs`,
+   `meta`, `datasets`, `quality/summary`, `quality/report`, `quality/shapes`, `shapes`,
+   `shapes/file` and `describe`, with 1.x's paths and answers, read from TripleTrail. The worker
+   publishes the compiled facet shapes for it (setting `defs`, [defs.py](../worker/atlas/defs.py)).
+   Describe reads the environment's dataset (5 to 10 ms) instead of ERA. Next: the web app on
+   TripleTrail's map API, then the vehicle check, line profile, exports and ERATV.
 3. The web app on TripleTrail's map API (`tt.ts`). The remaining `/api` endpoints read from
    TripleTrail.
 4. Vehicle check, line profile and scorecard over SPARQL. Measure the vehicle check first: today

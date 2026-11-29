@@ -4,6 +4,8 @@ WORKDIR /app
 COPY api/requirements.txt api/requirements.txt
 RUN pip install -r api/requirements.txt
 COPY api/app /app/app
+# RINF Atlas 2.0 (docker-compose.2.yml runs `uvicorn app2.main:app`): on TripleTrail alone.
+COPY api/app2 /app/app2
 COPY config /app/config
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
