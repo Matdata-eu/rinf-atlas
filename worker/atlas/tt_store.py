@@ -75,6 +75,20 @@ class TripleTrail:
         if r.status_code != 404:  # already gone is fine
             r.raise_for_status()
 
+    def select(self, query: str) -> list[dict]:
+        """A SPARQL SELECT on the dataset: the JSON result bindings."""
+        r = self.http.post(f"{self.base}/{self.dataset}/query", content=query.encode(),
+                           headers={"Content-Type": "application/sparql-query",
+                                    "Accept": "application/sparql-results+json"})
+        r.raise_for_status()
+        return r.json()["results"]["bindings"]
+
+    def update(self, update: str) -> None:
+        """A SPARQL update on the dataset."""
+        r = self.http.post(f"{self.base}/{self.dataset}/update", content=update.encode(),
+                           headers={"Content-Type": "application/sparql-update"})
+        r.raise_for_status()
+
     def put_shapes(self, files: dict[str, str], source: dict | None = None) -> None:
         """The dataset's own shape set, as its next version (checked as one set)."""
         r = self.http.put(f"{self.base}/$/datasets/{self.dataset}/shapes/files",
@@ -94,7 +108,8 @@ def atlas_pack(shapes_dir: Path, tripletrail_bin: str) -> dict[str, str]:
             if line.startswith("left out"):
                 log.info("tripletrail import-atlas %s", line)
         files = {f.name: f.read_text(encoding="utf-8") for f in sorted(out.glob("*.ttl"))}
-    files[SET_FILE] = HIDE_GENERATED
+    if "_set.ttl" not in files:  # TripleTrail 0.3.0 and later write it themselves
+        files[SET_FILE] = HIDE_GENERATED
     return files
 
 

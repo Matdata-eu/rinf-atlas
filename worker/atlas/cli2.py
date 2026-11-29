@@ -1,0 +1,174 @@
+"""atlas2: the RINF Atlas 2.0 worker, on TripleTrail alone (docs/tripletrail-migration.md).
+
+  atlas2 run                     poll loop (the 2.0 worker container's command): syncs every
+                                 environment every ATLAS_POLL_MINUTES and runs queued jobs
+  atlas2 sync [--env E] [--force] [--now]
+                                 queue a sync (a resync with --force: every graph again), or
+                                 run it in this process with --now
+  atlas2 shapes [--env E] [--force]
+                                 install the facet shapes now when they changed
+  atlas2 status [--env E]        datasets, last runs and queued jobs, from the `atlas` dataset
+
+It needs ATLAS_TRIPLETRAIL_URL (and ATLAS_TRIPLETRAIL_TOKEN for a server with tokens), with a
+dataset per environment and the dataset ATLAS_STATE_DATASET (`atlas`) for the app's state.
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import signal
+import socket
+import sys
+import time
+
+from .config import settings
+from .ingest import Ingest
+from .state import State
+from .tt_store import TripleTrail
+
+log = logging.getLogger("atlas2")
+_stop = False
+
+
+def _set_stop(*_):
+    global _stop
+    _stop = True
+
+
+def _state() -> State:
+    cfg = settings()
+    if not cfg.tripletrail_url:
+        raise SystemExit("ATLAS_TRIPLETRAIL_URL is not set: 2.0 keeps everything in TripleTrail")
+    return State(TripleTrail(cfg.tripletrail_url, cfg.state_dataset, token=cfg.tripletrail_token or None))
+
+
+def _envs(arg: str | None):
+    cfg = settings()
+    return [cfg.env(arg)] if arg else list(cfg.envs.values())
+
+
+def wait_ready(tts: list[TripleTrail], should_stop=lambda: _stop, every: float = 5) -> bool:
+    """Wait until every dataset is served (TripleTrail opens and warms up its datasets first)."""
+    waiting = None
+    while not should_stop():
+        missing = [t.dataset for t in tts if not t.ready()]
+        if not missing:
+            return True
+        if missing != waiting:
+            log.info("waiting for TripleTrail at %s to serve %s", tts[0].base, ", ".join(missing))
+            waiting = missing
+        time.sleep(every)
+    return False
+
+
+def run_job(ingest: Ingest, job: dict) -> None:
+    cfg = settings()
+    envs = [cfg.env(job["env"])] if job.get("env") else list(cfg.envs.values())
+    for env in envs:
+        if _stop:
+            break
+        if job["kind"] in ("sync", "resync"):
+            ingest.sync(env, force=job["kind"] == "resync", should_stop=lambda: _stop)
+        elif job["kind"] == "shapes":
+            ingest.install_shapes(env, force=True)
+        else:
+            raise ValueError(f"unknown job kind {job['kind']!r}")
+
+
+def cmd_run(a) -> None:
+    cfg, state = settings(), _state()
+    signal.signal(signal.SIGTERM, _set_stop)
+    signal.signal(signal.SIGINT, _set_stop)
+    ingest = Ingest(cfg, state)
+    if not wait_ready([state.tt] + [ingest.tt(e) for e in cfg.envs.values()]):
+        return
+    state.install_shapes()
+    worker = f"{socket.gethostname()}:{os.getpid()}"
+    next_poll = 0.0
+    while not _stop:
+        job = state.claim(worker)
+        if job:
+            log.info("job %s: %s %s", job["iri"], job["kind"], job.get("env") or "all environments")
+            try:
+                run_job(ingest, job)
+                state.finish_job(job["iri"], "done")
+            except Exception as e:
+                log.exception("job %s failed", job["iri"])
+                state.finish_job(job["iri"], "failed", str(e)[:2000])
+            continue
+        if time.time() >= next_poll:
+            for env in cfg.envs.values():
+                if _stop:
+                    break
+                try:
+                    ingest.sync(env, should_stop=lambda: _stop)
+                except Exception:
+                    log.exception("%s sync failed; trying again next poll", env.key)
+            next_poll = time.time() + cfg.poll_interval_minutes * 60
+            continue
+        for _ in range(10):  # look for jobs every 10 s
+            if _stop:
+                break
+            time.sleep(1)
+
+
+def cmd_sync(a) -> None:
+    cfg, state = settings(), _state()
+    if not a.now:
+        iri = state.enqueue("resync" if a.force else "sync", a.env)
+        print(f"queued {iri} for {a.env or 'all environments'}; the running worker picks it up shortly")
+        return
+    ingest = Ingest(cfg, state)
+    for env in _envs(a.env):
+        print(env.key, ingest.sync(env, force=a.force))
+
+
+def cmd_shapes(a) -> None:
+    cfg, state = settings(), _state()
+    ingest = Ingest(cfg, state)
+    for env in _envs(a.env):
+        print(env.key, "installed" if ingest.install_shapes(env, force=a.force) else "unchanged")
+
+
+def cmd_status(a) -> None:
+    state = _state()
+    for env in _envs(a.env):
+        ds = state.datasets(env.key)
+        by = {}
+        for r in ds.values():
+            by[r["status"]] = by.get(r["status"], 0) + 1
+        print(f"{env.key}: {len(ds)} graphs ({', '.join(f'{k} {v}' for k, v in sorted(by.items(), key=str))})")
+        for r in sorted(ds.values(), key=lambda r: r["graph"]):
+            if r["status"] != "loaded":
+                print(f"  {r['graph']} {r['status']} {r['error'] or ''}".rstrip())
+        for r in state.runs(env.key, limit=3):
+            print(f"  run {r['started_at']:%Y-%m-%d %H:%M} {r['message'] or 'running'}")
+    for j in state.jobs("queued") + state.jobs("running"):
+        print(f"job {j['iri']} {j['kind']} {j['env'] or '*'} {j['status']}")
+
+
+def main(argv=None) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    ap = argparse.ArgumentParser(prog="atlas2", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("run").set_defaults(fn=cmd_run)
+    s = sub.add_parser("sync")
+    s.add_argument("--env")
+    s.add_argument("--force", action="store_true")
+    s.add_argument("--now", action="store_true")
+    s.set_defaults(fn=cmd_sync)
+    s = sub.add_parser("shapes")
+    s.add_argument("--env")
+    s.add_argument("--force", action="store_true")
+    s.set_defaults(fn=cmd_shapes)
+    s = sub.add_parser("status")
+    s.add_argument("--env")
+    s.set_defaults(fn=cmd_status)
+    a = ap.parse_args(argv)
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
