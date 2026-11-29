@@ -49,6 +49,16 @@ RECORDS: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {
         "status": ("atlas:status", "str"),             # loading | loaded | failed | removed
         "error": ("atlas:error", "str"),
         "ingested_at": ("atlas:ingestedAt", "dt"),
+        # its last validation (atlas.quality2)
+        "qa_status": ("atlas:qaStatus", "str"),        # conforms | violations | warnings | info | skipped | failed
+        "qa_violations": ("atlas:qaViolations", "int"),
+        "qa_warnings": ("atlas:qaWarnings", "int"),
+        "qa_infos": ("atlas:qaInfos", "int"),
+        "qa_note": ("atlas:qaNote", "str"),
+        "qa_shapes": ("atlas:qaShapes", "str"),         # the shapes it was checked against
+        "qa_fingerprint": ("atlas:qaFingerprint", "str"),  # shapes, rules left out, vocabularies, validator
+        "qa_data": ("atlas:qaData", "str"),             # the graph's fingerprint when it was checked
+        "qa_at": ("atlas:qaAt", "dt"),
     }),
     "atlas:IngestRun": ("ingest-runs", {
         "env": ("atlas:env", "str"),

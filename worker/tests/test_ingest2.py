@@ -22,6 +22,9 @@ needs_tt = pytest.mark.skipif(BIN is None, reason="the tripletrail command is no
 G1 = "http://data.europa.eu/949/graph/0082"
 G2 = "http://data.europa.eu/949/graph/0076"
 ONT = "http://data.europa.eu/949/graph/rinf/ontology"
+SHAPES_G = "http://data.europa.eu/949/graph/rinf/shacl"
+RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+SHP = "http://www.w3.org/ns/shacl#"
 REPO = Path(__file__).resolve().parents[2]
 
 
@@ -164,6 +167,12 @@ class Era:
 
     def download(self, env, g, dest):
         self.downloads.append(g)
+        if g == SHAPES_G:  # every value of ex:p must be an integer: each string is a violation
+            dest.write_text(
+                f"<http://ex/S> <{RDF}type> <{SHP}NodeShape> .\n<http://ex/S> <{SHP}targetSubjectsOf> <http://ex/p> .\n"
+                f"<http://ex/S> <{SHP}property> _:p .\n_:p <{SHP}path> <http://ex/p> .\n"
+                f"_:p <{SHP}datatype> <http://www.w3.org/2001/XMLSchema#integer> .\n")
+            return dest.stat().st_size
         dest.write_text("".join(f"<http://ex/{g[-4:]}/{i}> <http://ex/p> \"{i}\" .\n" for i in range(self.graphs[g])))
         return dest.stat().st_size
 
@@ -180,13 +189,15 @@ def test_sync_writes_new_graphs_once(server, st, tmp_path, monkeypatch):
     fake.install(monkeypatch)
     ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
 
-    assert ing.sync(Env()) == {"new": 2, "changed": 0, "removed": 0, "failed": 0, "shapes": True}
+    assert ing.sync(Env()) == {"new": 2, "changed": 0, "removed": 0, "failed": 0, "shapes": True,
+                                 "validated": 0}
     assert (_count(server, G1), _count(server, G2), _count(server, ONT)) == (2, 3, 1)
     rec = st.datasets("prod")[G1]
     assert (rec["status"], rec["provider"], rec["fingerprint"]) == ("loaded", "IM 0082", "id-0082|2026-11-01T00:00:00+00:00|2")
 
     fake.downloads.clear()  # nothing changed: nothing downloaded, shapes not installed again
-    assert ing.sync(Env()) == {"new": 0, "changed": 0, "removed": 0, "failed": 0, "shapes": False}
+    assert ing.sync(Env()) == {"new": 0, "changed": 0, "removed": 0, "failed": 0, "shapes": False,
+                                 "validated": 0}
     assert fake.downloads == []
 
 
@@ -254,3 +265,32 @@ def test_a_run_is_closed_when_eras_graph_list_fails(server, st, tmp_path, monkey
         ing.sync(Env())
     run = st.runs("prod", limit=1)[0]
     assert (run["finished_at"] is not None, run["failed"], run["message"]) == (True, 1, "failed: ERA down")
+
+
+@needs_tt
+def test_sync_validates_new_graphs_and_feeds_the_quality_facet(server, st, tmp_path, monkeypatch):
+    from atlas import quality2
+    from atlas.config import Quality
+    prod = TripleTrail(server, "prod")
+    prod.update("DROP ALL")
+    fake = Era()
+    fake.graphs[SHAPES_G] = 5
+    fake.install(monkeypatch)
+    q = Quality(shapes_graph=SHAPES_G, exclude_shapes=[])
+    env = Env(quality=q)
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path, quality=q), st, client_for=lambda env: TripleTrail(server, env.key))
+
+    assert ing.sync(env)["validated"] == 2
+    rec = st.datasets("prod")[G1]
+    assert (rec["qa_status"], rec["qa_violations"], rec["qa_warnings"], rec["qa_data"]) == \
+        ("violations", 2, 0, rec["fingerprint"])
+    assert _count(server, quality2.report_graph(G2)) > 0
+    rows = prod.select(f"SELECT (COUNT(DISTINCT ?f) AS ?n) WHERE {{ GRAPH <{quality2.COMBINED}> {{ ?r <{SHP}focusNode> ?f }} }}")
+    assert rows[0]["n"]["value"] == "5"  # 2 + 3 features with a violation
+
+    assert ing.sync(env)["validated"] == 0  # nothing changed: nothing checked again
+    del fake.graphs[G2]
+    assert ing.sync(env)["removed"] == 1
+    assert _count(server, quality2.report_graph(G2)) == 0
+    rows = prod.select(f"SELECT (COUNT(DISTINCT ?f) AS ?n) WHERE {{ GRAPH <{quality2.COMBINED}> {{ ?r <{SHP}focusNode> ?f }} }}")
+    assert rows[0]["n"]["value"] == "2"

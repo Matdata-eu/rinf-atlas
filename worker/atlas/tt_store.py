@@ -61,14 +61,26 @@ class TripleTrail:
         except (httpx.HTTPError, ValueError):
             return False
 
-    def put_graph(self, graph: str, ntriples: Path) -> None:
+    def put_graph(self, graph: str, ntriples: Path, content_type: str = "application/n-triples") -> None:
         def chunks():
             with ntriples.open("rb") as f:
                 while block := f.read(1 << 20):
                     yield block
         r = self.http.put(f"{self.base}/{self.dataset}/data", params={"graph": graph}, content=chunks(),
-                          headers={"Content-Type": "application/n-triples"})
+                          headers={"Content-Type": content_type})
         r.raise_for_status()
+
+    def get_graph(self, graph: str, dest: Path) -> int:
+        """One named graph as N-Triples into `dest`. Returns the bytes written."""
+        n = 0
+        with self.http.stream("GET", f"{self.base}/{self.dataset}/data", params={"graph": graph},
+                              headers={"Accept": "application/n-triples"}) as r:
+            r.raise_for_status()
+            with dest.open("wb") as f:
+                for block in r.iter_bytes(1 << 20):
+                    f.write(block)
+                    n += len(block)
+        return n
 
     def delete_graph(self, graph: str) -> None:
         r = self.http.delete(f"{self.base}/{self.dataset}/data", params={"graph": graph})

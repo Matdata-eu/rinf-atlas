@@ -5,6 +5,9 @@
   atlas2 sync [--env E] [--force] [--now]
                                  queue a sync (a resync with --force: every graph again), or
                                  run it in this process with --now
+  atlas2 validate [--env E] [--force] [--now]
+                                 queue a data quality pass over the graphs not checked with
+                                 the current shapes (every graph with --force), or run it now
   atlas2 shapes [--env E] [--force]
                                  install the facet shapes now when they changed
   atlas2 status [--env E]        datasets, last runs and queued jobs, from the `atlas` dataset
@@ -22,6 +25,7 @@ import socket
 import sys
 import time
 
+from . import quality2
 from .config import settings
 from .ingest import Ingest
 from .state import State
@@ -70,6 +74,9 @@ def run_job(ingest: Ingest, job: dict) -> None:
             break
         if job["kind"] in ("sync", "resync"):
             ingest.sync(env, force=job["kind"] == "resync", should_stop=lambda: _stop)
+        elif job["kind"] in ("validate", "revalidate"):
+            quality2.validate_pending(cfg, ingest.state, ingest.tt(env), env, force=job["kind"] == "revalidate",
+                                      should_stop=lambda: _stop)
         elif job["kind"] == "shapes":
             ingest.install_shapes(env, force=True)
         else:
@@ -127,6 +134,17 @@ def cmd_sync(a) -> None:
         print(env.key, ingest.sync(env, force=a.force))
 
 
+def cmd_validate(a) -> None:
+    cfg, state = settings(), _state()
+    if not a.now:
+        iri = state.enqueue("revalidate" if a.force else "validate", a.env)
+        print(f"queued {iri} for {a.env or 'all environments'}; the running worker picks it up shortly")
+        return
+    ingest = Ingest(cfg, state)
+    for env in _envs(a.env):
+        print(env.key, quality2.validate_pending(cfg, state, ingest.tt(env), env, force=a.force), "validated")
+
+
 def cmd_shapes(a) -> None:
     cfg, state = settings(), _state()
     ingest = Ingest(cfg, state)
@@ -162,6 +180,11 @@ def main(argv=None) -> None:
     s.add_argument("--force", action="store_true")
     s.add_argument("--now", action="store_true")
     s.set_defaults(fn=cmd_sync)
+    s = sub.add_parser("validate")
+    s.add_argument("--env")
+    s.add_argument("--force", action="store_true")
+    s.add_argument("--now", action="store_true")
+    s.set_defaults(fn=cmd_validate)
     s = sub.add_parser("shapes")
     s.add_argument("--env")
     s.add_argument("--force", action="store_true")
