@@ -202,6 +202,14 @@ WHERE {{ {{ SELECT ?j WHERE {{ ?j a atlas:Job ; atlas:status "queued" ; atlas:cr
         rows = self._records("atlas:Job", f"?r atlas:claimedBy {lit(token, 'str')} .")
         return rows[0] if rows else None
 
+    def requeue(self, worker_prefix: str) -> int:
+        """Put the jobs left running by an earlier process of this worker (killed mid-job) back in the queue."""
+        stale = [j for j in self.jobs("running", limit=1000)
+                 if (j["claimed_by"] or "").startswith(worker_prefix)]
+        for j in stale:
+            self._set(j["iri"], "atlas:Job", status="queued", claimed_by=None, started_at=None)
+        return len(stale)
+
     def finish_job(self, iri: str, status: str, error: str | None = None) -> None:
         self._set(iri, "atlas:Job", status=status, finished_at=now(), error=error)
 
