@@ -37,6 +37,9 @@ services:
       dockerfile: worker/Dockerfile
     command: ["atlas2", "run"]
     restart: unless-stopped
+    # A fixed host name: the worker queues again the jobs that an earlier worker of this name left
+    # running, also after `up` made a new container (which would otherwise get a new name).
+    hostname: atlas-worker
     environment:
       ATLAS_TRIPLETRAIL_URL: http://tripletrail:7878
       ATLAS_TRIPLETRAIL_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
