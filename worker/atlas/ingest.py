@@ -210,6 +210,9 @@ class Ingest:
         quality = (env.quality or self.cfg.quality).enabled
         digest = shapes_digest(self.cfg.shapes_dir, binary) + ("+quality" if quality else "")
         if not force and self.state.setting(env.key, SHAPES_KEY) == digest:
+            if self.state.setting(env.key, DEFS_KEY) is None:  # installed by a worker from before defs
+                self.state.set_setting(env.key, DEFS_KEY, defs.dumps(load_shapes(self.cfg.shapes_dir), quality))
+                log.info("%s published the compiled shapes for the api", env.key)
             return False
         files = atlas_pack(self.cfg.shapes_dir, binary)
         if quality:  # the map's data quality facet, from the validation reports (atlas.quality2)

@@ -259,7 +259,7 @@ def datasets(env: str):
 
 
 @app.get("/api/quality/summary")
-def quality_summary(env: str, graph: str, limit: int = Query(50, le=500)):
+def quality_summary(env: str, graph: str, limit: int = Query(50, ge=1, le=500)):
     """Results per shape and constraint for one dataset, most frequent first."""
     _env(env)
     g = QA_PREFIX + iri_ok(graph)
@@ -350,7 +350,7 @@ def _term(b: dict) -> dict:
 
 @app.get("/api/describe")
 def describe(env: str, iri: str, direction: str = Query("out", pattern="^(out|in)$"),
-             limit: int = Query(1000, le=5000)):
+             limit: int = Query(1000, ge=1, le=5000)):
     """The triples of an IRI (or those pointing to it), with labels, from the environment's own dataset."""
     _env(env)
     iri_ok(iri)

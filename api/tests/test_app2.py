@@ -130,3 +130,9 @@ def test_shape_files_stay_in_the_shapes_folder(client):
     assert client.get("/api/shapes/file", params={"name": "bridge.ttl"}).status_code == 200
     assert client.get("/api/shapes/file", params={"name": "../config/environments.yaml"}).status_code == 404
     assert client.get("/api/shapes", params={"env": "prod"}).json()[0]["classes"][0]["class"] == "operational-point"
+
+
+def test_a_limit_out_of_range_is_refused(client):
+    for path, params in (("/api/describe", {"iri": "http://ex/op1"}), ("/api/quality/summary", {"graph": G})):
+        for limit in (-1, 0):
+            assert client.get(path, params={"env": "prod", "limit": limit, **params}).status_code == 422
