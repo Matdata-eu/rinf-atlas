@@ -204,6 +204,9 @@ one of two forms:
    `urn:atlas:quality:{graph}`, the outcome onto the graph's `dcat:Dataset` record (`qa_*`), and
    the results about features into `urn:atlas:quality`, which the shape set names with
    `tts:qualityReport` for the map's `quality` facet (one graph only until tripletrail#562).
+   The report graphs are part of the environment's union default graph, so a plain SPARQL query
+   over it also sees their `sh:ValidationResult` triples; a query about the data alone uses
+   `GRAPH ?g { … } FILTER(!STRSTARTS(STR(?g), "urn:atlas:quality"))`, as describe does.
    `atlas2 validate [--force]` queues a pass. Not yet: the shacl-report HTML viewer.
 
    The api's first part ([api/app2](../api/app2/main.py), service `api`): `/api/health`, `envs`,

@@ -203,6 +203,10 @@ def test_sync_writes_new_graphs_once(server, st, tmp_path, monkeypatch):
                                  "validated": 0}
     assert fake.downloads == []
 
+    st.set_setting("prod", ingest.DEFS_KEY, None)  # shapes installed by a worker from before defs
+    assert ing.sync(Env())["shapes"] is False
+    assert st.setting("prod", ingest.DEFS_KEY) is not None
+
 
 @needs_tt
 def test_sync_change_removal_and_explorer_down(server, st, tmp_path, monkeypatch):
