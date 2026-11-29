@@ -1,6 +1,6 @@
 # Moving RINF Atlas to TripleTrail
 
-Status: plan, on hold until tripletrail#436 to #439 are done (2026-11-28). The figures come from TripleTrail 0.2.0 and
+Status: plan, ready to start (2026-11-29): tripletrail#436 to #439 are fixed in 0.3.0. The figures come from TripleTrail 0.3.0 and
 `main`, on the same 8 PROD infrastructure managers (DE, FR, AT, CH, BE, NL, LU, NO: 616,026
 elements), 4 cores.
 
@@ -12,7 +12,7 @@ Today the atlas keeps the data twice and serves it with its own code:
 - FastAPI answers facets, search, tiles, colouring, extent, feature details and OGC API Features
   from PostGIS.
 
-[TripleTrail](https://github.com/Matdata-eu/tripletrail) 0.2.0 does all of that from the RDF
+[TripleTrail](https://github.com/Matdata-eu/tripletrail) 0.3.0 does all of that from the RDF
 itself, from the same SHACL facet shapes (`tripletrail shapes import-atlas shapes/`). The target:
 
 ```mermaid
@@ -48,27 +48,27 @@ with the code that fills them and reads them:
 That is about 2,500 lines of Python and SQL and 10 GB of disk on PROD (6.9 GB mirror plus
 3.1 GB PostGIS for 8 IMs, against 2.6 GB in TripleTrail).
 
-## Where TripleTrail stands (0.2.0, 8 PROD IMs)
+## Where TripleTrail stands (0.3.0, 8 PROD IMs)
 
-| Atlas feature | TripleTrail 0.2.0 | Status |
+| Atlas feature | TripleTrail 0.3.0 | Status |
 |---|---|---|
 | Ingest a graph | GSP `PUT /{env}/data?graph=G`: all 8 IMs in 5.6 min, one IM 2 to 156 s | ready |
-| Facet shapes | `shapes import-atlas` + `PUT /$/datasets/{env}/shapes/files` | ready; needs `tts:hidesGenerated` added (#439) |
+| Facet shapes | `shapes import-atlas` + `PUT /$/datasets/{env}/shapes/files` | ready: 31 layers, each instance in its most specific class; counts per class equal PostGIS's |
 | Facet counts, filters, multi-class, shared facets | `/tiles/facets?collection=…` | ready, faster than PostGIS |
-| Roll-up of track facets to sections | `tts:rollsUpTo` | ready (first filter can take 18 s) |
+| Roll-up of track facets to sections | `tts:rollsUpTo` | ready, faster (first filter 0.7 s, PostGIS 4.6 s) |
 | Search box | `/tiles/search` | ready, faster |
-| Vector tiles, low-zoom generalisation, colouring | `/tiles/all`, `color.{c}=` | ready; uncached tiles 2 to 10 times slower from z9, cached ones much faster |
+| Vector tiles, low-zoom generalisation, colouring | `/tiles/all`, `color.{c}=` | ready; **uncached tiles 2 to 10 times slower from z9 (#555)**, cached ones 11 to 30 ms |
 | Legend counts, colour classes | `color=` on facets, `tts:colorClasses` | ready |
 | Views and requirement checks | `tts:MapView`, `tts:select` computed facets | ready (import-atlas) |
 | Data quality facet | `tts:qualityReport <graph>` | ready |
 | OGC API Features | `/{env}/ogc` | ready, as fast |
-| "Limit to view" (bbox) | `bbox=` | **41 to 46 s per new box (#436)** |
-| One dataset on the map (graphs) | `graph=` | **11 to 13 s per new graph (#437)** |
-| Updates while serving | writes invalidate the caches | **first facets 29.5 s after each update (#438)** |
-| Class selection on tiles, show at every zoom | n/a | **missing (#439)** |
-| Results list (paged, every match, lon/lat) | `/tiles/search` stops at 20 | **missing (#439)** |
-| Unlocated counts, extent of a state | n/a | **missing (#439)** |
-| Record facets (train length, braking) | left out by import-atlas | **missing (#439)** |
+| "Limit to view" (bbox) | `bbox=` | ready: 26 to 49 ms per new box (PostGIS 9 to 39 ms) |
+| One dataset on the map (graphs) | `graph=` | ready: 10 to 17 ms (PostGIS 26 to 130 ms) |
+| Updates while serving | stale counts until warmed again | ready: 12 to 23 ms right after a write, fresh about 100 s later; new filters meanwhile slow (#555) |
+| Class selection on tiles, show at every zoom | `collection=`, `allZoom=` on `/tiles/all` | ready |
+| Results list (paged, every match, lon/lat) | `/tiles/features` | ready, faster (first 100 of everything 0.6 s, PostGIS 1.3 s) |
+| Unlocated counts, extent of a state | `unlocated` on facets, `bbox` of `/tiles/features` | ready |
+| Record facets (track load, raised pantographs) | not carried over by import-atlas, by design | the vehicle check reads them over SPARQL (step 4) |
 | SHACL validation | `tripletrail validate`, messages filled | ready (already used since #103) |
 | Describe and graph view | local SPARQL, or describe pages from rinf-describe's shapes | ready, about 100 times faster than ERA (below) |
 
@@ -105,7 +105,7 @@ To turn that copy on in 1.x:
 
 | Service | Role |
 |---|---|
-| `tripletrail` | `ghcr.io/matdata-eu/tripletrail`, pinned. One dataset per environment (`prod`, `uat`), union default graph, a named graph per ERA graph, the facet shapes as its shape set, a named graph per validation report. Plus the dataset `atlas` for the app's own state (below). Writes and admin requests need a token. |
+| `tripletrail` | `ghcr.io/matdata-eu/tripletrail`, pinned (0.3.0 or later: it refuses to listen beyond loopback without `--update-token` and `--admin-token`). One dataset per environment (`prod`, `uat`), union default graph, a named graph per ERA graph, the facet shapes as its shape set, a named graph per validation report. Plus the dataset `atlas` for the app's own state (below). Writes and admin requests need a token. |
 | `worker` | Python. It polls the ERA explorer and downloads each changed graph, then writes it with a GSP `PUT` (a `DELETE` when it goes). It validates with `tripletrail validate` and stores the report. It runs export jobs from SPARQL and harvests ERATV. No Oxigraph, no psycopg. |
 | `api` | FastAPI, only what TripleTrail doesn't do: the vehicle check, line profile, scorecard, exports queue and files, datasets and data quality, ERATV, extra layers, `envs`/`meta`. It reads over SPARQL. |
 | `web` | The same MapLibre app. `api.ts` sends facets, search, tiles, colouring, extent and the feature panel to TripleTrail through nginx (`/tt/`, read-only paths only), the rest to `/api`. |
@@ -115,7 +115,8 @@ The atlas query state maps onto TripleTrail's parameters in one module (`web/src
 - a plain filter key becomes `{key}=`, and a `class/key` filter becomes `{class}.{key}=`;
 - range `min`/`max` becomes `.min`/`.max`;
 - `graphs` becomes `graph=`, `bbox` becomes `bbox=` and `q` becomes `q=`;
-- `all_zoom` becomes the parameter that #439 adds.
+- `all_zoom` becomes `allZoom=`;
+- the results list reads `/tiles/features` and "zoom to results" its `bbox`.
 
 The vehicle check colours sections by TripleTrail's MVT feature id: the low 40 bits of the IRI's
 FNV-1a hash, which the API computes. From z8 tiles also carry the `iri`.
@@ -181,8 +182,9 @@ one of two forms:
 
 ## Work, in order
 
-1. Wait for tripletrail#436 (bbox facets), #437 (graph facets), #438 (warm-up after a write)
-   and #439 (the API pieces). Then re-run the benchmark (`rinf-atlas-plans/tripletrail/v0.2.0`).
+1. Done: tripletrail#436 to #439 are fixed in 0.3.0 and re-measured
+   (`rinf-atlas-plans/tripletrail/verdict-v0.3.0.md`). #555 (uncached tile speed) has to be
+   fixed before the public switch (step 6), not before the build.
 2. Start the `2.0` branch:
    - compose with `tripletrail`, `worker`, `api` and `web`;
    - the worker writes graphs, shapes and reports to TripleTrail;
@@ -201,14 +203,14 @@ one of two forms:
 1. **Public SPARQL.** 2.0 could expose `/tt/{env}/sparql` read-only, with a timeout. That gives
    users a fast local endpoint, at the cost of load on the server that draws the map.
 2. **One server or two.** One TripleTrail server with three datasets (proposed), or one per
-   environment. One server shares the 256 MiB tile cache and the memory: about 2.3 GB for 8 PROD
-   IMs, so expect about 4 GB for all of PROD plus UAT.
+   environment. One server shares the 256 MiB tile cache and the memory: about 2.6 GB for 8 PROD
+   IMs, so expect about 4 to 5 GB for all of PROD plus UAT.
 
 ## Risks
 
-- Uncached tiles from z9 up are 2 to 10 times slower than PostGIS. Repeats come from
+- Uncached tiles from z9 up are 2 to 10 times slower than PostGIS (#555). Repeats come from
   TripleTrail's tile cache, and nginx can cache `/tt/*/tiles/` for 5 minutes. Every update
-  empties TripleTrail's cache (#438).
-- Warm-up takes 2 minutes per start on 8 IMs. Start the web app after TripleTrail is ready
+  empties TripleTrail's tile cache.
+- Warm-up takes about 5 minutes per start on 8 IMs (0.3.0), and the server holds 2.6 GB. Start the web app after TripleTrail is ready
   (healthcheck on `/$/ready`).
 - The vehicle check over SPARQL has not been measured yet (step 4).
