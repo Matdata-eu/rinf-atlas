@@ -1,6 +1,7 @@
 """RINF Atlas 2.0: the state in the `atlas` dataset (atlas.state) and the ingest straight into
 TripleTrail (atlas.ingest), against a real in-memory TripleTrail server. Skipped when the
 `tripletrail` command is not installed (CI installs it from the release image)."""
+import json
 import shutil
 import socket
 import subprocess
@@ -192,6 +193,8 @@ def test_sync_writes_new_graphs_once(server, st, tmp_path, monkeypatch):
     assert ing.sync(Env()) == {"new": 2, "changed": 0, "removed": 0, "failed": 0, "shapes": True,
                                  "validated": 0}
     assert (_count(server, G1), _count(server, G2), _count(server, ONT)) == (2, 3, 1)
+    compiled = json.loads(st.setting("prod", ingest.DEFS_KEY))  # for the api (atlas.defs)
+    assert "operational-point" in {c["class"] for c in compiled["classes"]}
     rec = st.datasets("prod")[G1]
     assert (rec["status"], rec["provider"], rec["fingerprint"]) == ("loaded", "IM 0082", "id-0082|2026-11-01T00:00:00+00:00|2")
 
