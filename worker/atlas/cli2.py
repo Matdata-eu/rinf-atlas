@@ -84,7 +84,10 @@ def cmd_run(a) -> None:
     if not wait_ready([state.tt] + [ingest.tt(e) for e in cfg.envs.values()]):
         return
     state.install_shapes()
-    worker = f"{socket.gethostname()}:{os.getpid()}"
+    host = socket.gethostname()  # a container keeps its host name when it restarts
+    if n := state.requeue(f"{host}:"):
+        log.info("queued %d job(s) again that an earlier run of this worker left running", n)
+    worker = f"{host}:{os.getpid()}"
     next_poll = 0.0
     while not _stop:
         job = state.claim(worker)

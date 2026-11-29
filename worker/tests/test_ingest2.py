@@ -230,3 +230,27 @@ def test_a_failed_graph_is_marked_and_retried(server, st, tmp_path, monkeypatch)
     monkeypatch.setattr(era, "download_graph", ok)
     assert ing.sync(Env())["new"] == 1
     assert st.datasets("prod")[G2]["status"] == "loaded"
+
+
+@needs_tt
+def test_jobs_left_running_by_a_killed_worker_are_queued_again(st):
+    a = st.enqueue("sync", "prod")
+    b = st.enqueue("sync", "uat")
+    assert st.claim("host1:11")["iri"] == a
+    assert st.claim("host2:12")["iri"] == b
+    assert st.requeue("host1:") == 1
+    again = st.claim("host1:13")
+    assert (again["iri"], again["claimed_by"].startswith("host1:13:")) == (a, True)
+    assert {j["iri"]: j["status"] for j in st.jobs()} == {a: "running", b: "running"}
+
+
+@needs_tt
+def test_a_run_is_closed_when_eras_graph_list_fails(server, st, tmp_path, monkeypatch):
+    def down(env):
+        raise httpx.ConnectError("ERA down")
+    monkeypatch.setattr(era, "list_graphs", down)
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
+    with pytest.raises(httpx.ConnectError):
+        ing.sync(Env())
+    run = st.runs("prod", limit=1)[0]
+    assert (run["finished_at"] is not None, run["failed"], run["message"]) == (True, 1, "failed: ERA down")

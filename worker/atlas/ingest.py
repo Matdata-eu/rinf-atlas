@@ -91,6 +91,18 @@ class Ingest:
         if not tt.ready():
             raise RuntimeError(f"TripleTrail at {tt.base} has no dataset {env.key!r} or is not ready")
         run = self.state.start_run(env.key)
+        try:
+            res = self._sync(tt, env, force, should_stop)
+        except Exception as e:  # ERA's graph list, TripleTrail or the shapes failed: close the run anyway
+            self.state.finish_run(run, 0, 0, 0, 1, f"failed: {e}"[:2000])
+            raise
+        msg = (f"new={res['new']} changed={res['changed']} removed={res['removed']} failed={res['failed']} "
+               f"shapes={'installed' if res['shapes'] else 'same'}")
+        self.state.finish_run(run, res["new"], res["changed"], res["removed"], res["failed"], msg)
+        log.info("%s sync done: %s", env.key, msg)
+        return res
+
+    def _sync(self, tt: TripleTrail, env: Env, force: bool, should_stop) -> dict:
         graphs = era.list_graphs(env)
         explorer_ok = True
         try:
@@ -170,9 +182,6 @@ class Ingest:
 
         # 4. The facet shapes.
         shapes = self.install_shapes(env, tt)
-        msg = f"new={new} changed={changed} removed={removed} failed={failed} shapes={'installed' if shapes else 'same'}"
-        self.state.finish_run(run, new, changed, removed, failed, msg)
-        log.info("%s sync done: %s", env.key, msg)
         return {"new": new, "changed": changed, "removed": removed, "failed": failed, "shapes": shapes}
 
     def install_shapes(self, env: Env, tt: TripleTrail | None = None, force: bool = False) -> bool:
