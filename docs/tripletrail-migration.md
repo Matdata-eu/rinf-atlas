@@ -209,7 +209,13 @@ one of two forms:
    The report graphs are part of the environment's union default graph, so a plain SPARQL query
    over it also sees their `sh:ValidationResult` triples; a query about the data alone uses
    `GRAPH ?g { … } FILTER(!STRSTARTS(STR(?g), "urn:atlas:quality"))`, as describe does.
-   `atlas2 validate [--force]` queues a pass. Not yet: the shacl-report HTML viewer.
+   `atlas2 validate [--force]` queues a pass. When a report has at most `html_max_results`
+   results and the `shacl-report` CLI is installed (it is in the worker image), the worker also
+   renders shacl-report's HTML viewer, as 1.x does. The page is not RDF, so it is a gzipped file
+   on the `reports` volume (`{env}/{sha256(graph)[:32]}.html.gz`, `ATLAS_REPORTS`), written by the
+   worker and read by the api, which serves it in the same sandbox as 1.x
+   (`/api/quality/report?format=html`). A graph that is removed, or whose next report is too
+   large, loses its page.
 
    The api's first part ([api/app2](../api/app2/main.py), service `api`): `/api/health`, `envs`,
    `meta`, `datasets`, `quality/summary`, `quality/report`, `quality/shapes`, `shapes`,

@@ -96,6 +96,8 @@ class Settings:
     # Export jobs (docs/export.md): where the files go (a volume shared with the api
     # container), how many run at once, how long a finished file is kept.
     export_dir: Path = Path("/data/exports")
+    # 2.0: shacl-report's HTML viewer of each validation report, gzipped (a volume the api reads).
+    report_dir: Path = Path("/data/reports")
     export_workers: int = 2
     export_retention_hours: float = 24
     # Features per batch an export reads from the index (small values are for tests).
@@ -169,6 +171,7 @@ def settings() -> Settings:
         quality=quality,
         shapes_cache=Path(os.environ.get("ATLAS_SHAPES_CACHE", "/data/shapes-cache")),
         export_dir=Path(os.environ.get("ATLAS_EXPORTS", "/data/exports")),
+        report_dir=Path(os.environ.get("ATLAS_REPORTS", "/data/reports")),
         export_workers=int(os.environ.get("ATLAS_EXPORT_WORKERS") or 2),
         export_retention_hours=float(os.environ.get("ATLAS_EXPORT_RETENTION_HOURS") or 24),
         export_batch=max(1, int(os.environ.get("ATLAS_EXPORT_BATCH") or 500)),

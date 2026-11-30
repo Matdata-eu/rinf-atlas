@@ -32,6 +32,9 @@ meta=$(curl -fsS "$BASE/api/meta?env=prod")
 ops=$(echo "$meta" | json "next(c['count'] for c in d['classes'] if c['class']=='operational-point')")
 [ "$ops" -gt 0 ] || fail "no operational points counted"
 [ "$(echo "$meta" | json "d['quality']['validated']")" -ge 1 ] || fail "the sample was not validated"
+html=$(curl -fsS "$BASE/api/datasets?env=prod" | json "next(x['quality']['html'] for x in d if x['graph_iri']=='$GRAPH')")
+[ "$html" = True ] || fail "no shacl-report HTML viewer of the sample's report"
+curl -fsS "$BASE/api/quality/report?env=prod&graph=$GRAPH&format=html" | grep -q "shacl-report" || fail "the HTML report"
 
 echo "checking TripleTrail behind /tt/"
 tt=$(curl -fsS "$BASE/tt/prod/tiles/features?collection=operational-point&limit=1" | json "d['total']")

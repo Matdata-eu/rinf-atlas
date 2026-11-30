@@ -108,6 +108,13 @@ test('a result opens its details, read over SPARQL, with its data quality', asyn
   const f = await (await page.request.get(`/api/feature?env=prod&iri=${encodeURIComponent(iri!)}`)).json();
   expect(f.geometry?.type).toBe('Point');
   expect(f.quality.status).not.toBeNull();
+  // shacl-report's viewer of the whole dataset report, rendered by the worker
+  const report = detail.getByRole('link', { name: 'Dataset report' });
+  await expect(report).toHaveAttribute('href', /format=html/);
+  const r = await page.request.get((await report.getAttribute('href'))!);
+  expect(r.status()).toBe(200);
+  expect(r.headers()['content-security-policy']).toContain('sandbox');
+  expect(await r.text()).toContain('<html');
 });
 
 test('TripleTrail is reachable read only, and not its state dataset', async ({ page }) => {

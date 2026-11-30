@@ -1,6 +1,7 @@
 """RINF Atlas 2.0: the state in the `atlas` dataset (atlas.state) and the ingest straight into
 TripleTrail (atlas.ingest), against a real in-memory TripleTrail server. Skipped when the
 `tripletrail` command is not installed (CI installs it from the release image)."""
+import gzip
 import json
 import shutil
 import socket
@@ -140,6 +141,11 @@ class Cfg:
     tmp_dir: Path
     shapes_dir: Path = REPO / "shapes"
     quality: Q = field(default_factory=Q)
+    report_dir: Path | None = None
+
+    def __post_init__(self):
+        if self.report_dir is None:
+            self.report_dir = self.tmp_dir / "reports"
 
     def is_provider_graph(self, env, g):
         return "/graph/0" in g
@@ -285,9 +291,15 @@ def test_sync_validates_new_graphs_and_feeds_the_quality_facet(server, st, tmp_p
     fake.install(monkeypatch)
     q = Quality(shapes_graph=SHAPES_G, exclude_shapes=[])
     env = Env(quality=q)
-    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path, quality=q), st, client_for=lambda env: TripleTrail(server, env.key))
+    cfg = Cfg(tmp_dir=tmp_path, quality=q)
+    ing = ingest.Ingest(cfg, st, client_for=lambda env: TripleTrail(server, env.key))
+    # shacl-report's viewer, without the CLI: one page per report, gzipped beside the api
+    monkeypatch.setattr(quality2, "build_html", lambda cfg, env, turtle, shapes: b"<html>" + turtle[:20])
+    html = quality2.html_path(cfg.report_dir, "prod", G2)
 
     assert ing.sync(env)["validated"] == 2
+    assert gzip.decompress(html.read_bytes()).startswith(b"<html>")
+    assert not list(html.parent.glob("*.part"))
     rec = st.datasets("prod")[G1]
     assert (rec["qa_status"], rec["qa_violations"], rec["qa_warnings"], rec["qa_data"]) == \
         ("violations", 2, 0, rec["fingerprint"])
@@ -299,6 +311,7 @@ def test_sync_validates_new_graphs_and_feeds_the_quality_facet(server, st, tmp_p
     del fake.graphs[G2]
     assert ing.sync(env)["removed"] == 1
     assert _count(server, quality2.report_graph(G2)) == 0
+    assert not html.exists() and quality2.html_path(cfg.report_dir, "prod", G1).exists()
     rows = prod.select(f"SELECT (COUNT(DISTINCT ?f) AS ?n) WHERE {{ GRAPH <{quality2.COMBINED}> {{ ?r <{SHP}focusNode> ?f }} }}")
     assert rows[0]["n"]["value"] == "2"
 
