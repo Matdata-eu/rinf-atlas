@@ -597,7 +597,7 @@ def describe(env: str, iri: str, direction: str = Query("out", pattern="^(out|in
 # Extra map layers configured by the deployer (config/layers.yaml): 1.x's module, it needs no database.
 from app import layers as extra_layers  # noqa: E402
 
-from . import compat2, exports2, profile2, quick2, views2  # noqa: E402
+from . import compat2, eratv2, exports2, profile2, quick2, views2  # noqa: E402
 
 app.include_router(extra_layers.router)
 app.include_router(profile2.router)
@@ -605,3 +605,4 @@ app.include_router(compat2.router)
 app.include_router(views2.router)
 app.include_router(exports2.router)
 app.include_router(quick2.router)
+app.include_router(eratv2.router)

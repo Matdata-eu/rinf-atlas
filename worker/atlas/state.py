@@ -9,6 +9,8 @@ its own on the same TripleTrail server, next to `prod` and `uat`, in that datase
 - `atlas:Job`: a queue of work for the worker (sync, resync ...), claimed with one SPARQL update
   so that two workers never take the same job;
 - `atlas:Export`: an export the api queued and the worker writes (atlas.exporter2);
+- `atlas:EratvType` and `atlas:EratvRequest`: ERATV vehicle types and the lookups users ask
+  for (atlas.eratv.store2);
 - `atlas:Setting`: small values per environment, such as the digest of the shapes installed.
 
 Every record is an IRI under `urn:atlas:`. A change is one SPARQL update that deletes the
@@ -99,6 +101,40 @@ RECORDS: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {
         "started_at": ("atlas:startedAt", "dt"),
         "finished_at": ("atlas:finishedAt", "dt"),
         "expires_at": ("atlas:expiresAt", "dt"),
+        "claimed_by": ("atlas:claimedBy", "str"),
+    }),
+    # ERATV vehicle types (atlas.eratv.store2): one per Type ID, the XML as exported (base64) and
+    # its conversion; a lookup a user asked for (a Type ID, or an uploaded XML export).
+    "atlas:EratvType": ("eratv-types", {
+        "type_id": ("atlas:typeId", "str"),
+        "type_number": ("atlas:typeNumber", "str"),
+        "internal_id": ("atlas:internalId", "int"),
+        "state": ("atlas:typeState", "str"),
+        "name": ("atlas:name", "str"),
+        "category": ("atlas:category", "str"),
+        "subcategory": ("atlas:subcategory", "str"),
+        "manufacturer": ("atlas:manufacturer", "str"),
+        "last_update": ("atlas:lastUpdate", "str"),
+        "summary": ("atlas:summary", "str"),
+        "unmapped": ("atlas:unmapped", "str"),
+        "coverage": ("atlas:coverage", "str"),
+        "ttl": ("atlas:turtle", "str"),
+        "xml": ("atlas:xml", "str"),
+        "xml_sha": ("atlas:xmlSha", "str"),
+        "source": ("atlas:source", "str"),              # eratv | import | upload
+        "fetched_at": ("atlas:fetchedAt", "dt"),
+        "converted_at": ("atlas:convertedAt", "dt"),
+    }),
+    "atlas:EratvRequest": ("eratv-requests", {
+        "type_id": ("atlas:typeId", "str"),
+        "xml": ("atlas:xml", "str"),
+        "filename": ("atlas:filename", "str"),
+        "refresh": ("atlas:refresh", "int"),
+        "status": ("atlas:status", "str"),             # queued | running | done | failed
+        "reason": ("atlas:reason", "str"),
+        "message": ("atlas:message", "str"),
+        "requested_at": ("atlas:requestedAt", "dt"),
+        "finished_at": ("atlas:finishedAt", "dt"),
         "claimed_by": ("atlas:claimedBy", "str"),
     }),
     "atlas:Setting": ("settings", {

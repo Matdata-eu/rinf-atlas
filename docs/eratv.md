@@ -156,3 +156,20 @@ era-vtap:…  a era:VehicleTypeAuthorisationApplication ;
 
 `atlas eratv convert FILE.xml [--vocab ontology+skos.ttl] [--json]` converts one
 file without a database, for a quick look.
+
+## RINF Atlas 2.0
+
+2.0 (docs/tripletrail-migration.md) keeps the types and the lookups in TripleTrail's `atlas`
+dataset instead of the `eratv_*` tables: `atlas:EratvType` (the XML as exported, base64, its
+Turtle, summary and values not converted) and `atlas:EratvRequest`
+([store2.py](../worker/atlas/eratv/store2.py)). The worker reads the vocabulary (ERATV parameter
+numbers to ontology properties) from the first environment's dataset over SPARQL every hour,
+and does the lookups users ask for with the same code and limits as 1.x. The api
+([eratv2.py](../api/app2/eratv2.py)) has the same endpoints; a lookup's id is a string.
+
+```
+docker compose -f docker-compose.2.yml exec worker atlas2 eratv import VehicleType_11-256-0001-3-002-001_PUBLISHED.xml
+docker compose -f docker-compose.2.yml exec worker atlas2 eratv status
+```
+
+The bulk harvest (list sync and full pass) stays in 1.x: ERATV answers it with a CAPTCHA.

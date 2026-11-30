@@ -1,7 +1,7 @@
 # RINF Atlas 2.0, on TripleTrail alone (docs/tripletrail-migration.md). Work in progress on the
 # `2.0` branch: TripleTrail, the worker that fills it from ERA, the api's first part and the web
 # app on ${ATLAS2_PORT:-8081} (map, facets, search and colours from TripleTrail, the vehicle check,
-# line profile, views and exports; ERATV follows). It is a project of its own (name, volumes, ports), so it runs
+# line profile, views, exports and ERATV lookups). It is a project of its own (name, volumes, ports), so it runs
 # next to 1.x:
 #
 #   docker compose -f docker-compose.2.yml up -d --build
@@ -50,6 +50,10 @@ services:
       ATLAS_POLL_MINUTES: ${ATLAS_POLL_MINUTES:-30}
       ATLAS_QUALITY: ${ATLAS_QUALITY:-1}
       ATLAS_TMP: /data/tmp
+      # ERATV lookups a user asks for in the vehicle check (docs/eratv.md); no bulk harvest in 2.0.
+      ATLAS_ERATV_CONTACT: ${ATLAS_ERATV_CONTACT:-}
+      ATLAS_ERATV_LOOKUP: ${ATLAS_ERATV_LOOKUP:-1}
+      ATLAS_ERATV_LOOKUPS_PER_HOUR: ${ATLAS_ERATV_LOOKUPS_PER_HOUR:-30}
     volumes:
       - worker:/data
       - exports:/data/exports         # export files (the api serves them, read only)
@@ -60,7 +64,7 @@ services:
 
   # What TripleTrail does not answer (api/app2): datasets and data quality, the compiled shapes,
   # describe, extra map layers, national lines, the line profile, the vehicle check, the views'
-  # scorecard and exports (the worker writes the files); ERATV follows.
+  # scorecard, exports (the worker writes the files) and ERATV lookups (the worker does them).
   api:
     image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-api:${ATLAS2_VERSION:-2.0-dev}
     build:
@@ -70,9 +74,10 @@ services:
     restart: unless-stopped
     environment:
       ATLAS_TRIPLETRAIL_URL: http://tripletrail:7878
-      # The api writes the export records in the `atlas` dataset, and nothing else.
+      # The api writes export records and ERATV lookups in the `atlas` dataset, and nothing else.
       ATLAS_TRIPLETRAIL_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
       ATLAS_ENVS: ${ATLAS_ENVS:-}
+      ATLAS_ERATV_LOOKUP: ${ATLAS_ERATV_LOOKUP:-1}
       ATLAS_SHACL_REPORT_URL: ${ATLAS_SHACL_REPORT_URL:-https://shacl-report.matdata.eu/}
     # Keys of the extra map layers in config/layers.yaml (ATLAS_LAYER_* in .env, docs/layers.md).
     env_file:

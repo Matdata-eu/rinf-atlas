@@ -393,3 +393,102 @@ def test_lookups_fetch_upload_and_stop_at_captcha(vocab):
     assert ask(WAGON)[:2] == ("failed", "captcha")
     assert not lk.step(conn)
     conn.close()
+
+
+# --- 2.0: the same lookups over TripleTrail's `atlas` dataset (atlas.eratv.store2) ---------------
+TT_BIN = __import__("shutil").which("tripletrail")
+
+
+@pytest.fixture(scope="module")
+def tt_state(tmp_path_factory):
+    import socket
+    import subprocess
+    import time
+
+    from atlas.state import State
+    from atlas.tt_store import TripleTrail
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    p = subprocess.Popen([TT_BIN, "serve", "--bind", f"127.0.0.1:{port}", "--location", str(tmp_path_factory.mktemp("tt")),
+                          "--dataset", "atlas"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(100):
+        try:
+            if httpx.get(f"{base}/$/ready").json().get("ready"):
+                break
+        except httpx.HTTPError:
+            pass
+        time.sleep(0.1)
+    yield State(TripleTrail(base, "atlas"))
+    p.terminate()
+    p.wait(10)
+
+
+@pytest.mark.skipif(TT_BIN is None, reason="the tripletrail command is not installed")
+def test_lookups_over_tripletrail(vocab, tt_state):
+    import base64
+    from datetime import UTC, datetime
+
+    from atlas.config import Eratv
+    from atlas.eratv import store2
+    from atlas.eratv import vocab as vocab_mod
+    from atlas.eratv.lookup import Lookups
+
+    st = tt_state
+    st.set_setting(store2.VOCAB_ENV, store2.VOCAB_KEY, json.dumps(vocab_mod.to_json(vocab)))
+    st.set_setting(store2.VOCAB_ENV, store2.VOCAB_VERSION, "v1")
+    xml = (DATA / f"{IORE}.xml").read_bytes()
+    seen, captcha = [], [False]
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url.path)
+        if captcha[0]:
+            return httpx.Response(200, text="<label>Enter the CAPTCHA:</label> /Eratv/Captcha/ValidateCaptcha")
+        if req.url.path == f"/Eratv/Home/View/{IORE}":
+            return httpx.Response(200, text='<a href="/Eratv/Home/ExportVehicleType/12558?exportTo=XML">x</a>')
+        if req.url.path == "/Eratv/Home/ExportVehicleType/12558":
+            return httpx.Response(200, content=xml, headers={
+                "content-type": "application/XML",
+                "content-disposition": f"attachment; filename=VehicleType_{IORE}_PUBLISHED.xml"})
+        return httpx.Response(302, headers={"location": "/Eratv/Error/NotFound"})
+
+    class Cfg:
+        eratv = Eratv(lookups_per_hour=3)
+
+    lk = Lookups(Cfg(), client_factory=lambda: _client(handler))
+    backend = store2.TTBackend(st, "w")
+    n = [0]
+
+    def ask(type_id=None, refresh=False, upload=None, filename=None):
+        n[0] += 1
+        rid = f"{n[0]:032x}"
+        st._set(store2.request_iri(rid), "atlas:EratvRequest", type_id=type_id, refresh=int(refresh), status="queued",
+                xml=base64.b64encode(upload).decode() if upload else None, filename=filename,
+                requested_at=datetime.now(UTC))
+        assert lk.step(backend)
+        r = store2._one(st, store2.request_iri(rid), ["status", "reason", "type_id", "xml"])
+        return r["status"], r["reason"], r["type_id"], r["xml"] is None
+
+    def stored(tid):
+        r = store2._one(st, store2.type_iri(tid), ["source", "name"])
+        return (r["source"], r["name"]) if r and r["source"] else None
+
+    assert ask(IORE) == ("done", None, IORE, True)
+    assert seen == [f"/Eratv/Home/View/{IORE}", "/Eratv/Home/ExportVehicleType/12558"]
+    assert ask(IORE) == ("done", None, IORE, True) and len(seen) == 2          # stored: no request
+    assert ask(IORE, refresh=True)[0] == "done" and len(seen) == 2             # fetched less than an hour ago
+    assert ask("11-999-0000-0-001-001")[:2] == ("failed", "not_found")
+    assert ask("not a type")[:2] == ("failed", "invalid")
+    captcha[0] = True
+    assert ask(ETR)[:2] == ("failed", "captcha")
+    wagon = (DATA / f"{WAGON}.xml").read_bytes()
+    assert ask(upload=wagon, filename=f"VehicleType_{WAGON}_PUBLISHED.xml") == ("done", None, WAGON, True)
+    assert ask(upload=wagon, filename=f"VehicleType_{WAGON}_DRAFT.xml")[:2] == ("failed", "not_public")
+    # an upload does not replace a fetched type
+    assert stored(IORE) == ("eratv", "IORE M")
+    assert ask(upload=xml.replace(b"IORE M", b"FORGED"), filename="x.xml")[:3] == ("done", None, IORE)
+    assert stored(IORE) == ("eratv", "IORE M") and stored(WAGON)[0] == "upload"
+    assert not lk.step(backend)
+    backend.sweep()  # nothing older than a day: all kept
+    assert store2._one(st, store2.request_iri(f"{1:032x}"), ["status"])["status"] == "done"
