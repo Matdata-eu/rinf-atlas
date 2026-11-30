@@ -120,12 +120,13 @@ export interface ViewMeta {
 
 export type CheckResult = 'meets' | 'no_data' | 'fails';
 
-export interface ScorecardCell { count: number; km: number }
+/** km: null when the API cannot measure lengths (2.0 until TripleTrail's facets carry them). */
+export interface ScorecardCell { count: number; km: number | null }
 export interface ScorecardRow {
   value: TermValue | null;
   label: string | null;
   count: number;
-  km: number;
+  km: number | null;
   checks: Record<string, Record<CheckResult | 'not_applicable', ScorecardCell>>;
 }
 export interface Scorecard {

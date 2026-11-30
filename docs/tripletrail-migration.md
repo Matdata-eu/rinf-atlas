@@ -262,6 +262,12 @@ one of two forms:
    fields in the shape's order). On Austria and Luxembourg (17,000 tracks, 1,508 sections)
    the index loads in 2 s and holds about 12 MB; a check then takes 7 to 16 ms. All of PROD
    should load in well under a minute on the first check after a sync.
+
+   The views' scorecard ([views2.py](../api/app2/views2.py)) counts TripleTrail's computed
+   check facets: one `/tiles/facets` call for the selection and one per group value. On
+   Luxembourg its counts equal 1.x's for every view, check and corridor. Two gaps until
+   TripleTrail's facets can measure (tripletrail#591): no kilometres (the table counts
+   sections), and no row for the sections without a group value (no corridor).
 5. Exports from SPARQL, with the same recipes and fingerprints. Describe and the graph view from
    TripleTrail instead of ERA.
 6. Run 2.0 next to 1.x on the public data, compare, switch the public name, and archive 1.x.
