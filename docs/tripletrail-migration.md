@@ -1,6 +1,7 @@
 # Moving RINF Atlas to TripleTrail
 
-Status: plan, ready to start (2026-11-29): tripletrail#436 to #439 are fixed in 0.3.0. The figures come from TripleTrail 0.3.0 and
+Status (2026-11-30): steps 1 to 5 are done on the `2.0` branch (PRs #113 to #124); step 6, the
+run on the public data and the switch, is next. The figures come from TripleTrail 0.3.0 and
 `main`, on the same 8 PROD infrastructure managers (DE, FR, AT, CH, BE, NL, LU, NO: 616,026
 elements), 4 cores.
 
@@ -246,7 +247,6 @@ one of two forms:
    ([tests/smoke2.sh](../tests/smoke2.sh)) and runs the browser tests in `web/e2e2`
    (`npm run test:e2e2`): class counts, tiles, filters, search, the speed legend's bands and
    counts, feature details and the read-only proxy. Each next 2.0 feature adds its tests there.
-   Next: the remaining `/api` endpoints.
 4. Vehicle check, line profile and scorecard over SPARQL. Measure the vehicle check first: today
    it is one SQL query per profile over `feature.facets`, and it is the part most likely to be
    slow. A computed facet per rule is the fallback.
@@ -309,6 +309,17 @@ one of two forms:
 
    Describe and the graph view from TripleTrail instead of ERA.
 6. Run 2.0 next to 1.x on the public data, compare, switch the public name, and archive 1.x.
+   Due before the switch:
+   - tripletrail#555 (uncached tiles from zoom 9 are 2 to 10 times slower than PostGIS), then
+     the benchmark again;
+   - on all of PROD: the vehicle check (its answer and the map's match expression carry every
+     section IRI; the index load, estimated at 30 s), `/api/lines`, exports of whole classes,
+     and a quick export filtered on a check or quality facet.
+
+   Gaps that can stay after the switch, each a TripleTrail issue: no quality halo and no
+   "mixed" colour (tripletrail#589), range legend counts by request (#590), no kilometres in the
+   scorecard (#591), exports page whole classes (#592), describe pages without a path
+   prefix (#588).
 
 ## Open decisions
 
