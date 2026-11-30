@@ -65,7 +65,10 @@ PROFILES_KEY = "export-profiles"
 
 class TTStore:
     """`query()` as pyoxigraph's Store has it, on one TripleTrail dataset: `default_graph` becomes
-    the protocol's default-graph-uri; without it the default graph is the server's union."""
+    the protocol's default-graph-uri; without it the default graph is the server's union.
+
+    Results come as XML: pyoxigraph's JSON (and TSV) results parser refuses a value over 16 MB,
+    and RINF PROD has era:digitalSchematicOverview literals of up to 24 MB."""
 
     def __init__(self, base: str, dataset: str, http: httpx.Client):
         self.url = f"{base.rstrip('/')}/{dataset}/query"
@@ -75,9 +78,9 @@ class TTStore:
         params = [("default-graph-uri", g.value) for g in (default_graph or [])]
         r = self.http.post(self.url, params=params, content=sparql.encode(),
                            headers={"Content-Type": "application/sparql-query",
-                                    "Accept": "application/sparql-results+json"})
+                                    "Accept": "application/sparql-results+xml"})
         r.raise_for_status()
-        return ox.parse_query_results(r.content, format=ox.QueryResultsFormat.JSON)
+        return ox.parse_query_results(r.content, format=ox.QueryResultsFormat.XML)
 
 
 # --- GeoJSON geometry as WKT and WKB ---------------------------------------------------------------
