@@ -508,3 +508,13 @@ def describe(env: str, iri: str, direction: str = Query("out", pattern="^(out|in
         return {"iri": iri, "direction": direction, "triples": triples, "labels": labels,
                 "truncated": len(triples) >= limit}
     return cached(("describe", env, iri, direction, limit), 600, run)
+
+
+# --- the rest, in their own modules -------------------------------------------------------------
+# Extra map layers configured by the deployer (config/layers.yaml): 1.x's module, it needs no database.
+from app import layers as extra_layers  # noqa: E402
+
+from . import profile2  # noqa: E402
+
+app.include_router(extra_layers.router)
+app.include_router(profile2.router)
