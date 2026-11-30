@@ -147,3 +147,5 @@ def test_feature_from_sparql(client):
     assert f["quality"]["status"] == "ok" and f["quality"]["report"] is True
     assert client.get("/api/feature", params={"env": "prod", "iri": "http://ex/none"}).status_code == 404
     assert client.get("/api/feature", params={"env": "prod"}).status_code == 400
+    # the class of a low-zoom id goes into TripleTrail's path: only the environment's own classes
+    assert client.get("/api/feature", params={"env": "prod", "id": 1, "class": "../../atlas/query"}).status_code == 404

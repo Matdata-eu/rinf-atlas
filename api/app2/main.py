@@ -388,6 +388,8 @@ def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | 
     if not iri:
         if id is None or not cls:
             raise HTTPException(400, "iri, or id and class, required")
+        if cls not in {c["class"] for c in d["classes"]}:  # it goes into TripleTrail's path: known classes only
+            raise HTTPException(404, "unknown class")
         iri = iri_of_id(env, cls, id)
         if not iri:
             raise HTTPException(404, "no feature with this number")
