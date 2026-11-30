@@ -312,9 +312,24 @@ one of two forms:
    Due before the switch:
    - tripletrail#555 (uncached tiles from zoom 9 are 2 to 10 times slower than PostGIS), then
      the benchmark again;
-   - on all of PROD: the vehicle check (its answer and the map's match expression carry every
-     section IRI; the index load, estimated at 30 s), `/api/lines`, exports of whole classes,
-     and a quick export filtered on a check or quality facet.
+   - tripletrail#603: on all of PROD one uncached zoom-3 tile takes TripleTrail from 4.2 to
+     8.6 to 12.2 GB, and the four tiles the app asks when it opens get it killed for lack of
+     memory (15 GB container).
+
+   Checked on all of PROD (101 datasets, 2026-11-30, one 4-core container with 15 GB):
+   - sync of every dataset into TripleTrail: 16 min; map ready 470 to 650 s after each start,
+     4.2 to 4.7 GB;
+   - vehicle check: index 38 s, api 609 MB; answer 0.35 s, 4.2 MB (550 kB gzipped) for 69,711
+     sections; the browser colours the map at zoom 10 (uncached tiles 4 to 10 s, #555);
+   - `/api/lines` 0.19 s; a line profile (100 sections) 5 s first, 0.05 s cached;
+   - whole-class exports: sections of line as GeoPackage in 281 s (222 MB), running tracks as
+     GeoJSON in 67 min (1.5 GB), operational points as CSV in 182 s (716 MB, most of it
+     `era:digitalSchematicOverview` literals of up to 24 MB);
+   - quick exports filtered on a check (12 s) and on quality (0.6 s warm, 3,904 rows) are
+     correct;
+   - validation: 82 graphs in 46 min, the machine at 10.6 GB at most. Germany (11.7 million
+     triples) needs more than 8.6 GB for `tripletrail validate`: set `ATLAS_QUALITY_MAX_TRIPLES`
+     to skip it, or give the worker more memory.
 
    Gaps that can stay after the switch, each a TripleTrail issue: no quality halo and no
    "mixed" colour (tripletrail#589), range legend counts by request (#590), no kilometres in the
@@ -334,7 +349,8 @@ one of two forms:
 - Uncached tiles from z9 up are 2 to 10 times slower than PostGIS (#555). Repeats come from
   TripleTrail's tile cache, and nginx can cache `/tt/*/tiles/` for 5 minutes. Every update
   empties TripleTrail's tile cache.
-- Warm-up takes about 5 minutes per start on 8 IMs (0.3.0), and the server holds 2.6 GB. Start the web app after TripleTrail is ready
+- Warm-up takes about 5 minutes per start on 8 IMs (0.3.0), and the server holds 2.6 GB. On
+  all of PROD it takes 8 to 11 minutes and 4.2 to 4.7 GB. Start the web app after TripleTrail is ready
   (healthcheck on `/$/ready`).
 - The vehicle check reads its index again after every sync: the first check after one waits
-  for it (2 s for Austria; extrapolated, about 30 s for all of PROD).
+  for it (2 s for Austria, 38 s for all of PROD).
