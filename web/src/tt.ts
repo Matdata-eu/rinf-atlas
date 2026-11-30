@@ -9,7 +9,8 @@
 //   range filter       {key}.min= / {key}.max=
 //   graphs, q, bbox    graph=… repeated, q=, bbox=w,s,e,n
 //   all_zoom           allZoom=… repeated
-//   colour by `key`    color.{collection}={key} per coloured collection (tile property `value`)
+//   colour by `key`    color.{collection}={key} per coloured collection (tile property `value`),
+//                      also for the line classes it rolls up to (sections of line from tracks)
 import type {
   FacetMeta, FacetResult, FacetsResponse, FilterValue, Meta, QueryState, RangeBin, SearchResponse, TermCount, TermValue, Theme,
 } from './api';
@@ -173,9 +174,42 @@ function colouredClasses(st: QueryState, key: string): string[] {
   return c ? [c] : classesOf(st);
 }
 
+/** Line classes that may be coloured by `key` of their parts: TripleTrail rolls a part's facets
+ *  up to its parent (`tts:rollsUpTo`, sections of line from their tracks) when the parent has no
+ *  facet of that key. Candidates only: TripleTrail ignores a colour key a collection lacks. */
+function rollupCandidates(env: string, key: string): string[] {
+  const [c, k] = splitKey(key);
+  const m = metas.get(env);
+  if (!c || !m) return [];
+  const line = (x: string) => m.classes.find((y) => y.class === x)?.geometry === 'line';
+  if (!line(c)) return [];
+  const owns = (x: string) => m.facets.some((f) => f.key === k && (f.class === x || f.class === '*'));
+  return m.classes.map((x) => x.class).filter((x) => x !== c && line(x) && !owns(x));
+}
+
+/** The candidates TripleTrail does give the facet (one facets request per environment and key). */
+const rollupCache = new Map<string, Promise<string[]>>();
+function rollupOf(env: string, key: string, signal?: AbortSignal): Promise<string[]> {
+  const cand = rollupCandidates(env, key);
+  if (!cand.length) return Promise.resolve([]);
+  const ck = `${env}|${key}`;
+  let p = rollupCache.get(ck);
+  if (!p) {
+    const k = splitKey(key)[1];
+    p = rawFacets({ env, classes: cand, filters: {} }, signal)
+      .then((r) => cand.filter((c) => r.collections.find((x) => x.collection === c)?.facets.some((f) => f.key === k)));
+    p.catch(() => rollupCache.delete(ck));
+    rollupCache.set(ck, p);
+  }
+  return p;
+}
+
 export function tilesUrl(st: QueryState, color?: string | null): string {
   const p = params(st, { bbox: false, tiles: true });
-  if (color) for (const c of colouredClasses(st, color)) p.set(`color.${c}`, splitKey(color)[1]);
+  if (color) {
+    const k = splitKey(color)[1];
+    for (const c of [...colouredClasses(st, color), ...rollupCandidates(st.env, color)]) p.set(`color.${c}`, k);
+  }
   return `${bases.get(st.env)}/tiles/all/{z}/{x}/{y}.mvt?${p}`;
 }
 
@@ -210,10 +244,13 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
   const fm = facetMeta(st.env, key);
   const [cls] = splitKey(key);
   const q: QueryState = { ...st, classes: colouredClasses(st, key) };
-  const r = await rawFacets(q, signal);
+  const [r, rollup] = await Promise.all([rawFacets(q, signal), rollupOf(st.env, key, signal)]);
   const f = find(r, key);
   const total = r.features + r.unlocated;
-  const base = { key, label: fm?.label ?? f?.title ?? key, unit: fm?.unit ?? f?.unit ?? null, classes: cls ? [cls] : [], rollup: [], total };
+  const base = {
+    key, label: fm?.label ?? f?.title ?? key, unit: fm?.unit ?? f?.unit ?? null, classes: cls ? [cls] : [], rollup,
+    rollupDiffer: 'least' as const, total,
+  };
   if (f?.range || fm?.kind === 'range') {
     const ck = ttKey(key);
     // Features with a value (TripleTrail's `count` counts values, a feature can have several).

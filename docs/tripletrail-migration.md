@@ -234,8 +234,12 @@ one of two forms:
 
    Not like 1.x yet: no data quality halo on the map and no "mixed" colour (tiles carry one
    value, tripletrail#589); the range legend counts its classes with a request each
-   (tripletrail#590); sections of line are not coloured by their tracks' values; the results
-   list does not count features without a position.
+   (tripletrail#590); the results list does not count features without a position. Sections
+   of line are coloured by their tracks' values, as in 1.x, through TripleTrail's
+   `tts:rollsUpTo` (which `import-atlas` writes for running tracks and tracks): the tiles ask for
+   `color.section-of-line={key}` too, and the legend names the sections. A range facet gives the
+   highest value of the tracks, as 1.x; a terms facet gives their least value where 1.x shows
+   "mixed" (tripletrail#589). The legend counts the tracks only.
 
    Tests: CI's `End-to-end 2.0` job starts `tripletrail`, `api` and `web` from
    `docker-compose.2.yml`, loads the Luxembourg sample with `atlas2 load-file`

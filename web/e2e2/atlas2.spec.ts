@@ -95,6 +95,26 @@ test('speed colours: the fixed bands, counted by TripleTrail', async ({ page, er
   await tile;
 });
 
+test('sections of line take the colour of their tracks', async ({ page, errors: _ }) => {
+  // The tiles ask TripleTrail for the sections' rolled-up value too (tts:rollsUpTo).
+  const tile = page.waitForRequest((r) => r.url().includes(`${TT}/tiles/all/`)
+    && r.url().includes('color.section-of-line=maximumPermittedSpeed'));
+  await openApp(page, 'c=section-of-line,running-track&col=running-track/maximumPermittedSpeed');
+  const legend = page.locator('#legend');
+  await expect(legend).toBeVisible();
+  if (await legend.locator('.lg-toggle[aria-expanded="false"]').count()) await legend.locator('.lg-toggle').click();
+  await expect(legend.locator('.lg-note').first()).toHaveText(/^Section Of Line: the highest value of its running track parts\.$/i);
+  // A tile of sections alone carries a value for them.
+  await tile;
+  const only = new URLSearchParams({ collection: 'section-of-line', 'color.section-of-line': 'maximumPermittedSpeed' });
+  const r = await page.request.get(`${TT}/tiles/all/9/264/174.mvt?${only}`);
+  expect(r.ok()).toBeTruthy();
+  expect((await r.body()).includes(Buffer.from('value'))).toBeTruthy();
+  // A terms facet: the parts' shared value, with no "mixed" colour in TripleTrail's tiles.
+  await openApp(page, 'c=section-of-line,running-track&col=running-track/trackDirection');
+  await expect(page.locator('#legend .lg-note').first()).toContainText('the first of their values when they differ');
+});
+
 test('a result opens its details, read over SPARQL, with its data quality', async ({ page, errors: _ }) => {
   await openApp(page, 'q=Bettembourg-Voyageurs');
   await page.getByRole('tab', { name: /Results/ }).click();
