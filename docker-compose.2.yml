@@ -58,7 +58,8 @@ services:
       - tripletrail
 
   # What TripleTrail does not answer (api/app2): datasets and data quality, the compiled shapes,
-  # describe; the vehicle check, line profile, exports and ERATV follow.
+  # describe, extra map layers, national lines and the line profile; the vehicle check,
+  # scorecard, exports and ERATV follow.
   api:
     image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-api:${ATLAS2_VERSION:-2.0-dev}
     build:
@@ -70,9 +71,13 @@ services:
       ATLAS_TRIPLETRAIL_URL: http://tripletrail:7878
       ATLAS_ENVS: ${ATLAS_ENVS:-}
       ATLAS_SHACL_REPORT_URL: ${ATLAS_SHACL_REPORT_URL:-https://shacl-report.matdata.eu/}
+    # Keys of the extra map layers in config/layers.yaml (ATLAS_LAYER_* in .env, docs/layers.md).
+    env_file:
+      - path: .env
+        required: false
     volumes:
       - ./shapes:/app/shapes:ro
-      - ./config:/app/config:ro
+      - ./config:/app/config:ro         # also config/layers.yaml: extra map layers (docs/layers.md)
     ports:
       - "127.0.0.1:${ATLAS2_API_PORT:-8079}:8000"
     depends_on:

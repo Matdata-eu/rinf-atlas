@@ -239,6 +239,15 @@ one of two forms:
 4. Vehicle check, line profile and scorecard over SPARQL. Measure the vehicle check first: today
    it is one SQL query per profile over `feature.facets`, and it is the part most likely to be
    slow. A computed facet per rule is the fallback.
+
+   Done so far: `/api/layers` (1.x's module as is), `/api/lines` and `/api/profile`
+   ([profile2.py](../api/app2/profile2.py)) with 1.x's answers and ordering code. What 1.x read
+   from `feature.facets` and `feature_link` comes from the data with the shapes' paths: a
+   section's ends, length and line id are its facet paths, its tracks follow their class's
+   `geometry_from` rule (`era:isPartOf|^era:hasPart`), and positions are read as WKT with the
+   class's `geometry_path`. On Luxembourg: the 22 sections of Luxembourg - Troisvierges in
+   52 ms, the route between its ends in 65 ms (26 ms with the section graph cached), lines in
+   18 ms. Ids in the answers are IRIs (2.0 has no numeric feature ids).
 5. Exports from SPARQL, with the same recipes and fingerprints. Describe and the graph view from
    TripleTrail instead of ERA.
 6. Run 2.0 next to 1.x on the public data, compare, switch the public name, and archive 1.x.
