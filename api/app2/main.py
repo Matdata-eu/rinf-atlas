@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -84,6 +85,74 @@ def select(dataset: str, query: str) -> list[dict]:
     except httpx.HTTPError as e:
         raise HTTPException(502, f"TripleTrail: {e}")
     return r.json()["results"]["bindings"]
+
+
+_TSV_ESC = {"t": "\t", "n": "\n", "r": "\r", "b": "\b", "f": "\f", '"': '"', "'": "'", "\\": "\\"}
+_BARE_INT = re.compile(r"[+-]?\d+")
+_BARE_DEC = re.compile(r"[+-]?\d*\.\d+")
+
+
+def _tsv_term(t: str) -> dict | None:
+    """One SPARQL TSV term as a JSON results binding ({type, value, datatype?})."""
+    if not t:
+        return None
+    if t[0] == "<":
+        return {"type": "uri", "value": t[1:-1]}
+    if t.startswith("_:"):
+        return {"type": "bnode", "value": t[2:]}
+    if t[0] == '"':
+        end = t.rfind('"')
+        raw, rest = t[1:end], t[end + 1:]
+        if "\\" in raw:
+            out, i = [], 0
+            while i < len(raw):
+                c = raw[i]
+                if c == "\\" and i + 1 < len(raw):
+                    n = raw[i + 1]
+                    if n in "uU":
+                        w = 4 if n == "u" else 8
+                        out.append(chr(int(raw[i + 2:i + 2 + w], 16)))
+                        i += 2 + w
+                        continue
+                    out.append(_TSV_ESC.get(n, n))
+                    i += 2
+                    continue
+                out.append(c)
+                i += 1
+            raw = "".join(out)
+        b = {"type": "literal", "value": raw}
+        if rest.startswith("^^<"):
+            b["datatype"] = rest[3:-1]
+        elif rest.startswith("@"):
+            b["xml:lang"] = rest[1:]
+        return b
+    if t in ("true", "false"):
+        return {"type": "literal", "value": t, "datatype": XSD + "boolean"}
+    dt = "integer" if _BARE_INT.fullmatch(t) else "decimal" if _BARE_DEC.fullmatch(t) else "double"
+    return {"type": "literal", "value": t, "datatype": XSD + dt}
+
+
+def select_rows(dataset: str, query: str):
+    """The rows of a SELECT as dicts of bindings (as select()), streamed from TripleTrail's TSV:
+    for large results, which then never sit in memory as one JSON document."""
+    try:
+        with _http.stream("POST", f"{TT_URL}/{dataset}/query", content=query.encode(),
+                          headers={"Content-Type": "application/sparql-query",
+                                   "Accept": "text/tab-separated-values"}) as r:
+            r.raise_for_status()
+            lines = r.iter_lines()
+            head = [h.lstrip("?$") for h in next(lines, "").split("\t")]
+            for line in lines:
+                if not line:
+                    continue
+                row = {}
+                for k, t in zip(head, line.split("\t")):
+                    b = _tsv_term(t)
+                    if b is not None:
+                        row[k] = b
+                yield row
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"TripleTrail: {e}")
 
 
 def value(b: dict | None):
@@ -514,7 +583,8 @@ def describe(env: str, iri: str, direction: str = Query("out", pattern="^(out|in
 # Extra map layers configured by the deployer (config/layers.yaml): 1.x's module, it needs no database.
 from app import layers as extra_layers  # noqa: E402
 
-from . import profile2  # noqa: E402
+from . import compat2, profile2  # noqa: E402
 
 app.include_router(extra_layers.router)
 app.include_router(profile2.router)
+app.include_router(compat2.router)
