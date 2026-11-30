@@ -244,6 +244,9 @@ interface ThemeBase {
   classes: string[];
   /** Line classes coloured by the values of their parts (sections of line from their tracks). */
   rollup: string[];
+  /** A terms facet's rolled-up colour when the parts differ: "mixed" (1.x), or the least of
+   *  their values (TripleTrail's tiles carry one value, tripletrail#589). */
+  rollupDiffer?: 'mixed' | 'least';
   /** Coloured features matching the query state, and how many of them have no value. */
   total: number;
   nodata: number;

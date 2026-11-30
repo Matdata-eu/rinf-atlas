@@ -286,7 +286,9 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
     const o = own.join(', ').toLowerCase();
     out.push(h('p', { class: 'lg-note' }, t.kind === 'range'
       ? `${r}: the highest value of its ${o} parts.`
-      : `${r}: the value its ${o} parts share; “Mixed” when they differ.`));
+      : t.rollupDiffer === 'least'
+        ? `${r}: the value its ${o} parts share; the first of their values when they differ.`
+        : `${r}: the value its ${o} parts share; “Mixed” when they differ.`));
   }
   const meta = s.meta?.classes ?? [];
   const below = t.classes.map((c) => meta.find((m) => m.class === c)).filter((m) => m && m.min_zoom > s.view.zoom);
