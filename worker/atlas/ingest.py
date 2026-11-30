@@ -203,6 +203,26 @@ class Ingest:
         return {"new": new, "changed": changed, "removed": removed, "failed": failed, "shapes": shapes,
                 "validated": validated}
 
+    def load_file(self, env: Env, graph: str, path: Path, vocab: bool = False, validate: bool = True) -> dict:
+        """Offline testing and the browser tests: one N-Triples file as `graph`, recorded like a synced
+        graph, then the shapes and a data quality pass (as after a sync)."""
+        tt = self.tt(env)
+        if not tt.ready():
+            raise RuntimeError(f"TripleTrail at {tt.base} has no dataset {env.key!r} or is not ready")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        triples = sum(1 for line in path.open(encoding="utf-8") if line.strip() and not line.startswith("#"))
+        tt.put_graph(graph, path)
+        title = path.name if vocab else graph.rstrip("/").rsplit("/", 1)[-1]
+        self.state.set_dataset(env.key, graph, kind="vocab" if vocab else "provider", title=title,
+                               fingerprint=f"file:{digest}|{triples}", triples=triples, status="loaded",
+                               error=None, ingested_at=now())
+        shapes = self.install_shapes(env, tt)
+        validated = 0
+        if validate and (env.quality or self.cfg.quality).enabled:
+            validated = quality2.validate_pending(self.cfg, self.state, tt, env, force=False)
+        log.info("%s %s: loaded %d triples from %s", env.key, graph, triples, path)
+        return {"triples": triples, "shapes": shapes, "validated": validated}
+
     def install_shapes(self, env: Env, tt: TripleTrail | None = None, force: bool = False) -> bool:
         """Install the facet shapes as the dataset's shape set when they changed. True when installed."""
         tt = tt or self.tt(env)
