@@ -34,7 +34,8 @@ ops=$(echo "$meta" | json "next(c['count'] for c in d['classes'] if c['class']==
 [ "$(echo "$meta" | json "d['quality']['validated']")" -ge 1 ] || fail "the sample was not validated"
 html=$(curl -fsS "$BASE/api/datasets?env=prod" | json "next(x['quality']['html'] for x in d if x['graph_iri']=='$GRAPH')")
 [ "$html" = True ] || fail "no shacl-report HTML viewer of the sample's report"
-curl -fsS "$BASE/api/quality/report?env=prod&graph=$GRAPH&format=html" | grep -q "shacl-report" || fail "the HTML report"
+# the page is large: grep reads all of it (grep -q would close the pipe and fail curl under pipefail)
+curl -fsS "$BASE/api/quality/report?env=prod&graph=$GRAPH&format=html" | grep -c "shacl-report" >/dev/null || fail "the HTML report"
 
 echo "checking TripleTrail behind /tt/"
 tt=$(curl -fsS "$BASE/tt/prod/tiles/features?collection=operational-point&limit=1" | json "d['total']")
