@@ -1,9 +1,12 @@
 // Typed client for the RINF Atlas HTTP API (docs/api.md).
+import * as tt from './tt';
 
 export interface Env {
   key: string; label: string; sparql: string; default: boolean;
   /** "Full describe" link template with {iri} and {env} placeholders; null = no link. */
   describe_url?: string | null;
+  /** 2.0: TripleTrail's map API for this environment (tt.ts answers facets, search, tiles and the legend). */
+  tripletrail?: string | null;
 }
 
 export interface ClassMeta {
@@ -528,25 +531,29 @@ export function fullDescribeUrl(env: string, iri: string): string | null {
 }
 
 export const api = {
-  envs: () => request<Env[]>('/envs').then((r) => (envList = r)),
+  envs: () => request<Env[]>('/envs').then((r) => { for (const e of r) tt.setBase(e.key, e.tripletrail); return (envList = r); }),
   layers: () => request<MapLayer[]>('/layers'),
   /** Absolute tile URL of a proxied layer (MapLibre needs absolute URLs in workers). */
   layerTilesUrl: (id: string) => `${new URL(BASE, location.href).href.replace(/\/$/, '')}/layers/${encodeURIComponent(id)}/{z}/{x}/{y}`,
-  meta: (env: string) => request<Meta>(`/meta?${qs({ env })}`),
-  facets: (st: QueryState, signal?: AbortSignal) => post<FacetsResponse>('/facets', st, signal),
+  meta: (env: string) => request<Meta>(`/meta?${qs({ env })}`).then((m) => { tt.setMeta(env, m); return m; }),
+  facets: (st: QueryState, signal?: AbortSignal) =>
+    tt.isTT(st.env) ? tt.facets(st, signal) : post<FacetsResponse>('/facets', st, signal),
   scorecard: (st: QueryState, view: string, signal?: AbortSignal) => {
     const { facets: _facets, bbox: _bbox, ...rest } = st;
     return post<Scorecard>('/scorecard', { ...rest, view }, signal);
   },
   search: (st: QueryState, limit: number, offset: number, signal?: AbortSignal, color?: string | null) =>
-    post<SearchResponse>('/search', { ...st, limit, offset, ...(color ? { color } : {}) }, signal),
+    tt.isTT(st.env) ? tt.search(st, limit, offset, signal) : post<SearchResponse>('/search', { ...st, limit, offset, ...(color ? { color } : {}) }, signal),
   /** Legend of the map coloured by facet `key` (palette slots or classes, counts for the state). */
-  theme: (st: QueryState, key: string, signal?: AbortSignal) => post<Theme>('/theme', { ...st, key }, signal),
-  extent: (st: QueryState, signal?: AbortSignal) => post<{ bbox: [number, number, number, number] | null }>('/extent', st, signal),
+  theme: (st: QueryState, key: string, signal?: AbortSignal) =>
+    tt.isTT(st.env) ? tt.theme(st, key, signal) : post<Theme>('/theme', { ...st, key }, signal),
+  extent: (st: QueryState, signal?: AbortSignal) => tt.isTT(st.env) ? tt.extent(st, signal) : post<{ bbox: [number, number, number, number] | null }>('/extent', st, signal),
   feature: (env: string, iri: string, signal?: AbortSignal) => request<Feature>(`/feature?${qs({ env, iri })}`, { signal }),
-  /** Low-zoom tiles carry only a numeric id; this resolves it. */
-  featureById: (env: string, id: number | string, signal?: AbortSignal) =>
-    request<Feature>(`/feature?${qs({ env, id: String(id) })}`, { signal }),
+  /** Low-zoom tiles carry only a numeric id (per class on TripleTrail); this resolves it. */
+  featureById: (env: string, id: number | string, signal?: AbortSignal, cls?: string) =>
+    request<Feature>(`/feature?${qs({ env, id: String(id), ...(cls ? { class: cls } : {}) })}`, { signal }),
+  /** The map's tiles come from TripleTrail: a layer per class, colour values in `value`. */
+  isTripleTrail: (env: string) => tt.isTT(env),
   describe: (env: string, iri: string, direction: 'out' | 'in', signal?: AbortSignal) =>
     request<DescribeResponse>(`/describe?${qs({ env, iri, direction })}`, { signal }),
   datasets: (env: string) => request<Dataset[]>(`/datasets?${qs({ env })}`),
@@ -598,6 +605,7 @@ export const api = {
   },
   /** Tile URL template; `state` is base64url(JSON query state without bbox); `color` adds that facet's value `v`. */
   tilesUrl: (st: QueryState, color?: string | null) => {
+    if (tt.isTT(st.env)) return tt.tilesUrl(st, color);
     const { bbox: _bbox, ...rest } = st;
     const abs = new URL(BASE, location.href).href.replace(/\/$/, '');
     const c = color ? `&${qs({ color })}` : '';
