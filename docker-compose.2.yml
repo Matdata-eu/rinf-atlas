@@ -1,7 +1,8 @@
 # RINF Atlas 2.0, on TripleTrail alone (docs/tripletrail-migration.md). Work in progress on the
-# `2.0` branch: so far TripleTrail, the worker that fills it from ERA and the api's first part
-# (127.0.0.1:${ATLAS2_API_PORT:-8079}); the web app follows. It is a project of its own (name,
-# volumes, ports), so it runs next to 1.x:
+# `2.0` branch: TripleTrail, the worker that fills it from ERA, the api's first part and the web
+# app on ${ATLAS2_PORT:-8081} (map, facets, search and colours from TripleTrail; the vehicle check,
+# line profile and exports follow). It is a project of its own (name, volumes, ports), so it runs
+# next to 1.x:
 #
 #   docker compose -f docker-compose.2.yml up -d --build
 #
@@ -75,6 +76,24 @@ services:
     ports:
       - "127.0.0.1:${ATLAS2_API_PORT:-8079}:8000"
     depends_on:
+      - tripletrail
+
+  # The web app. Its nginx serves the api under /api/ and TripleTrail's map API, OGC API and
+  # describe pages under /tt/{env}/, read only (web/nginx.conf).
+  web:
+    image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-web:${ATLAS2_VERSION:-2.0-dev}
+    build:
+      context: ./web
+    restart: unless-stopped
+    ports:
+      - "${ATLAS2_PORT:-8081}:80"
+    environment:
+      ATLAS_PUBLIC_URL: ${ATLAS2_PUBLIC_URL:-}
+      ATLAS_INDEXING: ${ATLAS_INDEXING:-}
+    volumes:
+      - ./site:/usr/share/nginx/html/site:ro
+    depends_on:
+      - api
       - tripletrail
 
 volumes:

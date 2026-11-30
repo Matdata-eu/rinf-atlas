@@ -178,7 +178,8 @@ one of two forms:
 - or let TripleTrail's own describe pages replace it. TripleTrail reads rinf-describe's `shapes/`
   as they are, and on ERA's Luxembourg sample all 237 pages show the same groups and rows as
   rinf-describe. The atlas's "Full describe" link (`ATLAS_DESCRIBE_URL`) then points at
-  `/tt/{env}/describe?iri={iri}`.
+  `/{env}/describe?iri={iri}` (at the root, not under `/tt/`: the pages link each other from
+  the root until tripletrail#588).
 
 ## Work, in order
 
@@ -213,10 +214,21 @@ one of two forms:
    `meta`, `datasets`, `quality/summary`, `quality/report`, `quality/shapes`, `shapes`,
    `shapes/file` and `describe`, with 1.x's paths and answers, read from TripleTrail. The worker
    publishes the compiled facet shapes for it (setting `defs`, [defs.py](../worker/atlas/defs.py)).
-   Describe reads the environment's dataset (5 to 10 ms) instead of ERA. Next: the web app on
-   TripleTrail's map API, then the vehicle check, line profile, exports and ERATV.
-3. The web app on TripleTrail's map API (`tt.ts`). The remaining `/api` endpoints read from
-   TripleTrail.
+   Describe reads the environment's dataset (5 to 10 ms) instead of ERA.
+3. The web app on TripleTrail's map API. Done so far: [web/src/tt.ts](../web/src/tt.ts) answers
+   facets, search, extent, the colour legend and the tile URL from TripleTrail for an
+   environment whose `/api/envs` entry has `tripletrail` (the api sets it, from
+   `ATLAS_TRIPLETRAIL_PUBLIC_URL`, default `/tt`), in 1.x's shapes, so the rest of the app is
+   unchanged. The map keeps its layers and adds a copy per class (`{layer}@{class}`, TripleTrail
+   has a source layer per collection). `/api/feature` reads a feature's classes, values, data
+   quality results and geometry over SPARQL. The web's nginx proxies `/tt/{env}/tiles|ogc|describe`
+   read only (not `atlas`), plus `/{env}/describe` and `/$/ui/` for the describe pages; the
+   `web` service is in `docker-compose.2.yml` on `ATLAS2_PORT` (8081).
+
+   Not like 1.x yet: no data quality halo on the map and no "mixed" colour (tiles carry one
+   value, tripletrail#589); the range legend counts its classes with a request each
+   (tripletrail#590); sections of line are not coloured by their tracks' values; the results
+   list does not count features without a position. Next: the remaining `/api` endpoints.
 4. Vehicle check, line profile and scorecard over SPARQL. Measure the vehicle check first: today
    it is one SQL query per profile over `feature.facets`, and it is the part most likely to be
    slow. A computed facet per rule is the fallback.
