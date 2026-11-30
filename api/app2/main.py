@@ -31,6 +31,8 @@ CONFIG = Path(os.environ.get("ATLAS_CONFIG", "/app/config/environments.yaml"))
 SHAPES_DIR = Path(os.environ.get("ATLAS_SHAPES", "/app/shapes"))
 TT_URL = os.environ.get("ATLAS_TRIPLETRAIL_URL", "http://tripletrail:7878").rstrip("/")
 STATE = os.environ.get("ATLAS_STATE_DATASET", "").strip() or "atlas"
+# Writes (the export records) need TripleTrail's update token when the server has one.
+TT_TOKEN = os.environ.get("ATLAS_TRIPLETRAIL_TOKEN", "").strip()
 SHACL_REPORT_URL = os.environ.get("ATLAS_SHACL_REPORT_URL", "https://shacl-report.matdata.eu/").strip() or None
 # "Full describe" links: by default TripleTrail's own describe page of the IRI (through the web app's /tt/).
 # Where browsers reach TripleTrail's read-only map API (the web's nginx proxies /tt/ to it).
@@ -151,6 +153,18 @@ def select_rows(dataset: str, query: str):
                     if b is not None:
                         row[k] = b
                 yield row
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"TripleTrail: {e}")
+
+
+def update(dataset: str, query: str) -> None:
+    """A SPARQL update (the api writes only export records in the `atlas` dataset)."""
+    headers = {"Content-Type": "application/sparql-update"}
+    if TT_TOKEN:
+        headers["Authorization"] = f"Bearer {TT_TOKEN}"
+    try:
+        r = _http.post(f"{TT_URL}/{dataset}/update", content=query.encode(), headers=headers)
+        r.raise_for_status()
     except httpx.HTTPError as e:
         raise HTTPException(502, f"TripleTrail: {e}")
 
@@ -583,9 +597,11 @@ def describe(env: str, iri: str, direction: str = Query("out", pattern="^(out|in
 # Extra map layers configured by the deployer (config/layers.yaml): 1.x's module, it needs no database.
 from app import layers as extra_layers  # noqa: E402
 
-from . import compat2, profile2, views2  # noqa: E402
+from . import compat2, exports2, profile2, quick2, views2  # noqa: E402
 
 app.include_router(extra_layers.router)
 app.include_router(profile2.router)
 app.include_router(compat2.router)
 app.include_router(views2.router)
+app.include_router(exports2.router)
+app.include_router(quick2.router)

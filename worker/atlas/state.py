@@ -8,6 +8,7 @@ its own on the same TripleTrail server, next to `prod` and `uat`, in that datase
 - `atlas:IngestRun` per sync of an environment, with its counts;
 - `atlas:Job`: a queue of work for the worker (sync, resync ...), claimed with one SPARQL update
   so that two workers never take the same job;
+- `atlas:Export`: an export the api queued and the worker writes (atlas.exporter2);
 - `atlas:Setting`: small values per environment, such as the digest of the shapes installed.
 
 Every record is an IRI under `urn:atlas:`. A change is one SPARQL update that deletes the
@@ -79,6 +80,26 @@ RECORDS: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {
         "finished_at": ("atlas:finishedAt", "dt"),
         "claimed_by": ("atlas:claimedBy", "str"),
         "error": ("atlas:error", "str"),
+    }),
+    # An export (api/app2/exports2.py queues it, atlas.exporter2 writes the file): the request as
+    # JSON, the progress, and the graphs read (JSON) for the recipe.
+    "atlas:Export": ("exports", {
+        "env": ("atlas:env", "str"),
+        "request": ("atlas:request", "str"),
+        "status": ("atlas:status", "str"),             # queued | running | done | failed | cancelled | expired
+        "total": ("atlas:total", "int"),
+        "done": ("atlas:done", "int"),
+        "bytes": ("atlas:bytes", "int"),
+        "filename": ("atlas:filename", "str"),
+        "path": ("atlas:path", "str"),
+        "warning": ("atlas:warning", "str"),
+        "error": ("atlas:error", "str"),
+        "datasets": ("atlas:datasets", "str"),
+        "created_at": ("atlas:createdAt", "dt"),
+        "started_at": ("atlas:startedAt", "dt"),
+        "finished_at": ("atlas:finishedAt", "dt"),
+        "expires_at": ("atlas:expiresAt", "dt"),
+        "claimed_by": ("atlas:claimedBy", "str"),
     }),
     "atlas:Setting": ("settings", {
         "env": ("atlas:env", "str"),
@@ -226,6 +247,35 @@ WHERE {{ {{ SELECT ?j WHERE {{ ?j a atlas:Job ; atlas:status "queued" ; atlas:cr
     def jobs(self, status: str | None = None, limit: int = 50) -> list[dict]:
         where = f"?r atlas:status {lit(status, 'str')} ." if status else ""
         return self._records("atlas:Job", where, "DESC(?created_at)", limit)
+
+    # --- exports ---------------------------------------------------------------------------------
+    @staticmethod
+    def export_iri(eid: str) -> str:
+        return f"urn:atlas:export:{quote(eid, safe='')}"
+
+    def set_export(self, eid: str, **fields) -> None:
+        self._set(self.export_iri(eid), "atlas:Export", **fields)
+
+    def export(self, eid: str) -> dict | None:
+        rows = self._records("atlas:Export", f"FILTER(?r = <{self.export_iri(eid)}>)")
+        return rows[0] if rows else None
+
+    def exports(self, status: str | None = None, limit: int = 1000) -> list[dict]:
+        where = f"?r atlas:status {lit(status, 'str')} ." if status else ""
+        return self._records("atlas:Export", where, "?created_at", limit)
+
+    def claim_export(self, worker: str) -> dict | None:
+        """Take the oldest queued export in one update (as claim)."""
+        token = f"{worker}:{uuid.uuid4().hex}"
+        self.tt.update(f"""{PREFIXES}DELETE {{ ?j atlas:status "queued" }}
+INSERT {{ ?j atlas:status "running" ; atlas:claimedBy {lit(token, 'str')} ; atlas:startedAt {lit(now(), 'dt')} }}
+WHERE {{ {{ SELECT ?j WHERE {{ ?j a atlas:Export ; atlas:status "queued" ; atlas:createdAt ?c }}
+          ORDER BY ?c ?j LIMIT 1 }} }}""")
+        rows = self._records("atlas:Export", f"?r atlas:claimedBy {lit(token, 'str')} .")
+        return rows[0] if rows else None
+
+    def forget_export(self, eid: str) -> None:
+        self.tt.update(f"DELETE WHERE {{ <{self.export_iri(eid)}> ?p ?o }}")
 
     # --- settings --------------------------------------------------------------------------------
     def setting(self, env: str, key: str) -> str | None:

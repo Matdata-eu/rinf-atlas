@@ -1,7 +1,7 @@
 # RINF Atlas 2.0, on TripleTrail alone (docs/tripletrail-migration.md). Work in progress on the
 # `2.0` branch: TripleTrail, the worker that fills it from ERA, the api's first part and the web
-# app on ${ATLAS2_PORT:-8081} (map, facets, search and colours from TripleTrail; the vehicle check,
-# line profile and exports follow). It is a project of its own (name, volumes, ports), so it runs
+# app on ${ATLAS2_PORT:-8081} (map, facets, search and colours from TripleTrail, the vehicle check,
+# line profile, views and exports; ERATV follows). It is a project of its own (name, volumes, ports), so it runs
 # next to 1.x:
 #
 #   docker compose -f docker-compose.2.yml up -d --build
@@ -52,14 +52,15 @@ services:
       ATLAS_TMP: /data/tmp
     volumes:
       - worker:/data
+      - exports:/data/exports         # export files (the api serves them, read only)
       - ./shapes:/app/shapes:ro       # edit shapes on the host; the worker installs them on the next poll
       - ./config:/app/config:ro
     depends_on:
       - tripletrail
 
   # What TripleTrail does not answer (api/app2): datasets and data quality, the compiled shapes,
-  # describe, extra map layers, national lines and the line profile; the vehicle check,
-  # scorecard, exports and ERATV follow.
+  # describe, extra map layers, national lines, the line profile, the vehicle check, the views'
+  # scorecard and exports (the worker writes the files); ERATV follows.
   api:
     image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-api:${ATLAS2_VERSION:-2.0-dev}
     build:
@@ -69,6 +70,8 @@ services:
     restart: unless-stopped
     environment:
       ATLAS_TRIPLETRAIL_URL: http://tripletrail:7878
+      # The api writes the export records in the `atlas` dataset, and nothing else.
+      ATLAS_TRIPLETRAIL_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
       ATLAS_ENVS: ${ATLAS_ENVS:-}
       ATLAS_SHACL_REPORT_URL: ${ATLAS_SHACL_REPORT_URL:-https://shacl-report.matdata.eu/}
     # Keys of the extra map layers in config/layers.yaml (ATLAS_LAYER_* in .env, docs/layers.md).
@@ -76,6 +79,7 @@ services:
       - path: .env
         required: false
     volumes:
+      - exports:/data/exports:ro
       - ./shapes:/app/shapes:ro
       - ./config:/app/config:ro         # also config/layers.yaml: extra map layers (docs/layers.md)
     ports:
@@ -104,3 +108,4 @@ services:
 volumes:
   tripletrail:
   worker:
+  exports:

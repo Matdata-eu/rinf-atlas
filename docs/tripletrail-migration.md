@@ -130,7 +130,7 @@ Jobs, export jobs, dataset status, ingest runs and ERATV live in a third TripleT
 - **Records with shapes.** Each kind is a class with a node shape in the `atlas` dataset's own
   shape set:
   - `atlas:Job` (kind, env, status, times);
-  - `atlas:ExportJob` (state, format, progress, file name, expiry);
+  - `atlas:Export` (the request as JSON, status, progress, file name, graphs read, expiry);
   - `dcat:Dataset` per ERA graph (fingerprint, status, triples, error, explorer metadata), with an
     `atlas:Validation` for its last check (counts, status, shapes used, report graph);
   - `atlas:IngestRun`;
@@ -268,8 +268,31 @@ one of two forms:
    Luxembourg its counts equal 1.x's for every view, check and corridor. Two gaps until
    TripleTrail's facets can measure (tripletrail#591): no kilometres (the table counts
    sections), and no row for the sections without a group value (no corridor).
-5. Exports from SPARQL, with the same recipes and fingerprints. Describe and the graph view from
-   TripleTrail instead of ERA.
+5. Exports from TripleTrail, with the same writers and recipes
+   ([exporter2.py](../worker/atlas/exporter2.py), [exports2.py](../api/app2/exports2.py)). The
+   api stores an `atlas:Export` record with the selection as map API parameters, and the worker
+   runs it in a thread pool beside its poll loop:
+   - the selection is TripleTrail's `/tiles/features` (every filter the map has), paged into a
+     small SQLite file next to the export;
+   - tables and GIS files take TripleTrail's geometry from the OGC API items of each class, so
+     derived geometry (a tunnel on its section) comes too. The whole class is paged, because
+     pages with a `bbox` have no stable order (tripletrail#592);
+   - every element is resolved over SPARQL with 1.x's resolver, each provider graph as the
+     default graph (`default-graph-uri`);
+   - progress and cancel go through the record. The api writes only these records, with the
+     update token.
+
+   On Luxembourg the Turtle has the same triples as 1.x's (TripleTrail keeps ERA's lexical
+   form `"413.0"`, where 1.x's mirror wrote `"413"`) and the CSV the same cells, apart from the
+   order of some values in a cell, the point and the 7th decimal of some coordinates. 13,514 Austrian and Luxembourg tracks take 20 s
+   as GeoJSON and 42 s as GeoPackage.
+
+   The quick export ([quick2.py](../api/app2/quick2.py)) reads facets with a path over SPARQL
+   per batch of 500, and the computed ones (views' checks, data quality) from `/tiles/features`
+   filtered on each value. A view's quick export equals 1.x's on Luxembourg. It also fills the
+   text facets (names, identifiers), which 1.x left empty, and has no WKT (full exports do).
+
+   Describe and the graph view from TripleTrail instead of ERA.
 6. Run 2.0 next to 1.x on the public data, compare, switch the public name, and archive 1.x.
 
 ## Open decisions
