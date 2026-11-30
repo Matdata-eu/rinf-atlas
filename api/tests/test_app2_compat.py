@@ -201,3 +201,16 @@ def test_requires_and_line_category():
     assert _run({"quiet": False}, {"isQuietRoute": [True]}) == {"quiet": 2}
     assert _run({"quiet": True}, {"isQuietRoute": [True]}) == {"quiet": 0}
     assert _run({"quiet": False}, {}) == {"quiet": 1}
+
+
+def test_a_facet_read_only_through_implied_values_is_read_for_those_values(client):
+    # era:notApplicable names every property a track lacks (5.3 million values on all of PROD);
+    # the rules only ask whether it names etcs, redLightsRequired or rollingStockFireCategory.
+    from app2 import compat2
+    rules = [{"key": "a", "facets": ["etcs"], "applies_to": "track",
+              "implied": [{"facet": "notApplicable", "when": "http://ex/etcs", "value": "x"}]},
+             {"key": "b", "facets": ["fire"], "applies_to": "track",
+              "implied": [{"facet": "notApplicable", "when": "http://ex/fire", "value": "y"},
+                          {"facet": "fire", "when": "http://ex/z", "value": "w"}]}]
+    only = compat2._implied_only(rules, {r["key"]: r for r in rules})
+    assert only == {"notApplicable": {"http://ex/etcs", "http://ex/fire"}}  # `fire` is read itself
