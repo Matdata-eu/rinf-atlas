@@ -76,6 +76,7 @@ def client(tmp_path_factory):
     mp.setenv("ATLAS_CONFIG", str(REPO / "config" / "environments.yaml"))
     mp.setenv("ATLAS_SHAPES", str(REPO / "shapes"))
     mp.setenv("ATLAS_ENVS", "prod")
+    mp.setenv("ATLAS_REPORTS", str(tmp_path_factory.mktemp("reports")))
     import app2.main as m
     from fastapi.testclient import TestClient
     m = importlib.reload(m)
@@ -116,6 +117,27 @@ def test_quality_summary_and_report(client):
     assert r.status_code == 200 and b"ValidationResult" in r.content
     assert client.get("/api/quality/report", params={"env": "prod", "graph": "http://ex/none"}).status_code == 404
     assert client.get("/api/quality/report", params={"env": "prod", "graph": "http://ex/<x>"}).status_code == 400
+
+
+def test_html_report_from_the_workers_volume(client):
+    import gzip
+
+    import app2.main as m
+    q = {"env": "prod", "graph": G, "format": "html"}
+    assert client.get("/api/quality/report", params=q).status_code == 404
+    assert client.get("/api/datasets", params={"env": "prod"}).json()[0]["quality"]["html"] is False
+    path = m.html_report("prod", G)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(gzip.compress(b"<!doctype html><html><head></head><body>report</body></html>"))
+    r = client.get("/api/quality/report", params=q)
+    assert r.status_code == 200 and b"report" in r.content and b"localStorage" in r.content  # the storage shim
+    assert r.headers["content-security-policy"].startswith("sandbox allow-scripts")
+    assert "content-disposition" not in r.headers
+    r = client.get("/api/quality/report", params={**q, "download": "true"})
+    assert r.headers["content-disposition"].endswith('shacl-report.html"')
+    assert client.get("/api/datasets", params={"env": "prod"}).json()[0]["quality"]["html"] is True
+    assert client.get("/api/feature", params={"env": "prod", "iri": "http://ex/op1"}).json()["quality"]["html"] is True
+    path.unlink()
 
 
 def test_describe_from_tripletrail(client):

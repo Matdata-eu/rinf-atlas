@@ -179,7 +179,7 @@ class Ingest:
                 if rec["kind"] == "provider" and g not in provider and rec["status"] != "removed":
                     try:
                         tt.delete_graph(g)
-                        quality2.remove(tt, g)
+                        quality2.remove(tt, g, self.cfg, env.key)
                         self.state.set_dataset(env.key, g, status="removed", error=None)
                         removed += 1
                         log.info("%s %s removed", env.key, g)

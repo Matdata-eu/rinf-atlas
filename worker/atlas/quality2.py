@@ -12,6 +12,9 @@ rules left out and report). What changes is where things are:
   into one graph, `urn:atlas:quality`, which the facet shapes name with `tts:qualityReport`:
   TripleTrail's map then has a `quality` facet on every class (violation, warning, info, ok).
   (TripleTrail reads one report graph only, tripletrail#562);
+- shacl-report's HTML viewer of a report (when the report has at most `html_max_results` results
+  and the `shacl-report` command is installed, as in the worker image) is a gzipped file in
+  `report_dir` (a volume the api reads), named after the graph;
 - the outcome is on the graph's `dcat:Dataset` record in `atlas`: `qa_status` (conforms,
   violations, warnings, info, skipped, failed), counts, note, the run fingerprint and when.
 
@@ -20,6 +23,7 @@ validated at) or when the run fingerprint (shapes, rules left out, vocabularies,
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import logging
 import shutil
@@ -33,7 +37,15 @@ import pyoxigraph as ox
 from . import era_shapes, mirror, shacl, tt_shacl
 from .config import Env, Settings
 from .era_shapes import ShapesError
-from .quality import REPORT_BASE, report_meta, run_fingerprint, shapes_fingerprint, too_large_note
+from .quality import (
+    REPORT_BASE,
+    build_html,
+    report_meta,
+    run_fingerprint,
+    shapes_fingerprint,
+    shapes_turtle,
+    too_large_note,
+)
 from .state import State, now
 from .tt_store import TripleTrail
 
@@ -151,6 +163,7 @@ def validate_one(cfg: Settings, state: State, tt: TripleTrail, env: Env, store: 
     triples = rec["triples"] or 0
     if triples > q.max_triples:
         tt.delete_graph(report_graph(graph))
+        write_html(cfg, env.key, graph, None)
         state.set_dataset(env.key, graph, qa_status="skipped", qa_note=too_large_note(triples, q.max_triples),
                           qa_violations=None, qa_warnings=None, qa_infos=None, **outcome)
         return "skipped"
@@ -173,8 +186,13 @@ def validate_one(cfg: Settings, state: State, tt: TripleTrail, env: Env, store: 
         report.write_text(turtle, encoding="utf-8")
         tt.put_graph(report_graph(graph), report, content_type="text/turtle")
         report.unlink(missing_ok=True)
+        html = None
+        if q.html_max_results and run.kept() <= q.html_max_results:
+            html = build_html(cfg, env, turtle.encode(), shapes_turtle(store, src.graph, src))
+        write_html(cfg, env.key, graph, html)
     except Exception as e:  # never let validation break the sync
         log.exception("%s %s validation failed", env.key, graph)
+        write_html(cfg, env.key, graph, None)
         state.set_dataset(env.key, graph, qa_status="failed", qa_note=str(e)[:2000], **outcome)
         return "failed"
     finally:
@@ -189,6 +207,25 @@ def validate_one(cfg: Settings, state: State, tt: TripleTrail, env: Env, store: 
     return status
 
 
-def remove(tt: TripleTrail, graph: str) -> None:
+def html_path(report_dir: Path, env: str, graph: str) -> Path:
+    """Where the HTML viewer of a graph's report goes (api/app2/main.py reads it there)."""
+    return report_dir / env / f"{hashlib.sha256(graph.encode()).hexdigest()[:32]}.html.gz"
+
+
+def write_html(cfg: Settings, env: str, graph: str, html: bytes | None) -> None:
+    """Keep (or, with None, remove) the HTML viewer of a graph's report."""
+    path = html_path(cfg.report_dir, env, graph)
+    if html is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".part")
+    tmp.write_bytes(gzip.compress(html))
+    tmp.replace(path)
+
+
+def remove(tt: TripleTrail, graph: str, cfg: Settings | None = None, env: str | None = None) -> None:
     """A provider graph is gone: so is its report (the combined graph follows on the next refresh)."""
     tt.delete_graph(report_graph(graph))
+    if cfg is not None and env:
+        write_html(cfg, env, graph, None)
