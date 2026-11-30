@@ -118,8 +118,9 @@ The atlas query state maps onto TripleTrail's parameters in one module (`web/src
 - `all_zoom` becomes `allZoom=`;
 - the results list reads `/tiles/features` and "zoom to results" its `bbox`.
 
-The vehicle check colours sections by TripleTrail's MVT feature id: the low 40 bits of the IRI's
-FNV-1a hash, which the API computes. From z8 tiles also carry the `iri`.
+The vehicle check colours sections by their IRI: the API answers the IRIs per colour, and the
+map matches them on the tiles' `iri` property. Generalised low-zoom tiles carry a number in its
+place, the low 40 bits of the IRI's 64-bit FNV-1a hash, which the web app computes too.
 
 ## The app's own state in TripleTrail
 
@@ -247,7 +248,20 @@ one of two forms:
    `geometry_from` rule (`era:isPartOf|^era:hasPart`), and positions are read as WKT with the
    class's `geometry_path`. On Luxembourg: the 22 sections of Luxembourg - Troisvierges in
    52 ms, the route between its ends in 65 ms (26 ms with the section graph cached), lines in
-   18 ms. Ids in the answers are IRIs (2.0 has no numeric feature ids).
+   18 ms. Ids in the answers are IRIs (2.0 has no numeric feature ids). `/api/lines` reads every
+   line once per data version and filters in memory.
+
+   The vehicle check ([compat2.py](../api/app2/compat2.py)) keeps 1.x's rules and answers, but
+   evaluates them in Python instead of SQL. Per environment it reads what the rules compare
+   into memory once per data version (the datasets' fingerprints): the facet values of tracks,
+   sections and linked features (tunnels), the record rows (load capability, raised
+   pantographs; the published `defs` now carry a record facet's `fields`), and which tracks
+   belong to which section. Tracks with the same values share one evaluation, so a check is one
+   evaluation per distinct combination. Checked against 1.x on Luxembourg: the same colour for
+   every section on 1,700 profiles, and the same explanation on 3,285 (record rows list their
+   fields in the shape's order). On Austria and Luxembourg (17,000 tracks, 1,508 sections)
+   the index loads in 2 s and holds about 12 MB; a check then takes 7 to 16 ms. All of PROD
+   should load in well under a minute on the first check after a sync.
 5. Exports from SPARQL, with the same recipes and fingerprints. Describe and the graph view from
    TripleTrail instead of ERA.
 6. Run 2.0 next to 1.x on the public data, compare, switch the public name, and archive 1.x.
@@ -267,4 +281,5 @@ one of two forms:
   empties TripleTrail's tile cache.
 - Warm-up takes about 5 minutes per start on 8 IMs (0.3.0), and the server holds 2.6 GB. Start the web app after TripleTrail is ready
   (healthcheck on `/$/ready`).
-- The vehicle check over SPARQL has not been measured yet (step 4).
+- The vehicle check reads its index again after every sync: the first check after one waits
+  for it (2 s for Austria; extrapolated, about 30 s for all of PROD).
