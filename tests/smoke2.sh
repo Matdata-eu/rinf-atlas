@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# RINF Atlas 2.0 smoke test: load the bundled RINF sample into TripleTrail and query the stack.
+#   docker compose -f docker-compose.2.yml up -d --build tripletrail api web
+#   tests/smoke2.sh            # BASE=http://localhost:8081 by default
+# Then the browser tests: (cd web && npm run test:e2e2)
+set -euo pipefail
+BASE="${BASE:-http://localhost:${ATLAS2_PORT:-8081}}"
+GRAPH="http://data.europa.eu/949/graph/0082"
+here="$(cd "$(dirname "$0")" && pwd)"
+compose=(docker compose -f "$here/../docker-compose.2.yml")
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
+
+echo "waiting for $BASE/api/health"
+for _ in $(seq 1 60); do curl -fsS "$BASE/api/health" >/dev/null 2>&1 && break; sleep 2; done
+curl -fsS "$BASE/api/health" >/dev/null || fail "API not healthy"
+
+# ERA's SHACL shapes first (like a vocabulary graph), so loading the sample validates it.
+gunzip -c "$here/fixtures/era-shacl.nt.gz" > "$here/fixtures/era-shacl.nt"
+gunzip -c "$here/fixtures/lu-sample.nt.gz" | cat - "$here/fixtures/gc-op.nt" "$here/fixtures/kp-nogeom.nt" > "$here/fixtures/lu-sample.nt"
+trap 'rm -f "$here/fixtures/era-shacl.nt" "$here/fixtures/lu-sample.nt"' EXIT
+load() { "${compose[@]}" run --rm --no-deps -T -v "$here/fixtures:/fixtures:ro" worker atlas2 load-file --env prod "$@"; }
+echo "loading ERA SHACL shapes"
+load --vocab --no-validate --graph http://data.europa.eu/949/graph/rinf/shacl /fixtures/era-shacl.nt
+echo "loading the sample (validates it)"
+load --graph "$GRAPH" /fixtures/lu-sample.nt
+
+echo "checking the api"
+meta=$(curl -fsS "$BASE/api/meta?env=prod")
+[ "$(echo "$meta" | json "d['datasets']['loaded']")" -ge 1 ] || fail "no dataset loaded"
+ops=$(echo "$meta" | json "next(c['count'] for c in d['classes'] if c['class']=='operational-point')")
+[ "$ops" -gt 0 ] || fail "no operational points counted"
+[ "$(echo "$meta" | json "d['quality']['validated']")" -ge 1 ] || fail "the sample was not validated"
+
+echo "checking TripleTrail behind /tt/"
+tt=$(curl -fsS "$BASE/tt/prod/tiles/features?collection=operational-point&limit=1" | json "d['total']")
+[ "$tt" = "$ops" ] || fail "TripleTrail lists $tt operational points, the api counts $ops"
+iri=$(curl -fsS "$BASE/tt/prod/tiles/features?collection=operational-point&limit=1" | json "d['features'][0]['iri']")
+curl -fsS "$BASE/api/feature?env=prod&iri=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "$iri")" \
+  | json "d['classes']" | grep -q operational-point || fail "feature detail of $iri"
+code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/tt/atlas/tiles/facets")
+[ "$code" = 404 ] || fail "the atlas dataset is reachable through /tt/ ($code)"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/tt/prod/tiles/features")
+[ "$code" = 403 ] || fail "POST through /tt/ answered $code"
+echo "OK: $ops operational points"

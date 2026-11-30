@@ -1,0 +1,120 @@
+// RINF Atlas 2.0: the map, facets, search, colours and details answered by TripleTrail.
+import type { Page } from '@playwright/test';
+import { classBox, classes, expect, resultCount, test } from '../e2e/fixtures';
+
+const TT = '/tt/prod';
+
+/** Open the app and wait until the classes and the first results (from TripleTrail) are in. */
+async function openApp(page: Page, hash = '') {
+  const results = page.waitForResponse((r) => r.url().includes(`${TT}/tiles/features`) && r.ok());
+  await page.goto(`/${hash ? `#${hash}` : ''}`);
+  await results;
+  await expect(page.locator('#class-list input[type=checkbox]').first()).toBeAttached();
+  await expect(page.locator('#result-count')).toHaveText(/\d/);
+}
+
+/** How many features TripleTrail counts for these parameters. */
+async function ttTotal(page: Page, params: string): Promise<number> {
+  const r = await page.request.get(`${TT}/tiles/features?limit=0&${params}`);
+  expect(r.ok()).toBeTruthy();
+  return (await r.json()).total;
+}
+
+test('the environment names its TripleTrail map API', async ({ page }) => {
+  const envs = await (await page.request.get('/api/envs')).json();
+  expect(envs[0].tripletrail).toBe(TT);
+});
+
+test('loads every class with its count, and the results are TripleTrail’s', async ({ page, errors: _ }) => {
+  await openApp(page);
+  const all = await classes(page);
+  expect(all.length).toBeGreaterThan(3);
+  for (const c of all) {
+    const row = page.locator('#class-list li.class-row').filter({ has: page.locator(`input[data-class="${c.class}"]`) });
+    await expect(row.locator('.count')).toHaveText(c.count.toLocaleString('en'));
+  }
+  const every = all.map((c) => `collection=${c.class}`).join('&');
+  await expect.poll(() => resultCount(page)).toBe(await ttTotal(page, every));
+  await expect(page.locator('#status')).toContainText(/\d+\/\d+ datasets processed/);
+});
+
+test('draws the map from TripleTrail tiles', async ({ page, errors: _ }) => {
+  const sizes: number[] = [];
+  const bad: string[] = [];
+  page.on('response', async (r) => {
+    if (!r.url().includes(`${TT}/tiles/all/`)) return;
+    if (r.status() >= 300) bad.push(`${r.status()} ${r.url()}`);
+    else sizes.push((await r.body().catch(() => Buffer.alloc(0))).length);
+  });
+  await openApp(page, 'map=10/49.6/6.12');
+  await expect.poll(() => Math.max(0, ...sizes)).toBeGreaterThan(0);
+  expect(bad).toEqual([]);
+});
+
+test('a class and a range filter narrow the results as TripleTrail counts them', async ({ page, errors: _ }) => {
+  const f = encodeURIComponent(JSON.stringify({ 'running-track/maximumPermittedSpeed': { min: 100, max: null } }));
+  await openApp(page, `c=running-track&f=${f}`);
+  await expect(classBox(page, 'running-track')).toBeChecked();
+  const want = await ttTotal(page, 'collection=running-track&running-track.maximumPermittedSpeed.min=100');
+  expect(want).toBeGreaterThan(0);
+  expect(want).toBeLessThan(await ttTotal(page, 'collection=running-track'));
+  await expect.poll(() => resultCount(page)).toBe(want);
+});
+
+test('search finds a station by name', async ({ page, errors: _ }) => {
+  await openApp(page);
+  await page.locator('#q').fill('Bettembourg');
+  await page.getByRole('tab', { name: /Results/ }).click();
+  await expect(page.locator('#results .result-row').first()).toContainText('Bettembourg');
+  const n = await resultCount(page);
+  expect(n).toBeGreaterThan(0);
+  expect(n).toBeLessThan(10);
+});
+
+test('speed colours: the fixed bands, counted by TripleTrail', async ({ page, errors: _ }) => {
+  await openApp(page, 'c=running-track&col=running-track/maximumPermittedSpeed');
+  const legend = page.locator('#legend');
+  await expect(legend).toBeVisible();
+  if (await legend.locator('.lg-toggle[aria-expanded="false"]').count()) await legend.locator('.lg-toggle').click();
+  const rows = legend.locator('.lg-list .lg-row[data-key^="bin:"]');
+  await expect(rows.locator('.lbl')).toHaveText([
+    '≤ 40 km/h · Very very low speed', '41 – 80 km/h · Very low speed', '81 – 120 km/h · Low speed',
+    '121 – 160 km/h · Conventional main line', '161 – 200 km/h · Enhanced conventional', '201 – 250 km/h · Fast line',
+    '251 – 300 km/h · High-speed rail', '> 300 km/h · Very high-speed rail',
+  ]);
+  // A band holds the values above the band below it, up to and including its own bound.
+  const upto = async (max: number) => ttTotal(page, `collection=running-track&running-track.maximumPermittedSpeed.max=${max}`);
+  const [a40, a80, a120] = [await upto(40), await upto(80), await upto(120)];
+  const counts = rows.locator('.count');
+  await expect(counts.nth(0)).toHaveText(a40.toLocaleString('en'));
+  await expect(counts.nth(1)).toHaveText((a80 - a40).toLocaleString('en'));
+  await expect(counts.nth(2)).toHaveText((a120 - a80).toLocaleString('en'));
+  // The tiles ask TripleTrail for the colour value of running tracks.
+  const tile = page.waitForRequest((r) => r.url().includes(`${TT}/tiles/all/`) && r.url().includes('color.running-track=maximumPermittedSpeed'));
+  await page.locator('#zoom-in').click();
+  await tile;
+});
+
+test('a result opens its details, read over SPARQL, with its data quality', async ({ page, errors: _ }) => {
+  await openApp(page, 'q=Bettembourg-Voyageurs');
+  await page.getByRole('tab', { name: /Results/ }).click();
+  await page.locator('#results .result-row button').filter({ hasText: 'Bettembourg-Voyageurs' }).first().click();
+  const detail = page.locator('#detail');
+  await expect(detail.locator('h2')).toHaveText('Bettembourg-Voyageurs');
+  await expect(detail.locator('.kicker')).toContainText('Operational Point');
+  await expect(detail.locator('.detail-body')).toContainText('Country');
+  await expect(detail.locator('.detail-body')).toContainText(/\d+ violations?/);
+  const iri = await detail.locator('a.iri').getAttribute('href');
+  const f = await (await page.request.get(`/api/feature?env=prod&iri=${encodeURIComponent(iri!)}`)).json();
+  expect(f.geometry?.type).toBe('Point');
+  expect(f.quality.status).not.toBeNull();
+});
+
+test('TripleTrail is reachable read only, and not its state dataset', async ({ page }) => {
+  expect((await page.request.get(`${TT}/ogc/collections`)).ok()).toBeTruthy();
+  const iri = encodeURIComponent('http://data.europa.eu/949/graph/0082');
+  expect((await page.request.get(`/prod/describe?iri=${iri}`, { headers: { accept: 'text/html' } })).status()).toBe(200);
+  expect((await page.request.get('/tt/atlas/tiles/facets')).status()).toBe(404);
+  expect((await page.request.get(`${TT}/query?query=ASK%7B%7D`)).status()).toBe(404);
+  expect((await page.request.post(`${TT}/tiles/features`, { data: '' })).status()).toBe(403);
+});

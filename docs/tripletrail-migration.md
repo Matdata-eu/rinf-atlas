@@ -228,7 +228,14 @@ one of two forms:
    Not like 1.x yet: no data quality halo on the map and no "mixed" colour (tiles carry one
    value, tripletrail#589); the range legend counts its classes with a request each
    (tripletrail#590); sections of line are not coloured by their tracks' values; the results
-   list does not count features without a position. Next: the remaining `/api` endpoints.
+   list does not count features without a position.
+
+   Tests: CI's `End-to-end 2.0` job starts `tripletrail`, `api` and `web` from
+   `docker-compose.2.yml`, loads the Luxembourg sample with `atlas2 load-file`
+   ([tests/smoke2.sh](../tests/smoke2.sh)) and runs the browser tests in `web/e2e2`
+   (`npm run test:e2e2`): class counts, tiles, filters, search, the speed legend's bands and
+   counts, feature details and the read-only proxy. Each next 2.0 feature adds its tests there.
+   Next: the remaining `/api` endpoints.
 4. Vehicle check, line profile and scorecard over SPARQL. Measure the vehicle check first: today
    it is one SQL query per profile over `feature.facets`, and it is the part most likely to be
    slow. A computed facet per rule is the fallback.

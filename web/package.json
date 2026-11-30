@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "mock": "node mock/server.mjs",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e2": "playwright test -c playwright.2.config.ts"
   },
   "dependencies": {
     "maplibre-gl": "^6.16.0",
