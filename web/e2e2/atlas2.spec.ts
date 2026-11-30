@@ -61,6 +61,21 @@ test('a class and a range filter narrow the results as TripleTrail counts them',
   await expect.poll(() => resultCount(page)).toBe(want);
 });
 
+test('a filter on a facet of the tracks narrows sections of line as 1.x does', async ({ page, errors: _ }) => {
+  // A plain key (a link, a view) narrows the sections through their tracks; the sidebar's
+  // class-scoped key stays on its class (api/app/query.py Where, tts:rollsUpTo).
+  const sections = await ttTotal(page, 'collection=section-of-line');
+  const fast = await ttTotal(page, 'collection=section-of-line&maximumPermittedSpeed.min=130');
+  expect(fast).toBeGreaterThan(0);
+  expect(fast).toBeLessThan(sections);
+  const plain = encodeURIComponent(JSON.stringify({ maximumPermittedSpeed: { min: 130, max: null } }));
+  await openApp(page, `c=section-of-line&f=${plain}`);
+  await expect.poll(() => resultCount(page)).toBe(fast);
+  const scoped = encodeURIComponent(JSON.stringify({ 'running-track/maximumPermittedSpeed': { min: 130, max: null } }));
+  await openApp(page, `c=section-of-line&f=${scoped}`);
+  await expect.poll(() => resultCount(page)).toBe(sections);
+});
+
 test('search finds a station by name', async ({ page, errors: _ }) => {
   await openApp(page);
   await page.locator('#q').fill('Bettembourg');
