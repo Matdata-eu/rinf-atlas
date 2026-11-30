@@ -55,6 +55,8 @@ let busy = false;
 let ctl: AbortController | null = null;
 /** feature id (as string) -> colour, from the last result. */
 const statusById = new Map<string, CompatColour>();
+/** TripleTrail's low-zoom number of each section (featureNumber), for the hover tooltip. */
+const statusByNumber = new Map<number, CompatColour>();
 /** Detail-panel blocks to refresh when the result changes. */
 const liveBlocks = new Set<{ el: HTMLElement; feature: Feature }>();
 const expandedRules = new Set<string>();
@@ -246,18 +248,66 @@ function sourceTiles(): string {
   return tilesVersion ? `${url}&v=${encodeURIComponent(tilesVersion)}` : url;
 }
 
+/** TripleTrail tiles have a layer per collection and no feature ids: sections are coloured by
+ *  their `iri` (a number in generalised low-zoom tiles), with a match expression. */
+const onTT = () => api.isTripleTrail(store.get().env);
+const sourceLayer = () => (onTT() ? sectionClass() : 'features');
+
+/** The number generalised low-zoom TripleTrail tiles carry in place of an IRI: the low 40 bits of
+ *  its 64-bit FNV-1a hash (as TripleTrail computes it). */
+export function featureNumber(iri: string): number {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(iri)) {
+    hash ^= BigInt(byte);
+    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
+  }
+  return Number(hash & 0xffffffffffn);
+}
+
+/** The status (0, 1, 2 or -1) of a section on the map: feature state by id (1.x), or for
+ *  TripleTrail tiles matched on the IRI the result lists. */
+function statusExpr(): ExpressionSpecification {
+  if (!onTT()) return ['coalesce', ['feature-state', 's'], -1] as ExpressionSpecification;
+  const strs: unknown[] = [];
+  const nums: unknown[] = [];
+  for (const c of ['green', 'yellow', 'red'] as const) {
+    const iris = [...statusById].filter(([, x]) => x === c).map(([id]) => id);
+    if (!iris.length) continue;
+    strs.push(iris, CODE[c]);
+    nums.push([...new Set(iris.map(featureNumber))], CODE[c]);
+  }
+  if (!strs.length) return ['literal', -1] as unknown as ExpressionSpecification;
+  const iri = ['get', 'iri'];
+  return ['case', ['==', ['typeof', iri], 'number'], ['match', iri, ...nums, -1],
+    ['match', ['to-string', iri], ...strs, -1]] as unknown as ExpressionSpecification;
+}
+
+function paintLayers(m: maplibregl.Map) {
+  const st = statusExpr();
+  if (m.getLayer('compat-line')) m.setPaintProperty('compat-line', 'line-color',
+    ['match', st, 0, COLOUR.green, 1, COLOUR.yellow, 2, COLOUR.red, 'rgba(0,0,0,0)'] as ExpressionSpecification);
+  if (m.getLayer('compat-casing')) m.setPaintProperty('compat-casing', 'line-opacity', ['case', ['>=', st, 0], 0.45, 0] as ExpressionSpecification);
+}
+
 function ensureLayers(m: maplibregl.Map) {
-  if (m.getSource(SRC)) return;
+  if (m.getSource(SRC)) {
+    // another kind of tiles (environment switched between a 1.x and a TripleTrail api): start again
+    const layer = m.getLayer('compat-line') as { sourceLayer?: string } | undefined;
+    if (!layer || TILE_MODE !== 'vector' || layer.sourceLayer === sourceLayer()) return;
+    for (const id of LAYERS) if (m.getLayer(id)) m.removeLayer(id);
+    m.removeSource(SRC);
+  }
   const vis = saved.show ? 'visible' : 'none';
   if (TILE_MODE === 'vector') {
     m.addSource(SRC, { type: 'vector', tiles: [sourceTiles()], minzoom: 0, maxzoom: 14 });
-    const st = ['coalesce', ['feature-state', 's'], -1] as ExpressionSpecification;
+    const st = statusExpr();
     const colour = ['match', st, 0, COLOUR.green, 1, COLOUR.yellow, 2, COLOUR.red, 'rgba(0,0,0,0)'] as ExpressionSpecification;
     const width = ['interpolate', ['linear'], ['zoom'], 4, 2.2, 10, 4, 15, 7] as ExpressionSpecification;
-    m.addLayer({ id: 'compat-casing', type: 'line', source: SRC, 'source-layer': 'features', layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
+    const sl = sourceLayer();
+    m.addLayer({ id: 'compat-casing', type: 'line', source: SRC, 'source-layer': sl, layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
       paint: { 'line-color': '#101828', 'line-opacity': ['case', ['>=', st, 0], 0.45, 0] as ExpressionSpecification,
         'line-width': ['interpolate', ['linear'], ['zoom'], 4, 3.6, 10, 6, 15, 10] } }, OVERLAY_BEFORE);
-    m.addLayer({ id: 'compat-line', type: 'line', source: SRC, 'source-layer': 'features', layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
+    m.addLayer({ id: 'compat-line', type: 'line', source: SRC, 'source-layer': sl, layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
       paint: { 'line-color': colour, 'line-width': width } }, OVERLAY_BEFORE);
     addPickableLayer('compat-line');
   } else {
@@ -292,6 +342,13 @@ function applyResult(r: CompatResponse | null) {
   if (r?.version && r.version !== tilesVersion) { tilesVersion = r.version; updateSource(); }
   if (!mapRef) return;
   if (TILE_MODE === 'vector') {
+    ensureLayers(mapRef);
+    if (onTT()) {
+      statusByNumber.clear();
+      for (const [iri, c] of statusById) statusByNumber.set(featureNumber(iri), c);
+      paintLayers(mapRef);
+      return;
+    }
     mapRef.removeFeatureState({ source: SRC, sourceLayer: 'features' });
     for (const [id, c] of statusById) {
       const n = Number(id);
@@ -314,7 +371,9 @@ function applyResult(r: CompatResponse | null) {
 
 function tipNote(f: MapGeoJSONFeature): string | null {
   if (!saved.show || f.properties.class !== sectionClass()) return null;
-  const c = statusById.get(String(f.properties.id ?? f.id));
+  const id = f.properties.id ?? f.id;
+  const c = (id != null ? statusById.get(String(id)) : undefined) ?? (f.properties.iri ? statusById.get(String(f.properties.iri)) : undefined)
+    ?? (typeof id === 'number' ? statusByNumber.get(id) : undefined);
   return c ? `${STATUS_TEXT[c]} · ${checkName()}` : null;
 }
 

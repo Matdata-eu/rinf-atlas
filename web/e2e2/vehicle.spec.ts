@@ -1,0 +1,71 @@
+// RINF Atlas 2.0: the vehicle check, evaluated by the api over values read from TripleTrail.
+import type { Page } from '@playwright/test';
+import { classes, expect, test } from '../e2e/fixtures';
+
+async function openApp(page: Page, hash = '') {
+  const results = page.waitForResponse((r) => r.url().includes('/tt/prod/tiles/features') && r.ok());
+  await page.goto(`/${hash ? `#${hash}` : ''}`);
+  await results;
+  await expect(page.locator('#result-count')).toHaveText(/\d/);
+}
+
+async function openCheck(page: Page) {
+  await page.locator('#vehicle-btn').click();
+  const panel = page.locator('#vehicle-panel');
+  await expect(panel).toBeVisible();
+  await panel.getByText('I have read this disclaimer').click();
+  await panel.getByRole('button', { name: 'Accept and continue' }).click();
+  return panel;
+}
+
+test('vehicle check colours the sections of line by their IRIs', async ({ page, errors: _ }) => {
+  const sections = (await classes(page)).find((c) => c.class === 'section-of-line')!.count;
+  await openApp(page);
+  const panel = await openCheck(page);
+  const legend = page.getByRole('region', { name: 'Vehicle compatibility legend' });
+  const counts = async () => (await legend.locator('.compat-rows .count').allInnerTexts()).map(Number);
+
+  // An Iberian-gauge train fits none of the standard-gauge sample.
+  const profiles = panel.getByLabel('Vehicle profile');
+  const iberian = await profiles.locator('option').filter({ hasText: 'Iberian-gauge' }).getAttribute('value');
+  await profiles.selectOption(iberian!);
+  const checked = page.waitForResponse((r) => r.url().endsWith('/api/compatibility') && r.ok());
+  // the coloured layer reads TripleTrail's tiles of the sections of line
+  const tiles = page.waitForRequest((r) => /\/tt\/prod\/tiles\/all\/.*collection=section-of-line/.test(r.url()));
+  await panel.getByText('Show compatibility on the map').click();
+  const res = await (await checked).json();
+  await tiles;
+  expect(res.red.length).toBe(sections);
+  expect(res.red[0]).toMatch(/^http/);
+  await expect(legend).toBeVisible();
+  await expect.poll(counts).toEqual([0, 0, sections]);
+
+  // A standard-gauge one is not red everywhere, and every section is counted once.
+  await profiles.selectOption({ index: 0 });
+  await expect.poll(async () => (await counts())[2]).toBeLessThan(sections);
+  expect((await counts()).reduce((a, b) => a + b, 0)).toBe(sections);
+});
+
+test('a section of line explains its colour per track', async ({ page, errors: _ }) => {
+  const iri = (await (await page.request.get('/tt/prod/tiles/features?collection=section-of-line&limit=1')).json()).features[0].iri;
+  await openApp(page);
+  const panel = await openCheck(page);
+  const profiles = panel.getByLabel('Vehicle profile');
+  const iberian = await profiles.locator('option').filter({ hasText: 'Iberian-gauge' }).getAttribute('value');
+  await profiles.selectOption(iberian!);
+  await panel.getByText('Show compatibility on the map').click();
+  await page.getByRole('region', { name: 'Vehicle compatibility legend' }).waitFor();
+  await page.evaluate((sel) => { location.hash = `${location.hash.replace(/^#/, '')}&sel=${encodeURIComponent(sel)}`; }, iri);
+  const block = page.locator('section.compat-detail');
+  await expect(block).toBeVisible();
+  await expect(block).toContainText('Not compatible');
+  await expect(block).toContainText('1435');
+});
+
+test('the rules list the values the infrastructure has', async ({ page }) => {
+  const rules = await (await page.request.get('/api/compatibility/rules?env=prod')).json();
+  const gauge = rules.rules.find((r: { key: string }) => r.key === 'wheelSetGauge');
+  expect(gauge.values[0].count).toBeGreaterThan(0);
+  expect(gauge.values[0].label).toBeTruthy();
+  expect(gauge.explanation).toBeTruthy();
+});
