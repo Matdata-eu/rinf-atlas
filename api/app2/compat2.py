@@ -131,9 +131,11 @@ _I = sys.intern
 
 
 def _load_facets(env: str, d: dict, classes: list[str], keys: set[str],
-                 narrower: dict[str, list[str]]) -> dict[str, dict[str, list]]:
+                 narrower: dict[str, list[str]], only: dict[str, set[str]] | None = None) -> dict[str, dict[str, list]]:
     """{IRI: {key: [values]}} of every feature of these classes, one query per facet (its path in
-    the first class that has it), streamed; repeated strings are interned."""
+    the first class that has it), streamed; repeated strings are interned. `only`: the values
+    that matter of a facet (IRIs), read alone (era:notApplicable names every property a track
+    lacks: 5.3 million values on all of PROD, of which the rules read three)."""
     cis = [ci for ci in (_class_iri(d, c) for c in classes) if ci]
     out: dict[str, dict[str, list]] = {}
     if not cis:
@@ -147,7 +149,10 @@ def _load_facets(env: str, d: dict, classes: list[str], keys: set[str],
             for iri, rec in _load_records(env, types, f):
                 out.setdefault(_I(iri), {}).setdefault(_I(k), []).append(rec)
             continue
-        for r in m.select_rows(env, f"SELECT DISTINCT ?f ?v WHERE {{ {types} ?f {f['path']} ?v }}"):
+        vals_of = ""
+        if only and k in only:
+            vals_of = f"VALUES ?v {{ {' '.join(f'<{v}>' for v in sorted(only[k]))} }} "
+        for r in m.select_rows(env, f"SELECT DISTINCT ?f ?v WHERE {{ {vals_of}{types} ?f {f['path']} ?v }}"):
             if "f" not in r or "v" not in r or r["f"]["type"] != "uri":
                 continue
             v = _typed(r["v"], f["kind"])
@@ -243,6 +248,20 @@ def _rule_keys(r: dict, by_key: dict[str, dict]) -> set[str]:
     return keys
 
 
+def _implied_only(rules: list[dict], by_key: dict[str, dict]) -> dict[str, set[str]]:
+    """Facets the rules read only through `implied` (atlas:impliedValue), with the values they
+    look for (`when`): reading their other values is of no use."""
+    direct: set[str] = set()
+    whens: dict[str, set[str]] = defaultdict(set)
+    for r in rules:
+        imp = r.get("implied") or []
+        direct |= _rule_keys({**r, "implied": []}, by_key)
+        for x in imp:
+            whens[x["facet"]].add(x["when"])
+    return {k: v for k, v in whens.items()
+            if k not in direct and all(isinstance(w, str) and w.startswith(("http://", "https://")) for w in v)}
+
+
 def compat_def(env: str) -> dict:
     cdef = m.defs(env).get("compat")
     if not cdef or not cdef.get("rules"):
@@ -273,19 +292,20 @@ def _build(env: str, version: str) -> Index:
     narrower = _narrower(env, d)
     sections = sorted(set(_members(env, d, sc, narrower)))
     # one facets dict per track, shared by its classes (a running track is a track too)
-    tf = _load_facets(env, d, cdef["track_classes"], track_keys, narrower)
+    only = _implied_only(cdef["rules"], by_key)
+    tf = _load_facets(env, d, cdef["track_classes"], track_keys, narrower, only)
     track = {cls: {t: tf.get(t, _EMPTY) for t in _members(env, d, cls, narrower)} for cls in cdef["track_classes"]}
     tracks_of: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for cls in cdef["track_classes"]:
         for t, s in _from_links(env, d, cls, sc, narrower):
             if t in track[cls]:
                 tracks_of[s].append((cls, t))
-    section = _load_facets(env, d, [sc], section_keys, narrower) if section_keys else {}
+    section = _load_facets(env, d, [sc], section_keys, narrower, only) if section_keys else {}
     linked: dict[str, dict[str, dict[str, list]]] = {}
     links_of: dict[str, dict[str, list[str]]] = {}
     all_tracks = {t for ts in track.values() for t in ts}
     for lc, keys in linked_keys.items():
-        lf = _load_facets(env, d, [lc], keys, narrower)
+        lf = _load_facets(env, d, [lc], keys, narrower, only)
         linked[lc] = {x: lf.get(x, _EMPTY) for x in _members(env, d, lc, narrower)}
         lk: dict[str, list[str]] = defaultdict(list)
         for x, t in _from_links(env, d, lc, None, narrower):
