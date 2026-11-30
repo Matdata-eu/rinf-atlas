@@ -1,0 +1,47 @@
+// RINF Atlas 2.0: the Export dialog. Quick exports come straight from TripleTrail; full exports
+// are jobs the worker runs (tests/smoke2.sh runs one through to the download).
+import { readFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
+import { expect, test } from '../e2e/fixtures';
+
+async function openApp(page: Page, hash = '') {
+  const results = page.waitForResponse((r) => r.url().includes('/tt/prod/tiles/features') && r.ok());
+  await page.goto(`/${hash ? `#${hash}` : ''}`);
+  await results;
+  await expect(page.locator('#result-count')).toHaveText(/\d/);
+}
+
+const resultCount = async (page: Page) => Number((await page.locator('#result-count').textContent())?.replace(/\D/g, '') || 0);
+
+test('quick CSV export downloads the current results', async ({ page, errors: _ }) => {
+  await openApp(page, 'c=tunnel&side=results');
+  await expect.poll(() => resultCount(page)).toBeGreaterThan(0);
+  const n = await resultCount(page);
+  await page.locator('#export-open').click();
+  const dlg = page.locator('dialog.export-dialog');
+  await expect(dlg.getByRole('button', { name: 'Prepare export' })).toBeVisible();
+  const download = page.waitForEvent('download');
+  await dlg.getByRole('button', { name: 'CSV', exact: true }).click();
+  const file = await (await download).path();
+  const rows = (await readFile(file, 'utf8')).replace(/^﻿/, '').trim().split(/\r?\n/);
+  expect(rows[0].split(',')[0]).toBe('IRI');
+  expect(rows.length - 1).toBe(n);
+});
+
+test('a full export is queued as a job with a recipe', async ({ page, errors: _ }) => {
+  await openApp(page, 'c=tunnel&side=results');
+  await expect.poll(() => resultCount(page)).toBeGreaterThan(0);
+  await page.locator('#export-open').click();
+  const dlg = page.locator('dialog.export-dialog');
+  await dlg.getByLabel('Format').selectOption('ttl');
+  const queued = page.waitForResponse((r) => r.url().endsWith('/api/exports') && r.request().method() === 'POST');
+  await dlg.getByRole('button', { name: 'Prepare export' }).click();
+  expect((await queued).status()).toBe(202);
+  const job = dlg.locator('.export-job').first();
+  await expect(job).toBeVisible();
+  await expect(job.getByRole('link', { name: 'Recipe' })).toBeVisible();
+  // the job is kept in TripleTrail's `atlas` dataset and remembered across reloads
+  await page.reload();
+  await page.locator('#export-open').click();
+  await expect(page.locator('dialog.export-dialog .export-job').first()).toBeVisible();
+});

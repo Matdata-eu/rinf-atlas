@@ -232,6 +232,24 @@ class Job:
         inc = set(self.req.include) if self.req.include is not None else None
         return cp.select(inc)
 
+    def present_classes(self) -> list[tuple[str, str]]:
+        """(class key, class IRI) of the classes in the selection, in shape order."""
+        with self.conn.cursor() as cur:
+            cur.execute(f"""SELECT DISTINCT f.class, f.class_iri FROM feature f WHERE {self.req.sql}""", self.req.params)
+            present = cur.fetchall()
+            cur.execute("SELECT class, position FROM class_def")
+            pos = dict(cur.fetchall())
+        return sorted(present, key=lambda c: (pos.get(c[0], 999), c[0]))
+
+    def extent(self, class_key: str) -> tuple | None:
+        """[minx, miny, maxx, maxy] of the selection's features of one class (a GeoPackage layer)."""
+        with self.conn.cursor() as cur:
+            cur.execute(f"""SELECT ST_XMin(e), ST_YMin(e), ST_XMax(e), ST_YMax(e) FROM
+                            (SELECT ST_Extent(f.geom) AS e FROM feature f WHERE {self.req.sql} AND f.class = %s) x""",
+                        [*self.req.params, class_key])
+            row = cur.fetchone()
+        return tuple(row) if row and row[0] is not None else None
+
     # -- progress -------------------------------------------------------------------
 
     def progress(self, force: bool = False) -> None:
@@ -312,20 +330,10 @@ def _row(job: Job, r: dict, node: Node, cols: list[Column]) -> list:
     return _base_cells(r, job.req.values) + [cell(node, c, job.req.values) for c in cols]
 
 
-def _present_classes(job: Job) -> list[tuple[str, str]]:
-    """(class key, class IRI) of the classes in the selection, in shape order."""
-    with job.conn.cursor() as cur:
-        cur.execute(f"""SELECT DISTINCT f.class, f.class_iri FROM feature f WHERE {job.req.sql}""", job.req.params)
-        present = cur.fetchall()
-        cur.execute("SELECT class, position FROM class_def")
-        pos = dict(cur.fetchall())
-    return sorted(present, key=lambda c: (pos.get(c[0], 999), c[0]))
-
-
 def union_columns(job: Job, prof: Profile) -> list[Column]:
     cols: list[Column] = []
     seen: set[str] = set()
-    for _, class_iri in _present_classes(job):
+    for _, class_iri in job.present_classes():
         for c in job.columns(prof, class_iri):
             if c.key not in seen:
                 seen.add(c.key)
@@ -462,15 +470,6 @@ def write_geojson(job: Job, out, total: int) -> None:
     out.write(b"\n]}\n")
 
 
-def _extent(job: Job, class_key: str) -> tuple | None:
-    with job.conn.cursor() as cur:
-        cur.execute(f"""SELECT ST_XMin(e), ST_YMin(e), ST_XMax(e), ST_YMax(e) FROM
-                        (SELECT ST_Extent(f.geom) AS e FROM feature f WHERE {job.req.sql} AND f.class = %s) x""",
-                    [*job.req.params, class_key])
-        row = cur.fetchone()
-    return tuple(row) if row and row[0] is not None else None
-
-
 def _gpkg_blob(wkb: bytes | None) -> bytes | None:
     if not wkb:
         return None
@@ -534,7 +533,7 @@ def write_gpkg(job: Job, path: Path, total: int) -> None:
             job.done += len(batch)
             job.progress()
         for key, (name, _, _) in tables.items():
-            ext = _extent(job, key)
+            ext = job.extent(key)
             if ext:
                 cur.execute("UPDATE gpkg_contents SET min_x=?, min_y=?, max_x=?, max_y=? WHERE table_name=?", (*ext, name))
         con.commit()

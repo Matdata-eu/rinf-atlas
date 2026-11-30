@@ -11,6 +11,8 @@
   atlas2 shapes [--env E] [--force]
                                  install the facet shapes now when they changed
   atlas2 status [--env E]        datasets, last runs and queued jobs, from the `atlas` dataset
+  atlas2 exports                 run the queued exports in this process (the poll loop runs them
+                                 in the background as well)
   atlas2 load-file --env E --graph IRI [--vocab] [--no-validate] file.nt
                                  offline testing: write one N-Triples file as a graph, then
                                  install the shapes and validate (the browser tests use it)
@@ -29,9 +31,10 @@ import sys
 import time
 from pathlib import Path
 
-from . import quality2
+from . import exporter2, quality2
 from .config import settings
 from .ingest import Ingest
+from .profiles import load_profiles
 from .state import State
 from .tt_store import TripleTrail
 
@@ -99,6 +102,10 @@ def cmd_run(a) -> None:
     if n := state.requeue(f"{host}:"):
         log.info("queued %d job(s) again that an earlier run of this worker left running", n)
     worker = f"{host}:{os.getpid()}"
+    exports = exporter2.ExportService(cfg, state, worker)
+    if n := exports.requeue(f"{host}:"):
+        log.info("queued %d export(s) again that an earlier run of this worker left running", n)
+    exports.start()
     next_poll = 0.0
     while not _stop:
         job = state.claim(worker)
@@ -125,6 +132,7 @@ def cmd_run(a) -> None:
             if _stop:
                 break
             time.sleep(1)
+    exports.stop()
 
 
 def cmd_sync(a) -> None:
@@ -154,6 +162,7 @@ def cmd_shapes(a) -> None:
     ingest = Ingest(cfg, state)
     for env in _envs(a.env):
         print(env.key, "installed" if ingest.install_shapes(env, force=a.force) else "unchanged")
+    exporter2.publish_profiles(state, [e.key for e in _envs(a.env)], load_profiles(cfg.shapes_dir))
 
 
 def cmd_load_file(a) -> None:
@@ -164,6 +173,7 @@ def cmd_load_file(a) -> None:
         raise SystemExit("TripleTrail is not ready")
     state.install_shapes()
     print(a.env, ingest.load_file(cfg.env(a.env), a.graph, Path(a.file), vocab=a.vocab, validate=not a.no_validate))
+    exporter2.publish_profiles(state, [a.env], load_profiles(cfg.shapes_dir))
 
 
 def cmd_status(a) -> None:
@@ -181,6 +191,11 @@ def cmd_status(a) -> None:
             print(f"  run {r['started_at']:%Y-%m-%d %H:%M} {r['message'] or 'running'}")
     for j in state.jobs("queued") + state.jobs("running"):
         print(f"job {j['iri']} {j['kind']} {j['env'] or '*'} {j['status']}")
+
+
+def cmd_exports(a) -> None:
+    cfg, state = settings(), _state()
+    print(exporter2.run_queued(cfg, state), "export(s) run")
 
 
 def main(argv=None) -> None:
@@ -210,6 +225,7 @@ def main(argv=None) -> None:
     s.add_argument("--no-validate", action="store_true")
     s.add_argument("file")
     s.set_defaults(fn=cmd_load_file)
+    sub.add_parser("exports").set_defaults(fn=cmd_exports)
     s = sub.add_parser("status")
     s.add_argument("--env")
     s.set_defaults(fn=cmd_status)

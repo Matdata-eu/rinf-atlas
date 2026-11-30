@@ -15,7 +15,7 @@ import pyoxigraph as ox
 import pytest
 from atlas import era, ingest
 from atlas import state as state_mod
-from atlas.state import State
+from atlas.state import State, now
 from atlas.tt_store import TripleTrail
 
 BIN = shutil.which("tripletrail")
@@ -34,7 +34,7 @@ def test_state_shapes_parse_and_cover_every_record():
     g.load(state_mod.SHAPES.encode(), ox.RdfFormat.TURTLE)
     keys = {r[0].value for r in g.query('SELECT ?k WHERE { ?s a <http://www.w3.org/ns/shacl#NodeShape> ; '
                                         '<http://w3id.org/tripletrail/shapes#key> ?k }')}
-    assert keys == {"datasets", "ingest-runs", "jobs", "settings"}
+    assert keys == {"datasets", "ingest-runs", "jobs", "exports", "settings"}
 
 
 def test_literals_are_escaped():
@@ -321,3 +321,17 @@ def test_load_file_writes_records_and_validates(server, st, tmp_path, monkeypatc
     assert (rec["kind"], rec["status"], rec["triples"], rec["qa_violations"]) == ("provider", "loaded", 3, 3)
     assert st.datasets("prod")[SHAPES_G]["kind"] == "vocab"
     assert _count(server, G1) == 3
+
+
+@needs_tt
+def test_export_records_are_claimed_once(st):
+    st.set_export("a1", env="prod", request='{"format": "ttl"}', status="queued", created_at=now())
+    st.set_export("b2", env="prod", request='{"format": "csv"}', status="queued", created_at=now())
+    first, second = st.claim_export("w1"), st.claim_export("w2")
+    assert first["iri"] == State.export_iri("a1") and second["iri"] == State.export_iri("b2")
+    assert st.claim_export("w3") is None
+    st.set_export("a1", done=5, total=10)
+    rec = st.export("a1")
+    assert (rec["status"], rec["done"], rec["total"], rec["claimed_by"].startswith("w1:")) == ("running", 5, 10, True)
+    st.forget_export("a1")
+    assert st.export("a1") is None and [r["iri"] for r in st.exports()] == [State.export_iri("b2")]

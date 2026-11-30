@@ -43,4 +43,15 @@ code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/tt/atlas/tiles/facets")
 [ "$code" = 404 ] || fail "the atlas dataset is reachable through /tt/ ($code)"
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/tt/prod/tiles/features")
 [ "$code" = 403 ] || fail "POST through /tt/ answered $code"
+echo "checking exports"
+state=$(python3 -c "import base64,json; print(base64.urlsafe_b64encode(json.dumps({'env':'prod','classes':['operational-point']}).encode()).decode().rstrip('='))")
+rows=$(curl -fsS "$BASE/api/export?state=$state&format=csv" | tail -n +2 | wc -l)
+[ "$rows" = "$ops" ] || fail "the quick export has $rows rows for $ops operational points"
+eid=$(curl -fsS -X POST "$BASE/api/exports" -H 'Content-Type: application/json' \
+  -d '{"state":{"env":"prod","classes":["operational-point"]},"format":"geojson"}' | json "d['id']")
+"${compose[@]}" run --rm --no-deps -T worker atlas2 exports
+[ "$(curl -fsS "$BASE/api/exports/$eid" | json "d['status']")" = done ] || fail "export $eid did not finish"
+n=$(curl -fsS "$BASE/api/exports/$eid/download" | json "sum(1 for f in d['features'] if f['geometry'])")
+[ "$n" -gt 0 ] && [ "$n" -le "$ops" ] || fail "the GeoJSON export has $n located operational points"
+curl -fsS "$BASE/api/exports/$eid/recipe" | grep -q "tiles/features" || fail "export recipe"
 echo "OK: $ops operational points"
