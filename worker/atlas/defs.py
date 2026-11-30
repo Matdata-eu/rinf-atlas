@@ -24,19 +24,21 @@ def defs(shapes: ShapeSet, quality: bool = True) -> dict:
     facets, seen = [], set()
 
     def add(key, cls, label, kind, datatype=None, position=None, path=None, unit=None, color_by=None,
-            color_classes=None):
+            color_classes=None, fields=None):
         if (key, cls) in seen:
             return
         seen.add((key, cls))
         facets.append({"key": key, "class": cls, "label": label, "kind": kind, "datatype": datatype,
                        "position": position, "path": path, "unit": unit, "color_by": color_by,
-                       "color_classes": color_classes or None})
+                       "color_classes": color_classes or None, "fields": fields or None})
 
     for c in shapes.classes:
         for f in c.facets:
-            add(f.key, c.key, f.label, f.kind, f.datatype, f.order, f.path, f.unit, f.color_by, f.color_classes)
+            add(f.key, c.key, f.label, f.kind, f.datatype, f.order, f.path, f.unit, f.color_by, f.color_classes,
+                f.fields if f.kind == "record" else None)
     for f in shapes.shared:
-        add(f.key, "*", f.label, f.kind, f.datatype, f.order, f.path, f.unit, f.color_by, f.color_classes)
+        add(f.key, "*", f.label, f.kind, f.datatype, f.order, f.path, f.unit, f.color_by, f.color_classes,
+            f.fields if f.kind == "record" else None)
     if quality:  # TripleTrail's quality facet (tts:qualityReport): violation, warning, info, ok
         add(QUALITY_FACET, "*", "Data quality (ERA SHACL)", "terms", position=900)
     views = []
