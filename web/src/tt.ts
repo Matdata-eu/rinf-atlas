@@ -189,14 +189,15 @@ function rollupCandidates(env: string, key: string): string[] {
 
 /** The candidates TripleTrail does give the facet (one facets request per environment and key). */
 const rollupCache = new Map<string, Promise<string[]>>();
-function rollupOf(env: string, key: string, signal?: AbortSignal): Promise<string[]> {
+function rollupOf(env: string, key: string): Promise<string[]> {
   const cand = rollupCandidates(env, key);
   if (!cand.length) return Promise.resolve([]);
   const ck = `${env}|${key}`;
   let p = rollupCache.get(ck);
   if (!p) {
     const k = splitKey(key)[1];
-    p = rawFacets({ env, classes: cand, filters: {} }, signal)
+    // without the caller's abort signal: the answer is shared with the callers that follow
+    p = rawFacets({ env, classes: cand, filters: {} })
       .then((r) => cand.filter((c) => r.collections.find((x) => x.collection === c)?.facets.some((f) => f.key === k)));
     p.catch(() => rollupCache.delete(ck));
     rollupCache.set(ck, p);
@@ -244,7 +245,7 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
   const fm = facetMeta(st.env, key);
   const [cls] = splitKey(key);
   const q: QueryState = { ...st, classes: colouredClasses(st, key) };
-  const [r, rollup] = await Promise.all([rawFacets(q, signal), rollupOf(st.env, key, signal)]);
+  const [r, rollup] = await Promise.all([rawFacets(q, signal), rollupOf(st.env, key)]);
   const f = find(r, key);
   const total = r.features + r.unlocated;
   const base = {
