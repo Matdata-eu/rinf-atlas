@@ -281,8 +281,7 @@ def route_edges(env: str, d: dict) -> list[pf.Edge]:
             ln = _num(m._typed(r["l"])) if r.get("l") else None
             edges.append(pf.Edge(r["f"]["value"], r["sa"]["value"], r["sb"]["value"], ln or 1.0))
         return edges
-    version = "|".join(sorted(f"{x['graph']}={x.get('fingerprint')}" for x in m.datasets_of(env)))
-    return m.cached(("route-edges", env, version), 3600, load)
+    return m.cached(("route-edges", env, data_version(env)), 3600, load)
 
 
 def tracks_of(env: str, d: dict, section_iris: list[str], keys: list[str]) -> dict[str, list[dict]]:
@@ -313,26 +312,38 @@ def tracks_of(env: str, d: dict, section_iris: list[str], keys: list[str]) -> di
 
 
 # ---------- endpoints ----------
-@router.get("/api/lines")
-def lines(env: str, q: str = "", limit: int = Query(20, ge=1, le=100)):
-    """National lines whose id contains q, with the dataset they belong to."""
-    m._env(env)
-    d = m.defs(env)
+def data_version(env: str) -> str:
+    """The loaded data of an environment: its datasets' fingerprints (a cache key)."""
+    return m.cached(("data-version", env), 10, lambda: "|".join(
+        sorted(f"{x['graph']}={x.get('fingerprint')}" for x in m.datasets_of(env))))
+
+
+def all_lines(env: str, d: dict) -> list[dict]:
+    """Every national line of the environment, per dataset, cached until the data changes."""
     f = _facet(d, LINE_KEY, [SECTION_CLASS])
     if not f:
         return []
-    fl = _facet(d, LENGTH_KEY, [SECTION_CLASS])
-    q = q.strip()
-    length = f"OPTIONAL {{ ?f {fl['path']} ?len }}" if fl else ""
-    rows = m.select(env, f"""SELECT ?v ?g (COUNT(DISTINCT ?f) AS ?n) (SUM(?len) AS ?km) WHERE {{
+
+    def load():
+        fl = _facet(d, LENGTH_KEY, [SECTION_CLASS])
+        length = f"OPTIONAL {{ ?f {fl['path']} ?len }}" if fl else ""
+        rows = m.select(env, f"""SELECT ?v ?g (COUNT(DISTINCT ?f) AS ?n) (SUM(?len) AS ?km) WHERE {{
   GRAPH ?g {{ ?f a <{_class_iri(d, SECTION_CLASS)}> ; {f['path']} ?v }} {m.NOT_REPORTS} {length}
-  FILTER(CONTAINS(LCASE(STR(?v)), LCASE({m.lit(q)})))
 }} GROUP BY ?v ?g""")
-    providers = {x["graph"]: x.get("provider") for x in m.datasets_of(env)}
-    out = [{"line": r["v"]["value"], "graph_iri": r["g"]["value"], "provider": providers.get(r["g"]["value"]),
-            "sections": int(r["n"]["value"]),
-            "length_km": round(float(r["km"]["value"]), 3) if r.get("km") else None} for r in rows]
-    ql = q.lower()
+        providers = {x["graph"]: x.get("provider") for x in m.datasets_of(env)}
+        return [{"line": r["v"]["value"], "graph_iri": r["g"]["value"], "provider": providers.get(r["g"]["value"]),
+                 "sections": int(r["n"]["value"]),
+                 "length_km": round(float(r["km"]["value"]), 3) if r.get("km") else None} for r in rows]
+    return m.cached(("lines", env, data_version(env), f["path"]), 3600, load)
+
+
+@router.get("/api/lines")
+def lines(env: str, q: str = "", limit: int = Query(20, ge=1, le=100)):
+    """National lines whose id contains q, with the dataset they belong to (from all_lines,
+    so a keystroke does not scan every section again)."""
+    m._env(env)
+    ql = q.strip().lower()
+    out = [x for x in all_lines(env, m.defs(env)) if ql in x["line"].lower()]
     out.sort(key=lambda x: (x["line"].lower() != ql, not x["line"].lower().startswith(ql), len(x["line"]),
                             x["line"], x["provider"] or ""))
     return out[:limit]
