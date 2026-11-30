@@ -276,11 +276,14 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
     const cs = f?.classes ?? [];
     let uppers: (number | null)[] = cs.length ? cs.map((c) => c.upTo) : [null];
     let counts = cs.length ? cs.map((c) => c.count ?? 0) : [withValue];
-    if (f?.collections && spread) {
-      // A facet shared by several collections has no class counts: five even classes, each
-      // counted with a request (features up to each break, minus those of the classes below).
-      const step = (f.max! - f.min!) / 5;
-      uppers = [...Array.from({ length: 4 }, (_, i) => +(f!.min! + step * (i + 1)).toPrecision(6)), null];
+    if (f?.collections && (fixed ? cs.some((c) => c.count == null) : spread)) {
+      // A facet shared by several collections has no class counts: its colour classes from the
+      // shapes, or else five even classes, each counted with a request (features up to each
+      // break, minus those of the classes below).
+      if (!fixed) {
+        const step = (f.max! - f.min!) / 5;
+        uppers = [...Array.from({ length: 4 }, (_, i) => +(f!.min! + step * (i + 1)).toPrecision(6)), null];
+      }
       const ck = ttKey(key);
       const upto = await Promise.all(uppers.map((u) => (u == null ? Promise.resolve(withValue)
         : countWith(q, { [`${ck}.max`]: String(u) }, signal))));
