@@ -22,6 +22,7 @@ services:
             --dataset prod --dataset uat --dataset atlas
             --union-default-graph prod --union-default-graph uat
             --allowed-host tripletrail --timeout 120
+            --base-path /tt
     environment:
       TRIPLETRAIL_ADMIN_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
       TRIPLETRAIL_UPDATE_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}

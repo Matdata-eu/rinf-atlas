@@ -5,10 +5,9 @@
 
 TripleTrail computes the views' requirement checks as facets (`tts:select`, from the shapes'
 views), so a scorecard is one `/tiles/facets` call for the whole selection and one per group
-value, filtered on it. Kilometres come with the counts once TripleTrail's facets carry the
-length of their features (tripletrail#591, `measure=length`); until then they are null and the
-web shows counts. Features without a group value (no corridor) get no row yet, for the same
-reason: TripleTrail does not count the features without a value of a facet.
+value, filtered on it, and one for the features without a group value (no corridor,
+`{group}.missing=true`), as 1.x. Kilometres come with the counts (`measure=length`,
+TripleTrail 0.3.1, tripletrail#591): the geodesic length of each feature's drawn line.
 """
 from __future__ import annotations
 
@@ -102,7 +101,7 @@ def cells(r: dict, keys: list[str]) -> tuple[dict, int, float | None]:
 @router.post("/api/scorecard")
 def scorecard(req: ScorecardRequest):
     """A view's requirement checks per group (e.g. per corridor), for the query state without
-    its filter on the group facet. As 1.x, but kilometres only where TripleTrail gives them."""
+    its filter on the group facet, as 1.x."""
     m._env(req.env)
     d = m.defs(req.env)
     v = next((x for x in d["views"] if x["key"] == req.view), None)
@@ -128,6 +127,9 @@ def scorecard(req: ScorecardRequest):
             r = tt_facets(req.env, base + [(group, val)])
             checks, n, km = cells(r, keys)
             out.append({"value": val, "label": label or m._local(val), "count": n, "km": km, "checks": checks})
-    out.sort(key=lambda g: (-(g["km"] if g["km"] is not None else g["count"]), str(g["label"])))
+        checks, n, km = cells(tt_facets(req.env, base + [(f"{group}.missing", "true")]), keys)
+        if n:
+            out.append({"value": None, "label": None, "count": n, "km": km, "checks": checks})
+    out.sort(key=lambda g: (g["value"] is None, -(g["km"] if g["km"] is not None else g["count"]), str(g["label"])))
     return {"view": v["key"], "group_by": group, "classes": classes, "keys": keys, "groups": out,
             "total": {"count": total, "km": total_km, "checks": total_checks}}

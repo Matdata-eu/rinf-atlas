@@ -87,6 +87,9 @@ test('search finds a station by name', async ({ page, errors: _ }) => {
 });
 
 test('speed colours: the fixed bands, counted by TripleTrail', async ({ page, errors: _ }) => {
+  // The facets count each band (tripletrail#590): the legend asks no feature counts of its own.
+  const counted: string[] = [];
+  page.on('request', (r) => { if (r.url().includes(`${TT}/tiles/features`) && r.url().includes('limit=0')) counted.push(r.url()); });
   await openApp(page, 'c=running-track&col=running-track/maximumPermittedSpeed');
   const legend = page.locator('#legend');
   await expect(legend).toBeVisible();
@@ -104,6 +107,7 @@ test('speed colours: the fixed bands, counted by TripleTrail', async ({ page, er
   await expect(counts.nth(0)).toHaveText(a40.toLocaleString('en'));
   await expect(counts.nth(1)).toHaveText((a80 - a40).toLocaleString('en'));
   await expect(counts.nth(2)).toHaveText((a120 - a80).toLocaleString('en'));
+  expect(counted).toEqual([]);
   // The tiles ask TripleTrail for the colour value of running tracks.
   const tile = page.waitForRequest((r) => r.url().includes(`${TT}/tiles/all/`) && r.url().includes('color.running-track=maximumPermittedSpeed'));
   await page.locator('#zoom-in').click();
@@ -125,9 +129,24 @@ test('sections of line take the colour of their tracks', async ({ page, errors: 
   const r = await page.request.get(`${TT}/tiles/all/9/264/174.mvt?${only}`);
   expect(r.ok()).toBeTruthy();
   expect((await r.body()).includes(Buffer.from('value'))).toBeTruthy();
-  // A terms facet: the parts' shared value, with no "mixed" colour in TripleTrail's tiles.
+  // A terms facet: the parts' shared value, "mixed" when they differ (TripleTrail's `__mixed__`).
   await openApp(page, 'c=section-of-line,running-track&col=running-track/trackDirection');
-  await expect(page.locator('#legend .lg-note').first()).toContainText('the first of their values when they differ');
+  await expect(page.locator('#legend .lg-note').first()).toContainText('“Mixed” when they differ');
+  await expect(page.locator('#legend .lg-row[data-key="__mixed__"] .lbl')).toHaveText('Mixed (several values)');
+});
+
+test('the data quality halo reads each feature\'s quality from the tiles', async ({ page, errors: _ }) => {
+  // Every tile carries the features' `quality` beside the colour value (tripletrail#589).
+  const tile = page.waitForRequest((r) => r.url().includes(`${TT}/tiles/all/`)
+    && r.url().includes('prop.operational-point=quality') && r.url().includes('color.running-track=maximumPermittedSpeed'));
+  await openApp(page, 'c=operational-point,running-track&col=running-track/maximumPermittedSpeed');
+  const only = new URLSearchParams({ collection: 'operational-point', 'prop.operational-point': 'quality' });
+  const r = await page.request.get(`${TT}/tiles/all/9/264/174.mvt?${only}`);
+  expect((await r.body()).includes(Buffer.from('violation'))).toBeTruthy();
+  await tile;
+  await page.locator('#layers-btn').click();
+  await page.locator('#qa-toggle').check();
+  await expect(page.locator('#qa-legend')).toBeVisible();
 });
 
 test('a result opens its details, read over SPARQL, with its data quality', async ({ page, errors: _ }) => {
@@ -155,7 +174,13 @@ test('a result opens its details, read over SPARQL, with its data quality', asyn
 test('TripleTrail is reachable read only, and not its state dataset', async ({ page }) => {
   expect((await page.request.get(`${TT}/ogc/collections`)).ok()).toBeTruthy();
   const iri = encodeURIComponent('http://data.europa.eu/949/graph/0082');
-  expect((await page.request.get(`/prod/describe?iri=${iri}`, { headers: { accept: 'text/html' } })).status()).toBe(200);
+  const page2 = await page.request.get(`${TT}/describe?iri=${iri}`, { headers: { accept: 'text/html' } });
+  expect(page2.status()).toBe(200);
+  // TripleTrail runs under /tt (--base-path): its pages link there, and their scripts load
+  const html = await page2.text();
+  expect(html).toContain('/tt/$/ui/');
+  expect(html).not.toMatch(/(src|href)="\/\$\/ui\//);
+  expect((await page.request.get('/tt/$/ui/base.js')).status()).toBe(200);
   expect((await page.request.get('/tt/atlas/tiles/facets')).status()).toBe(404);
   expect((await page.request.get(`${TT}/query?query=ASK%7B%7D`)).status()).toBe(404);
   expect((await page.request.post(`${TT}/tiles/features`, { data: '' })).status()).toBe(403);
