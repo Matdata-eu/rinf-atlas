@@ -34,7 +34,7 @@ def test_state_shapes_parse_and_cover_every_record():
     g.load(state_mod.SHAPES.encode(), ox.RdfFormat.TURTLE)
     keys = {r[0].value for r in g.query('SELECT ?k WHERE { ?s a <http://www.w3.org/ns/shacl#NodeShape> ; '
                                         '<http://w3id.org/tripletrail/shapes#key> ?k }')}
-    assert keys == {"datasets", "ingest-runs", "jobs", "exports", "settings"}
+    assert keys == {"datasets", "ingest-runs", "jobs", "exports", "eratv-types", "eratv-requests", "settings"}
 
 
 def test_literals_are_escaped():

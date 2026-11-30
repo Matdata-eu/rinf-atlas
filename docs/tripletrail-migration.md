@@ -134,7 +134,7 @@ Jobs, export jobs, dataset status, ingest runs and ERATV live in a third TripleT
   - `dcat:Dataset` per ERA graph (fingerprint, status, triples, error, explorer metadata), with an
     `atlas:Validation` for its last check (counts, status, shapes used, report graph);
   - `atlas:IngestRun`;
-  - the ERATV types, which are already RDF (the converter's output), plus `atlas:EratvRequest`.
+  - `atlas:EratvType` (the XML, its Turtle and summary) and `atlas:EratvRequest`.
 
   TripleTrail's REST API (`/atlas/api/v1/{class}`) then reads and writes them as JSON. A write is
   checked against the shapes first and refused with 422, which replaces the `CHECK`s of
@@ -291,6 +291,11 @@ one of two forms:
    per batch of 500, and the computed ones (views' checks, data quality) from `/tiles/features`
    filtered on each value. A view's quick export equals 1.x's on Luxembourg. It also fills the
    text facets (names, identifiers), which 1.x left empty, and has no WKT (full exports do).
+
+   ERATV lookups ([store2.py](../worker/atlas/eratv/store2.py), [eratv2.py](../api/app2/eratv2.py))
+   keep the types and requests as `atlas:EratvType` and `atlas:EratvRequest` records. 1.x's
+   `Lookups` does the requests through a storage backend (PostgreSQL or TripleTrail). The bulk
+   harvest stays 1.x only (ERATV's CAPTCHA, docs/eratv.md).
 
    Describe and the graph view from TripleTrail instead of ERA.
 6. Run 2.0 next to 1.x on the public data, compare, switch the public name, and archive 1.x.

@@ -13,6 +13,10 @@
   atlas2 status [--env E]        datasets, last runs and queued jobs, from the `atlas` dataset
   atlas2 exports                 run the queued exports in this process (the poll loop runs them
                                  in the background as well)
+  atlas2 eratv import FILE.xml|DIR...
+                                 store ERATV XML exports (no request to ERATV)
+  atlas2 eratv vocab|status      read the ERATV vocabulary from the ontology now; what is stored
+                                 (the poll loop looks types up when users ask, docs/eratv.md)
   atlas2 load-file --env E --graph IRI [--vocab] [--no-validate] file.nt
                                  offline testing: write one N-Triples file as a graph, then
                                  install the shapes and validate (the browser tests use it)
@@ -33,6 +37,7 @@ from pathlib import Path
 
 from . import exporter2, quality2
 from .config import settings
+from .eratv.store2 import LookupService
 from .ingest import Ingest
 from .profiles import load_profiles
 from .state import State
@@ -106,6 +111,8 @@ def cmd_run(a) -> None:
     if n := exports.requeue(f"{host}:"):
         log.info("queued %d export(s) again that an earlier run of this worker left running", n)
     exports.start()
+    lookups = LookupService(cfg, state, worker, lambda env: exporter2.TTStore(cfg.tripletrail_url, env, state.tt.http))
+    lookups.start()
     next_poll = 0.0
     while not _stop:
         job = state.claim(worker)
@@ -133,6 +140,7 @@ def cmd_run(a) -> None:
                 break
             time.sleep(1)
     exports.stop()
+    lookups.stop()
 
 
 def cmd_sync(a) -> None:
@@ -193,6 +201,25 @@ def cmd_status(a) -> None:
         print(f"job {j['iri']} {j['kind']} {j['env'] or '*'} {j['status']}")
 
 
+def cmd_eratv(a) -> None:
+    from .eratv import store2
+    cfg, state = settings(), _state()
+    if a.what in ("vocab", "import") and not store2.refresh_vocab(
+            state, lambda env: exporter2.TTStore(cfg.tripletrail_url, env, state.tt.http), list(cfg.envs)):
+        raise SystemExit("no environment has the ERA ontology with era:eratvIndex yet")
+    if a.what == "import":
+        vocab = store2.TTBackend(state).vocab()
+        ok, failed = store2.import_files(state, vocab, [Path(f) for f in a.files])
+        print(f"{ok} type(s) stored, {failed} failed")
+    elif a.what == "status":
+        rows = state.tt.select(f"""{store2.PREFIXES}SELECT ?src (COUNT(?t) AS ?n) WHERE {{ ?t a atlas:EratvType ;
+  atlas:source ?src }} GROUP BY ?src""")
+        print("types:", ", ".join(f"{r['src']['value']} {r['n']['value']}" for r in rows) or "none")
+        print("vocabulary:", state.setting(store2.VOCAB_ENV, store2.VOCAB_VERSION) or "not loaded")
+    else:
+        print("vocabulary", state.setting(store2.VOCAB_ENV, store2.VOCAB_VERSION))
+
+
 def cmd_exports(a) -> None:
     cfg, state = settings(), _state()
     print(exporter2.run_queued(cfg, state), "export(s) run")
@@ -226,6 +253,10 @@ def main(argv=None) -> None:
     s.add_argument("file")
     s.set_defaults(fn=cmd_load_file)
     sub.add_parser("exports").set_defaults(fn=cmd_exports)
+    s = sub.add_parser("eratv", help="ERATV vehicle types (docs/eratv.md)")
+    s.add_argument("what", choices=["import", "vocab", "status"])
+    s.add_argument("files", nargs="*", help="import: XML exports, or folders of them")
+    s.set_defaults(fn=cmd_eratv)
     s = sub.add_parser("status")
     s.add_argument("--env")
     s.set_defaults(fn=cmd_status)

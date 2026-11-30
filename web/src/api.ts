@@ -614,7 +614,7 @@ export const api = {
   },
 };
 
-// ---------- ERATV vehicle types (api/app/eratv.py) ----------
+// ---------- ERATV vehicle types (api/app/eratv.py; 2.0: api/app2/eratv2.py) ----------
 export interface EratvInfo { lookup: boolean; stored: number; ready: boolean; source: string }
 export interface EratvListItem { typeId: string; name: string | null; category: string | null; manufacturer: string | null; fetchedAt: string }
 export interface EratvAuthorisation {
@@ -632,7 +632,8 @@ export interface EratvType {
   coverage: number | null; ttl: string; fetchedAt: string; url: string; source?: 'eratv' | 'import' | 'upload';
 }
 export interface EratvRequest {
-  id: number | null; typeId: string | null; status: 'queued' | 'running' | 'done' | 'failed';
+  /** A number on 1.x, a string on 2.0. */
+  id: number | string | null; typeId: string | null; status: 'queued' | 'running' | 'done' | 'failed';
   reason: string | null; message: string | null;
 }
 
@@ -644,7 +645,7 @@ export const eratvApi = {
     request<EratvRequest>(`/eratv/types/${encodeURIComponent(typeId)}/fetch${refresh ? '?refresh=true' : ''}`, { method: 'POST' }),
   upload: (file: File) =>
     request<EratvRequest>(`/eratv/upload?${qs({ filename: file.name })}`, { method: 'POST', headers: { 'content-type': 'application/xml' }, body: file }),
-  request: (id: number) => request<EratvRequest>(`/eratv/requests/${id}`),
+  request: (id: number | string) => request<EratvRequest>(`/eratv/requests/${encodeURIComponent(String(id))}`),
 };
 
 export function base64url(s: string): string {

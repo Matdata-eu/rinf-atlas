@@ -42,8 +42,93 @@ class Failed(Exception):
         self.reason, self.message = reason, message
 
 
+class PgBackend:
+    """Where 1.x keeps lookups and types: the eratv_* tables (db/init.sql). 2.0 keeps them in
+    TripleTrail's `atlas` dataset (atlas.eratv.store2.TTBackend, the same methods)."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def claim(self) -> dict | None:
+        with self.conn.cursor() as cur:
+            cur.execute("""UPDATE eratv_request SET status='running'
+                           WHERE id = (SELECT id FROM eratv_request WHERE status='queued' ORDER BY id
+                                       FOR UPDATE SKIP LOCKED LIMIT 1)
+                           RETURNING id, type_id, xml, filename, refresh""")
+            row = cur.fetchone()
+        self.conn.commit()
+        if row is None:
+            return None
+        return dict(zip(("id", "type_id", "xml", "filename", "refresh"), row, strict=True))
+
+    def finish(self, rid, status: str, type_id: str | None, reason: str | None, message: str | None) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute("""UPDATE eratv_request SET status=%s, type_id=COALESCE(%s, type_id), reason=%s, message=%s,
+                                  xml=NULL, finished_at=now() WHERE id=%s""",
+                        (status, type_id, reason, message, rid))
+        self.conn.commit()
+
+    def sweep(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute("DELETE FROM eratv_request WHERE requested_at < now() - interval '1 day'")
+            cur.execute("""UPDATE eratv_request SET status='failed', reason='error',
+                                  message='the lookup was interrupted; try again', finished_at=now()
+                           WHERE status='running' AND requested_at < now() - interval '15 minutes'""")
+        self.conn.commit()
+
+    def vocab_version(self) -> str | None:
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT updated_at::text FROM eratv_vocab WHERE id=1")
+            row = cur.fetchone()
+        self.conn.commit()
+        return row[0] if row else None
+
+    def vocab(self) -> vocab_mod.Vocab:
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT vocab FROM eratv_vocab WHERE id=1")
+            v = vocab_mod.from_json(cur.fetchone()[0])
+        self.conn.commit()
+        return v
+
+    def source(self, tid: str) -> str | None:
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT source FROM eratv_type WHERE type_id=%s", (tid,))
+            row = cur.fetchone()
+        self.conn.commit()
+        return row[0] if row else None
+
+    def age(self, tid: str) -> float | None:
+        """Seconds since the type was fetched; None when it is not stored (an upload does not count)."""
+        with self.conn.cursor() as cur:
+            cur.execute("""SELECT extract(epoch FROM now() - fetched_at) FROM eratv_type
+                           WHERE type_id=%s AND source <> 'upload'""", (tid,))
+            row = cur.fetchone()
+        self.conn.commit()
+        return float(row[0]) if row else None
+
+    def store(self, vocab, xml: bytes, internal_id: int | None = None, source: str = "eratv") -> tuple[str, bool]:
+        got = store(self.conn, vocab, xml, internal_id, source=source)
+        self.conn.commit()
+        return got
+
+    def withdraw(self, tid: str, state: str | None) -> None:
+        withdraw(self.conn, tid, state)
+
+    def note_id(self, internal_id: int, tid: str | None, state: str | None) -> None:
+        _note_id(self.conn, internal_id, tid, state)
+        self.conn.commit()
+
+    def rollback(self) -> None:
+        self.conn.rollback()
+
+
+def _backend(conn):
+    return conn if hasattr(conn, "claim") else PgBackend(conn)
+
+
 class Lookups:
-    """Does one queued request at a time; the state lives here (rate, pauses, vocabulary)."""
+    """Does one queued request at a time; the state lives here (rate, pauses, vocabulary).
+    `conn`: a psycopg connection (1.x) or a backend with PgBackend's methods (2.0)."""
 
     def __init__(self, cfg: Settings, client_factory=None, clock=time.time):
         self.cfg = cfg
@@ -58,74 +143,43 @@ class Lookups:
         self._vocab: tuple[str | None, vocab_mod.Vocab | None] = (None, None)
 
     # -- queue -------------------------------------------------------------------------
-    def claim(self, conn) -> dict | None:
-        with conn.cursor() as cur:
-            cur.execute("""UPDATE eratv_request SET status='running'
-                           WHERE id = (SELECT id FROM eratv_request WHERE status='queued' ORDER BY id
-                                       FOR UPDATE SKIP LOCKED LIMIT 1)
-                           RETURNING id, type_id, xml, filename, refresh""")
-            row = cur.fetchone()
-        conn.commit()
-        if row is None:
-            return None
-        return dict(zip(("id", "type_id", "xml", "filename", "refresh"), row, strict=True))
-
-    def finish(self, conn, rid: int, status: str, type_id: str | None = None, reason: str | None = None,
-               message: str | None = None) -> None:
-        with conn.cursor() as cur:
-            cur.execute("""UPDATE eratv_request SET status=%s, type_id=COALESCE(%s, type_id), reason=%s, message=%s,
-                                  xml=NULL, finished_at=now() WHERE id=%s""",
-                        (status, type_id, reason, message, rid))
-        conn.commit()
-
     def sweep(self, conn) -> None:
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM eratv_request WHERE requested_at < now() - interval '1 day'")
-            cur.execute("""UPDATE eratv_request SET status='failed', reason='error',
-                                  message='the lookup was interrupted; try again', finished_at=now()
-                           WHERE status='running' AND requested_at < now() - interval '15 minutes'""")
-        conn.commit()
+        _backend(conn).sweep()
 
     def step(self, conn) -> bool:
         """Does the oldest queued request. False when there was none."""
-        row = self.claim(conn)
+        b = _backend(conn)
+        row = b.claim()
         if row is None:
             return False
         try:
-            tid, msg = self.handle(conn, row)
-            self.finish(conn, row["id"], "done", tid, None, msg)
+            tid, msg = self.handle(b, row)
+            b.finish(row["id"], "done", tid, None, msg)
         except Failed as f:
-            conn.rollback()
+            b.rollback()
             log.info("ERATV lookup %s: %s", row.get("type_id") or row.get("filename") or row["id"], f.message)
-            self.finish(conn, row["id"], "failed", None, f.reason, f.message)
+            b.finish(row["id"], "failed", None, f.reason, f.message)
         except Exception as e:  # noqa: BLE001 - one bad request must not stop the others
-            conn.rollback()
+            b.rollback()
             log.exception("ERATV lookup %s failed", row["id"])
-            self.finish(conn, row["id"], "failed", None, "error", f"the lookup failed: {e}")
+            b.finish(row["id"], "failed", None, "error", f"the lookup failed: {e}")
         return True
 
     # -- one request -------------------------------------------------------------------
-    def vocab(self, conn) -> vocab_mod.Vocab:
-        with conn.cursor() as cur:
-            cur.execute("SELECT updated_at::text FROM eratv_vocab WHERE id=1")
-            row = cur.fetchone()
-        conn.commit()
-        if row is None:
+    def vocab(self, b) -> vocab_mod.Vocab:
+        version = b.vocab_version()
+        if version is None:
             raise Failed("error", "the ERA ontology is not loaded yet; try again once an environment is indexed")
-        if self._vocab[0] != row[0]:
-            with conn.cursor() as cur:
-                cur.execute("SELECT vocab FROM eratv_vocab WHERE id=1")
-                v = vocab_mod.from_json(cur.fetchone()[0])
-            conn.commit()
-            self._vocab = (row[0], v)
+        if self._vocab[0] != version:
+            self._vocab = (version, b.vocab())
         return self._vocab[1]
 
-    def handle(self, conn, row: dict) -> tuple[str, str | None]:
+    def handle(self, b, row: dict) -> tuple[str, str | None]:
         if row["xml"] is not None:
-            return self.upload(conn, bytes(row["xml"]), row["filename"])
-        return self.fetch(conn, row["type_id"], bool(row["refresh"]))
+            return self.upload(b, bytes(row["xml"]), row["filename"])
+        return self.fetch(b, row["type_id"], bool(row["refresh"]))
 
-    def upload(self, conn, xml: bytes, filename: str | None) -> tuple[str, str | None]:
+    def upload(self, b, xml: bytes, filename: str | None) -> tuple[str, str | None]:
         _, state = state_from_filename(f'attachment; filename="{filename}"') if filename else (None, None)
         if state and state != "PUBLISHED":
             raise Failed("not_public", f"this file is a {state.lower()} record; only published types are used")
@@ -137,30 +191,21 @@ class Lookups:
             raise Failed("invalid", "this is not an ERATV XML export (no Type ID)")
         # An upload is not trusted (anyone can send one): it never replaces a type fetched
         # from ERATV or imported by the operator, which is then the one the user gets.
-        with conn.cursor() as cur:
-            cur.execute("SELECT source FROM eratv_type WHERE type_id=%s", (rec.type_id,))
-            row = cur.fetchone()
-        conn.commit()
-        if row is not None and row[0] != "upload":
+        src = b.source(rec.type_id)
+        if src is not None and src != "upload":
             return rec.type_id, "already stored from ERATV: that copy is used"
-        tid, _ = store(conn, self.vocab(conn), xml, source="upload")
-        conn.commit()
+        tid, _ = b.store(self.vocab(b), xml, source="upload")
         return tid, "read from the uploaded file"
 
-    def fetch(self, conn, tid: str | None, refresh: bool) -> tuple[str, str | None]:
+    def fetch(self, b, tid: str | None, refresh: bool) -> tuple[str, str | None]:
         if not tid or not TYPE_ID.match(tid):
             raise Failed("invalid", "a Type ID looks like 11-256-0001-3-002-001")
         if not self.cfg.eratv.lookup:
             raise Failed("disabled", "looking types up in ERATV is turned off here; upload the type's XML export")
-        with conn.cursor() as cur:
-            # a copy a user uploaded does not count as stored: it is not trusted
-            cur.execute("""SELECT extract(epoch FROM now() - fetched_at) FROM eratv_type
-                           WHERE type_id=%s AND source <> 'upload'""", (tid,))
-            row = cur.fetchone()
-        conn.commit()
-        if row is not None and (not refresh or row[0] < RECENT):
+        age = b.age(tid)  # a copy a user uploaded does not count as stored: it is not trusted
+        if age is not None and (not refresh or age < RECENT):
             return tid, "already stored"
-        vocab = self.vocab(conn)
+        vocab = self.vocab(b)
         now = self.clock()
         if now < self.paused_until:
             raise Failed(self.paused_reason, MSG[self.paused_reason])
@@ -177,7 +222,7 @@ class Lookups:
                 if iid is None:
                     raise Failed("not_found", f"ERATV has no type {tid}")
                 if iid == 0:
-                    withdraw(conn, tid, "NOT_PUBLIC")
+                    b.withdraw(tid, "NOT_PUBLIC")
                     raise Failed("not_public", f"{tid} is not public in ERATV (a draft or a cancelled type)")
                 ex = client.export(iid, viewed=True)
         except CaptchaRequired:
@@ -186,12 +231,10 @@ class Lookups:
         except Blocked:
             self._pause("blocked", BLOCKED_PAUSE)
             raise Failed("blocked", MSG["blocked"]) from None
-        _note_id(conn, iid, ex.type_id, ex.state)
-        conn.commit()
+        b.note_id(iid, ex.type_id, ex.state)
         if ex.state != "PUBLISHED" or not ex.xml:
             raise Failed("not_public", f"ERATV did not export {tid} as a published type ({ex.state or 'nothing'})")
-        got, _ = store(conn, vocab, ex.xml, iid, source="eratv")
-        conn.commit()
+        got, _ = b.store(vocab, ex.xml, iid, source="eratv")
         return got, None
 
     def _pause(self, reason: str, seconds: float) -> None:

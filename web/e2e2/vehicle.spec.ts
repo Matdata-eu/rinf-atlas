@@ -69,3 +69,21 @@ test('the rules list the values the infrastructure has', async ({ page }) => {
   expect(gauge.values[0].label).toBeTruthy();
   expect(gauge.explanation).toBeTruthy();
 });
+
+test('a type from ERATV is looked up by the worker', async ({ page, errors: _ }) => {
+  await openApp(page);
+  const panel = await openCheck(page);
+  const field = panel.getByLabel('ERATV Type ID or the link to the type’s page');
+  await field.fill('not a type');
+  await panel.getByRole('button', { name: 'Load', exact: true }).click();
+  await expect(panel.locator('.eratv [role=status]')).toContainText('Enter a Type ID');
+  await expect(panel.getByRole('button', { name: 'Upload XML…' })).toBeEnabled();
+  // a Type ID the atlas does not have: the api queues the lookup in TripleTrail for the worker
+  const queued = page.waitForResponse((r) => r.url().includes('/api/eratv/types/') && r.url().endsWith('/fetch'));
+  await field.fill('11-999-0000-0-001-001');
+  await panel.getByRole('button', { name: 'Load', exact: true }).click();
+  const body = await (await queued).json();
+  expect(body.status).toBe('queued');
+  expect(body.id).toMatch(/^[0-9a-f]{32}$/);
+  await expect(panel.locator('.eratv [role=status]')).toContainText('11-999-0000-0-001-001');
+});
