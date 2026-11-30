@@ -6,7 +6,7 @@
 #
 #   docker compose -f docker-compose.2.yml up -d --build
 #
-# Set ATLAS_TRIPLETRAIL_TOKEN in .env first (a long random string): TripleTrail 0.3.0 refuses to
+# Set ATLAS_TRIPLETRAIL_TOKEN in .env first (a long random string): TripleTrail 0.3.1 refuses to
 # listen beyond loopback without one, and every write and admin request has to send it.
 # TripleTrail's own map, OGC API and SPARQL are then on 127.0.0.1:${ATLAS2_TRIPLETRAIL_PORT:-7879}.
 name: rinf-atlas-2
@@ -15,7 +15,7 @@ services:
   # One dataset per environment (prod, uat) with a named graph per ERA graph and the facet shapes
   # as its shape set, and the dataset `atlas` with the app's own state (worker/atlas/state.py).
   tripletrail:
-    image: ghcr.io/matdata-eu/tripletrail:0.3.0
+    image: ghcr.io/matdata-eu/tripletrail:0.3.1
     restart: unless-stopped
     command: >
       serve --bind 0.0.0.0:7878 --location /data

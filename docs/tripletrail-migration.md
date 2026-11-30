@@ -310,11 +310,14 @@ one of two forms:
    Describe and the graph view from TripleTrail instead of ERA.
 6. Run 2.0 next to 1.x on the public data, compare, switch the public name, and archive 1.x.
    Due before the switch:
-   - tripletrail#555 (uncached tiles from zoom 9 are 2 to 10 times slower than PostGIS), then
-     the benchmark again;
-   - tripletrail#603: on all of PROD one uncached zoom-3 tile takes TripleTrail from 4.2 to
-     8.6 to 12.2 GB, and the four tiles the app asks when it opens get it killed for lack of
-     memory (15 GB container).
+   - tripletrail#643: uncached tiles of `tunnel` (geometry from its section) take 2 to 8 s
+     even when empty, and 8 at once take the server from 4.3 to 10.8 GB. Opening the app at
+     zoom 5 on all of PROD took its slowest tiles 11 to 22 s and the server to 12.7 GB.
+
+   Fixed in TripleTrail 0.3.1 (measured on all of PROD, 2026-11-30): #603, where the zoom-3
+   tile now takes 0.3 s instead of 26 s with no memory growth, and #555, where uncached tiles
+   of the app's other 30 collections take 1 to 5 ms at zoom 5 to 12, alone or 8 at once. The
+   server holds 5.3 GB after a warm-up of 559 s.
 
    Checked on all of PROD (101 datasets, 2026-11-30, one 4-core container with 15 GB):
    - sync of every dataset into TripleTrail: 16 min; map ready 470 to 650 s after each start,
@@ -346,7 +349,8 @@ one of two forms:
 
 ## Risks
 
-- Uncached tiles from z9 up are 2 to 10 times slower than PostGIS (#555). Repeats come from
+- Uncached tiles of `tunnel` take seconds and GBs (#643); the other collections take
+  milliseconds since 0.3.1 (#555). Repeats come from
   TripleTrail's tile cache, and nginx can cache `/tt/*/tiles/` for 5 minutes. Every update
   empties TripleTrail's tile cache.
 - Warm-up takes about 5 minutes per start on 8 IMs (0.3.0), and the server holds 2.6 GB. On
