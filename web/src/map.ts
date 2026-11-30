@@ -393,10 +393,12 @@ function wireInteraction(container: HTMLElement) {
     const layers = [...DATA_LAYERS.flatMap(ids), ...overlayLayers.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none')];
     const fs = map.queryRenderedFeatures([[x - pad, y - pad], [x + pad, y + pad]], { layers });
     // TripleTrail tiles: the class is the source layer and the colour value is `value`.
+    // Generalised low-zoom tiles carry a number in place of the IRI: the id /tiles/iris resolves.
     for (const f of fs) {
-      if (!classOfLayer(f.layer.id)) continue;
-      const p = f.properties;
-      f.properties = { ...p, class: f.sourceLayer, ...(p.value != null ? { v: p.value } : {}) };
+      if (!classOfLayer(f.layer.id) && (f.properties.class != null || !f.sourceLayer || f.sourceLayer === 'features')) continue;
+      const { iri, ...p } = f.properties;
+      f.properties = { ...p, class: f.sourceLayer, ...(typeof iri === 'number' ? { id: iri } : iri != null ? { iri } : {}),
+        ...(p.value != null ? { v: p.value } : {}) };
     }
     // Prefer points over lines over polygons (points are drawn on top), then the class
     // drawn on top (its draw order). Overlay lines rank like data lines. The line profile
