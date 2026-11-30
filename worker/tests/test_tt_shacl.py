@@ -146,3 +146,17 @@ def test_report_file_is_read_in_parts_with_the_same_outcome(tmp_path):
     assert len(kept) == 3 and {k[1:] for k in kept} == {("^<http://ex/prev>", "[ sh:inversePath <http://ex/prev> ]")}
     assert read() == read(chunk=1)
     assert list(tmp_path.iterdir()) == [report]
+
+
+@needs_tt
+def test_a_literal_focus_node_is_read(tmp_path):
+    # A shape targeting the objects of a property reports literals as focus nodes (ERA's shapes
+    # do, on full PROD); reading the report must not take them for subjects.
+    st = ox.Store()
+    st.load(b'<http://ex/a> <http://ex/code> "abc" .', format=ox.RdfFormat.N_TRIPLES, to_graph=ox.NamedNode(G))
+    st.load(b"""@prefix sh: <http://www.w3.org/ns/shacl#> .
+<http://ex/CodeShape> a sh:NodeShape ; sh:targetObjectsOf <http://ex/code> ;
+  sh:datatype <http://www.w3.org/2001/XMLSchema#integer> .""", format=ox.RdfFormat.TURTLE,
+            to_graph=ox.NamedNode(SHAPES))
+    run = tt_shacl.validate_graph(st, G, SHAPES, [], shacl.Limits(), str(tmp_path / "tt"), EXE)
+    assert [(r.focus, r.shape) for r in run.results] == [('"abc"', "http://ex/CodeShape")]
