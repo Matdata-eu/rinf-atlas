@@ -142,6 +142,11 @@ def _computed(env: str, params: list[tuple[str, str]], keys: set[str]) -> tuple[
         # this brings back are not looked up.
         own = (key, f"{coll}.{key}")
         others = [(k, v) for k, v in rest if k not in own]
+        # A feature has one quality (its worst finding), so a selection filtered on quality only
+        # holds the filtered values: asking the others would page the whole class for nothing.
+        wanted = {v for k, v in rest if k in own}
+        if key == "quality" and wanted:
+            values = values & wanted
         for val in sorted(values):
             for _, feats in _pages(env, [("collection", coll), *others, (f"{coll}.{key}", val)]):
                 for x in feats:

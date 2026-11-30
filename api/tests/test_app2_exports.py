@@ -215,15 +215,34 @@ def test_computed_values_leave_out_the_states_own_filter(env, monkeypatch):
     def get(env, path, params):
         if path == "tiles/facets":
             return {"collections": [{"collection": "tunnel", "facets": [
-                {"key": "quality", "values": [{"value": "warning"}, {"value": "ok"}]}]}]}
+                {"key": "check", "values": [{"value": "fails"}, {"value": "meets"}]}]}]}
         asked.append(params)
-        val = dict(params)["tunnel.quality"]
+        val = dict(params)["tunnel.check"]
         return {"total": 1, "features": [{"iri": f"http://ex/{val}"}]}
 
     monkeypatch.setattr(quick2, "_get", get)
-    params = [("collection", "tunnel"), ("quality", "warning"), ("tunnel.quality", "warning"), ("q", "x")]
-    out, _ = quick2._computed("prod", params, {"quality"})
-    assert all([k for k, _ in p].count("tunnel.quality") == 1 and ("quality", "warning") not in p and ("q", "x") in p
+    params = [("collection", "tunnel"), ("check", "fails"), ("tunnel.check", "fails"), ("q", "x")]
+    out, _ = quick2._computed("prod", params, {"check"})
+    assert all([k for k, _ in p].count("tunnel.check") == 1 and ("check", "fails") not in p and ("q", "x") in p
                for p in asked)
-    assert out[("tunnel", "http://ex/warning")] == {"quality": [quick2.QA_IN["warning"]]}
-    assert out[("tunnel", "http://ex/ok")] == {"quality": [quick2.QA_IN["ok"]]}
+    assert out[("tunnel", "http://ex/fails")] == {"check": ["fails"]}
+    assert out[("tunnel", "http://ex/meets")] == {"check": ["meets"]}
+
+
+def test_computed_quality_asks_only_the_filtered_values(env, monkeypatch):
+    # One quality per feature: a selection filtered on "violation" has no "ok" features, and
+    # asking for them pages the whole class (full PROD: 168 s for 3,904 sections).
+    from app2 import quick2
+    asked = []
+
+    def get(env, path, params):
+        if path == "tiles/facets":
+            return {"collections": [{"collection": "tunnel", "facets": [
+                {"key": "quality", "values": [{"value": "violation"}, {"value": "warning"}, {"value": "ok"}]}]}]}
+        asked.append(dict(params)["tunnel.quality"])
+        return {"total": 1, "features": [{"iri": "http://ex/1"}]}
+
+    monkeypatch.setattr(quick2, "_get", get)
+    out, _ = quick2._computed("prod", [("collection", "tunnel"), ("quality", "violation")], {"quality"})
+    assert asked == ["violation"]
+    assert out[("tunnel", "http://ex/1")] == {"quality": [quick2.QA_IN["violation"]]}
