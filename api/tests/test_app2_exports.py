@@ -204,3 +204,26 @@ def test_quick_export(env):
     assert s1["Dataset"] == "CFL RINF" and s1["Start operational point"] == "Alpha"
     r = client.get("/api/export", params={"state": _state(classes=["operational-point"]), "format": "xlsx"})
     assert r.status_code == 200 and r.content[:2] == b"PK"
+
+
+def test_computed_values_leave_out_the_states_own_filter(env, monkeypatch):
+    # TripleTrail reads two values of one key as alternatives: a selection filtered on a check
+    # must not be asked for another value with its own filter still on (#122 review).
+    from app2 import quick2
+    asked = []
+
+    def get(env, path, params):
+        if path == "tiles/facets":
+            return {"collections": [{"collection": "tunnel", "facets": [
+                {"key": "quality", "values": [{"value": "warning"}, {"value": "ok"}]}]}]}
+        asked.append(params)
+        val = dict(params)["tunnel.quality"]
+        return {"total": 1, "features": [{"iri": f"http://ex/{val}"}]}
+
+    monkeypatch.setattr(quick2, "_get", get)
+    params = [("collection", "tunnel"), ("quality", "warning"), ("tunnel.quality", "warning"), ("q", "x")]
+    out, _ = quick2._computed("prod", params, {"quality"})
+    assert all([k for k, _ in p].count("tunnel.quality") == 1 and ("quality", "warning") not in p and ("q", "x") in p
+               for p in asked)
+    assert out[("tunnel", "http://ex/warning")] == {"quality": [quick2.QA_IN["warning"]]}
+    assert out[("tunnel", "http://ex/ok")] == {"quality": [quick2.QA_IN["ok"]]}
