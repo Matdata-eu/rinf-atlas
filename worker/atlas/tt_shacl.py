@@ -278,7 +278,8 @@ def validate_graph(store: ox.Store, graph: str, shapes_graph: str, vocab_graphs:
 
     t2 = time.time()
     def appears(t) -> bool:
-        if next(iter(store.quads_for_pattern(t, None, None, g)), None) is not None:
+        # A focus node can be a literal (a shape targeting the objects of a property): never a subject.
+        if not isinstance(t, ox.Literal) and next(iter(store.quads_for_pattern(t, None, None, g)), None) is not None:
             return True
         if isinstance(t, ox.NamedNode) and next(iter(store.quads_for_pattern(None, t, None, g)), None) is not None:
             return True
