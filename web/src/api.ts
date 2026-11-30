@@ -244,8 +244,8 @@ interface ThemeBase {
   classes: string[];
   /** Line classes coloured by the values of their parts (sections of line from their tracks). */
   rollup: string[];
-  /** A terms facet's rolled-up colour when the parts differ: "mixed" (1.x), or the least of
-   *  their values (TripleTrail's tiles carry one value, tripletrail#589). */
+  /** A terms facet's rolled-up colour when the parts differ: "mixed", or the least of their
+   *  values (TripleTrail before 0.3.1). */
   rollupDiffer?: 'mixed' | 'least';
   /** Coloured features matching the query state, and how many of them have no value. */
   total: number;
@@ -260,6 +260,8 @@ export interface TermsTheme extends ThemeBase {
   /** Features whose value has no slot colour, and features with several different values. */
   other: number;
   mixed: number;
+  /** Features with several values may be drawn ("Mixed") but are not counted (TripleTrail). */
+  mixedUncounted?: boolean;
 }
 /** min / max are null at the open ends of fixed classes (`upper`); label: the class name from the shapes. */
 export interface RangeBin { min: number | null; max: number | null; count: number; label?: string | null }

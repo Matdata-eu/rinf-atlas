@@ -9,8 +9,10 @@
 //   range filter       {key}.min= / {key}.max=
 //   graphs, q, bbox    graph=… repeated, q=, bbox=w,s,e,n
 //   all_zoom           allZoom=… repeated
-//   colour by `key`    color.{collection}={key} per coloured collection (tile property `value`),
-//                      also for the line classes it rolls up to (sections of line from tracks)
+//   colour by `key`    color.{collection}={key} per coloured collection (tile property `value`,
+//                      `__mixed__` for several values), also for the line classes it rolls up
+//                      to (sections of line from tracks)
+//   data quality       prop.{collection}=quality per collection (tile property `quality`)
 import type {
   FacetMeta, FacetResult, FacetsResponse, FilterValue, Meta, QueryState, RangeBin, SearchResponse, TermCount, TermValue, Theme,
 } from './api';
@@ -44,11 +46,12 @@ async function get<T>(env: string, path: string, params: URLSearchParams, signal
 
 // ---------- TripleTrail's answers ----------
 interface TTValue { value: string; label: string | null; count: number }
-interface TTColorClass { label: string | null; upTo: number | null }
+interface TTColorClass { label: string | null; upTo: number | null; count?: number }
 interface TTFacet {
   key: string; title: string; values?: TTValue[]; more?: boolean;
   range?: boolean; min?: number | null; max?: number | null; count?: number; unit?: string;
   text?: boolean; classes?: TTColorClass[]; collections?: string[];
+  withValue?: number; missing?: { count: number; km?: number | null };
 }
 interface TTFacets {
   collections: { collection: string; facets: TTFacet[]; features: number; unlocated: number }[];
@@ -211,6 +214,8 @@ export function tilesUrl(st: QueryState, color?: string | null): string {
     const k = splitKey(color)[1];
     for (const c of [...colouredClasses(st, color), ...rollupCandidates(st.env, color)]) p.set(`color.${c}`, k);
   }
+  // Each feature's data quality (`quality`) for the halo, whatever the map is coloured by.
+  if (metas.get(st.env)?.quality?.enabled) for (const c of p.getAll('collection')) p.set(`prop.${c}`, QA_KEY);
   return `${bases.get(st.env)}/tiles/all/{z}/{x}/{y}.mvt?${p}`;
 }
 
@@ -241,40 +246,49 @@ async function countWith(st: QueryState, extra: Record<string, string>, signal?:
   return (await get<TTFeatures>(st.env, '/tiles/features', p, signal)).total;
 }
 
+/** The facets of a query state with extra parameters (`missing`, `bins`). */
+function facetsWith(st: QueryState, extra: Record<string, string>, signal?: AbortSignal): Promise<TTFacets> {
+  const p = params(st);
+  for (const [k, v] of Object.entries(extra)) p.set(k, v);
+  return get<TTFacets>(st.env, '/tiles/facets', p, signal);
+}
+
 export async function theme(st: QueryState, key: string, signal?: AbortSignal): Promise<Theme> {
   const fm = facetMeta(st.env, key);
   const [cls] = splitKey(key);
   const q: QueryState = { ...st, classes: colouredClasses(st, key) };
-  const [r, rollup] = await Promise.all([rawFacets(q, signal), rollupOf(st.env, key)]);
-  const f = find(r, key);
+  // One facets request gives the legend's counts: each colour class of a range facet
+  // (tripletrail#590) and the features without a value (`missing`, #591).
+  const [r, rollup] = await Promise.all([facetsWith(q, { missing: 'true' }, signal), rollupOf(st.env, key)]);
+  let f = find(r, key);
   const total = r.features + r.unlocated;
   const base = {
     key, label: fm?.label ?? f?.title ?? key, unit: fm?.unit ?? f?.unit ?? null, classes: cls ? [cls] : [], rollup,
-    rollupDiffer: 'least' as const, total,
+    rollupDiffer: 'mixed' as const, total,
   };
   if (f?.range || fm?.kind === 'range') {
-    const ck = ttKey(key);
-    // Features with a value (TripleTrail's `count` counts values, a feature can have several).
-    const withValue = f?.min == null ? 0 : await countWith(q, { [`${ck}.min`]: String(f.min) }, signal);
+    // Features with a number (TripleTrail's `count` counts values, a feature can have several).
+    const withValue = f?.withValue ?? 0;
     const fixed = (f?.classes ?? []).length > 0;
-    let uppers: (number | null)[];
-    let labels: (string | null)[] = [];
-    if (fixed) {
-      uppers = f!.classes!.map((c) => c.upTo);
-      labels = f!.classes!.map((c) => c.label);
-    } else if (f?.min == null || f?.max == null || f.min === f.max) {
-      uppers = [null];
-    } else {
-      const n = 5;
-      const step = (f.max - f.min) / n;
-      uppers = [...Array.from({ length: n - 1 }, (_, i) => +(f.min! + step * (i + 1)).toPrecision(6)), null];
+    const spread = f?.min != null && f?.max != null && f.min !== f.max;
+    // Without colour classes from the shapes: five even classes, counted by TripleTrail.
+    if (!fixed && spread && !f?.collections) f = find(await facetsWith(q, { missing: 'true', bins: '5' }, signal), key) ?? f;
+    const cs = f?.classes ?? [];
+    let uppers: (number | null)[] = cs.length ? cs.map((c) => c.upTo) : [null];
+    let counts = cs.length ? cs.map((c) => c.count ?? 0) : [withValue];
+    if (f?.collections && spread) {
+      // A facet shared by several collections has no class counts: five even classes, each
+      // counted with a request (features up to each break, minus those of the classes below).
+      const step = (f.max! - f.min!) / 5;
+      uppers = [...Array.from({ length: 4 }, (_, i) => +(f!.min! + step * (i + 1)).toPrecision(6)), null];
+      const ck = ttKey(key);
+      const upto = await Promise.all(uppers.map((u) => (u == null ? Promise.resolve(withValue)
+        : countWith(q, { [`${ck}.max`]: String(u) }, signal))));
+      counts = upto.map((n, i) => Math.max(0, n - (i ? upto[i - 1] : 0)));
     }
-    // Values per class: features with a value up to each break, minus those of the classes below.
-    const upto = await Promise.all(uppers.map((u) => (u == null ? Promise.resolve(withValue)
-      : countWith(q, { [`${ck}.max`]: String(u) }, signal))));
     const bins: RangeBin[] = uppers.map((u, i) => ({
       min: i === 0 ? (fixed ? null : f?.min ?? null) : uppers[i - 1], max: u ?? (fixed ? null : f?.max ?? null),
-      count: Math.max(0, upto[i] - (i ? upto[i - 1] : 0)), label: labels[i] ?? null,
+      count: counts[i], label: fixed ? cs[i].label : null,
     }));
     const breaks = uppers.slice(0, -1).filter((u): u is number => u != null);
     return {
@@ -290,9 +304,13 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
   }));
   vals.sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99) || b.count - a.count);
   const counted = vals.reduce((n, v) => n + v.count, 0);
+  const nodata = f?.missing?.count ?? Math.max(0, total - counted);
+  // TripleTrail counts a feature with several values (`__mixed__` on the map) under each of them,
+  // and gives no count of those features: the legend lists "Mixed" without one.
+  const several = !f?.more && counted > total - nodata;
   return {
     ...base, kind, values: vals, more: !!f?.more,
     other: vals.filter((v) => v.slot == null).reduce((n, v) => n + v.count, 0), mixed: 0,
-    nodata: Math.max(0, total - counted),
+    mixedUncounted: several || rollup.length > 0, nodata,
   };
 }

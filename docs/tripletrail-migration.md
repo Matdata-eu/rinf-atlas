@@ -180,8 +180,7 @@ one of two forms:
 - or let TripleTrail's own describe pages replace it. TripleTrail reads rinf-describe's `shapes/`
   as they are, and on ERA's Luxembourg sample all 237 pages show the same groups and rows as
   rinf-describe. The atlas's "Full describe" link (`ATLAS_DESCRIBE_URL`) then points at
-  `/{env}/describe?iri={iri}` (at the root, not under `/tt/`: the pages link each other from
-  the root until tripletrail#588).
+  `/tt/{env}/describe?iri={iri}` (TripleTrail runs with `--base-path /tt`, 0.3.1, #588).
 
 ## Work, in order
 
@@ -230,17 +229,21 @@ one of two forms:
    unchanged. The map keeps its layers and adds a copy per class (`{layer}@{class}`, TripleTrail
    has a source layer per collection). `/api/feature` reads a feature's classes, values, data
    quality results and geometry over SPARQL. The web's nginx proxies `/tt/{env}/tiles|ogc|describe`
-   read only (not `atlas`), plus `/{env}/describe` and `/$/ui/` for the describe pages; the
+   read only (not `atlas`), plus `/tt/$/ui/` for the describe pages' scripts (TripleTrail runs
+   with `--base-path /tt`); the
    `web` service is in `docker-compose.2.yml` on `ATLAS2_PORT` (8081).
 
-   Not like 1.x yet: no data quality halo on the map and no "mixed" colour (tiles carry one
-   value, tripletrail#589); the range legend counts its classes with a request each
-   (tripletrail#590); the results list does not count features without a position. Sections
+   Since TripleTrail 0.3.1 the map has 1.x's data quality halo (the tiles carry each feature's
+   `quality` beside its colour value, `prop.{collection}=quality`, tripletrail#589) and the
+   legend's counts per colour class come with the facets (`missing=true`, `bins=5`, #590). Not
+   like 1.x yet: the legend lists "Mixed" for features with several values without a count
+   (TripleTrail counts them under each of their values), and the results list does not count
+   features without a position. Sections
    of line are coloured by their tracks' values, as in 1.x, through TripleTrail's
    `tts:rollsUpTo` (which `import-atlas` writes for running tracks and tracks): the tiles ask for
    `color.section-of-line={key}` too, and the legend names the sections. A range facet gives the
-   highest value of the tracks, as 1.x; a terms facet gives their least value where 1.x shows
-   "mixed" (tripletrail#589). The legend counts the tracks only.
+   highest value of the tracks, and a terms facet "mixed" when they differ, as 1.x. The legend
+   counts the tracks only.
 
    Tests: CI's `End-to-end 2.0` job starts `tripletrail`, `api` and `web` from
    `docker-compose.2.yml`, loads the Luxembourg sample with `atlas2 load-file`
@@ -275,9 +278,9 @@ one of two forms:
 
    The views' scorecard ([views2.py](../api/app2/views2.py)) counts TripleTrail's computed
    check facets: one `/tiles/facets` call for the selection and one per group value. On
-   Luxembourg its counts equal 1.x's for every view, check and corridor. Two gaps until
-   TripleTrail's facets can measure (tripletrail#591): no kilometres (the table counts
-   sections), and no row for the sections without a group value (no corridor).
+   Luxembourg its counts equal 1.x's for every view, check and corridor. Since TripleTrail
+   0.3.1 it has kilometres (`measure=length`, tripletrail#591) and a row for the sections
+   without a group value (no corridor, `{group}.missing=true`), as 1.x.
 5. Exports from TripleTrail, with the same writers and recipes
    ([exporter2.py](../worker/atlas/exporter2.py), [exports2.py](../api/app2/exports2.py)). The
    api stores an `atlas:Export` record with the selection as map API parameters, and the worker
@@ -334,10 +337,10 @@ one of two forms:
      triples) needs more than 8.6 GB for `tripletrail validate`: set `ATLAS_QUALITY_MAX_TRIPLES`
      to skip it, or give the worker more memory.
 
-   Gaps that can stay after the switch, each a TripleTrail issue: no quality halo and no
-   "mixed" colour (tripletrail#589), range legend counts by request (#590), no kilometres in the
-   scorecard (#591), exports page whole classes (#592), describe pages without a path
-   prefix (#588).
+   Gaps that can stay after the switch: no count of the features with several values in the
+   legend, and exports page whole classes (tripletrail#592). The halo, "mixed" (#589), the
+   legend's class counts (#590), the scorecard's kilometres (#591) and the path prefix (#588)
+   came with 0.3.1.
 
 ## Open decisions
 

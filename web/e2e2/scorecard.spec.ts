@@ -24,8 +24,17 @@ test('the requirements table counts every check per corridor', async ({ page, er
   await expect(dlg).toBeVisible();
   await expect(dlg.locator('tbody tr').last()).toContainText('All');
   await expect(dlg.locator('.sc-pct').first()).toHaveText(/\d+ %/);
-  // without lengths from TripleTrail the table counts sections and offers no kilometres
-  if (body.total.km == null) await expect(dlg.getByRole('button', { name: 'Kilometres' })).toHaveCount(0);
+  // TripleTrail measures the sections (tripletrail#591): kilometres, as 1.x
+  expect(body.total.km).toBeGreaterThan(0);
+  expect(all.meets.km + all.no_data.km + all.fails.km + all.not_applicable.km).toBeCloseTo(g.km, 1);
+  await expect(dlg.getByRole('button', { name: 'Kilometres' })).toHaveCount(1);
+  // the sections without a corridor have their own row, last, as 1.x
+  const none = body.groups.filter((x: { value: string | null }) => x.value == null);
+  expect(none.length).toBeLessThanOrEqual(1);
+  if (none.length) {
+    expect(body.groups.at(-1).value).toBeNull();
+    await expect(dlg.locator('tbody tr').nth(-2)).toContainText(/^No .* declared/);
+  }
   await page.keyboard.press('Escape');
   await expect(dlg).toBeHidden();
 });

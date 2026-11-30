@@ -90,7 +90,7 @@ def client(tmp_path_factory):
 def test_health_and_envs(client):
     assert client.get("/api/health").json() == {"ok": True}
     env = client.get("/api/envs").json()[0]
-    assert (env["key"], env["describe_url"], env["tripletrail"]) == ("prod", "/{env}/describe?iri={iri}", "/tt/prod")
+    assert (env["key"], env["describe_url"], env["tripletrail"]) == ("prod", "/tt/{env}/describe?iri={iri}", "/tt/prod")
 
 
 def test_meta_from_the_published_defs_and_tripletrail(client):

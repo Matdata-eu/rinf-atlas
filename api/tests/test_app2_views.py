@@ -39,3 +39,29 @@ def test_cells_with_lengths():
     out, n, km = v2.cells(_resp(10, {"Meets": 4}, km=True), ["tent.all"])
     assert (n, km) == (10, 15.0)
     assert out["tent.all"]["meets"]["km"] == 6.0 and out["tent.all"]["not_applicable"]["km"] == 9.0
+
+
+def test_scorecard_has_a_row_for_the_features_without_a_group_value(monkeypatch):
+    # As 1.x: the sections without a corridor get their own row, last (`corridor.missing=true`).
+    from app2 import main as m
+    view = {"key": "corridors", "group_by": "corridor", "section_class": "section-of-line",
+            "summary_key": None, "checks": [{"key": "tent.all"}]}
+    monkeypatch.setattr(m, "_env", lambda env: None)
+    monkeypatch.setattr(m, "defs", lambda env: {"views": [view]})
+    asked = []
+
+    def facets(env, params):
+        asked.append(params)
+        if ("corridor.missing", "true") in params:
+            return _resp(5, {"NoData": 5}, km=True)
+        r = _resp(3, {"Meets": 3}, km=True)
+        if not any(k == "corridor" for k, _ in params):
+            r = _resp(8, {"Meets": 3, "NoData": 5}, km=True)
+            r["collections"][0]["facets"].append({"key": "corridor", "values": [{"value": "c9", "label": "09", "count": 3}]})
+        return r
+
+    monkeypatch.setattr(v2, "tt_facets", facets)
+    out = v2.scorecard(v2.ScorecardRequest(env="prod", view="corridors"))
+    assert [(g["value"], g["count"], g["km"]) for g in out["groups"]] == [("c9", 3, 4.5), (None, 5, 7.5)]
+    assert out["groups"][1]["checks"]["tent.all"]["no_data"]["count"] == 5
+    assert len(asked) == 3

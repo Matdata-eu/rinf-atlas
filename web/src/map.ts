@@ -51,6 +51,9 @@ const QA_COLOR = ['match', ['to-number', ['coalesce', ['get', 'qa'], 0]],
 const hasIssue = (...types: string[]): ExpressionSpecification =>
   ['all', geomIs(...types), ['>=', ['to-number', ['coalesce', ['get', 'qa'], 0]], 1]] as unknown as ExpressionSpecification;
 const QA_LAYERS = ['qa-line', 'qa-circle'];
+const QA_LEVEL: Record<string, number> = { violation: 3, warning: 2, info: 1 };
+const QA_OF_TT = ['match', ['coalesce', ['get', 'quality'], ''],
+  'violation', 3, 'warning', 2, 'info', 1, 0] as unknown as ExpressionSpecification;
 
 // ---------- TripleTrail tiles (2.0): a source layer per class ----------
 // The layers above stay as they are (source layer `features`, empty in TripleTrail's tiles) and
@@ -68,6 +71,8 @@ function bind(e: unknown, cls: string): unknown {
   if (!Array.isArray(e)) return e;
   if (e.length === 2 && e[0] === 'get' && e[1] === 'class') return cls;
   if (e.length === 2 && (e[0] === 'get' || e[0] === 'has') && e[1] === 'v') return [e[0], 'value'];
+  // The data quality level `qa` (0 to 3) is TripleTrail's `quality` property (prop.{c}=quality).
+  if (e.length === 2 && e[0] === 'get' && e[1] === 'qa') return QA_OF_TT;
   if (e[0] === 'literal') return e;
   return e.map((x) => bind(x, cls));
 }
@@ -465,7 +470,8 @@ function wireInteraction(container: HTMLElement) {
     head.className = 'map-picker-head';
     // With the data quality layer on, mark the features that have issues, as the map does.
     const qaOn = store.get().qa && !!store.get().meta?.quality?.enabled;
-    const sevOf = (f: MapGeoJSONFeature) => qaOn ? QA_SEVERITY[Number(f.properties.qa ?? 0)] : undefined;
+    const level = (f: MapGeoJSONFeature) => Number(f.properties.qa ?? QA_LEVEL[String(f.properties.quality)] ?? 0);
+    const sevOf = (f: MapGeoJSONFeature) => qaOn ? QA_SEVERITY[level(f)] : undefined;
     const issues = fs.filter((f) => sevOf(f)).length;
     head.textContent = `${fs.length} features here` + (qaOn ? `, ${issues || 'none'} with data issues` : '');
     picker.append(head);

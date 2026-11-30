@@ -253,7 +253,7 @@ function entries(t: Theme): { main: Entry[]; others: Entry[]; extra: Entry[] } {
       (v.slot != null || fixed ? main : others).push(e);
     }
     if (t.other > 0) main.push({ key: OTHER, label: `Other values (${others.length}${t.more ? '+' : ''})`, color: n.other, count: t.other, line: 'normal' });
-    if (t.mixed > 0) main.push({ key: MIXED, label: 'Mixed (several values)', color: n.mixed, count: t.mixed, line: 'strong' });
+    if (t.mixed > 0 || t.mixedUncounted) main.push({ key: MIXED, label: 'Mixed (several values)', color: n.mixed, count: t.mixed > 0 ? t.mixed : null, line: 'strong' });
   }
   // a requirement check: a feature without a result is one the requirement does not apply to
   const isCheck = t.kind !== 'range' && t.values.length > 0 && t.values.every((v) => checkColour(v.value));
