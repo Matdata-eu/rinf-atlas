@@ -11,6 +11,9 @@
   atlas2 shapes [--env E] [--force]
                                  install the facet shapes now when they changed
   atlas2 status [--env E]        datasets, last runs and queued jobs, from the `atlas` dataset
+  atlas2 load-file --env E --graph IRI [--vocab] [--no-validate] file.nt
+                                 offline testing: write one N-Triples file as a graph, then
+                                 install the shapes and validate (the browser tests use it)
 
 It needs ATLAS_TRIPLETRAIL_URL (and ATLAS_TRIPLETRAIL_TOKEN for a server with tokens), with a
 dataset per environment and the dataset ATLAS_STATE_DATASET (`atlas`) for the app's state.
@@ -24,6 +27,7 @@ import signal
 import socket
 import sys
 import time
+from pathlib import Path
 
 from . import quality2
 from .config import settings
@@ -152,6 +156,16 @@ def cmd_shapes(a) -> None:
         print(env.key, "installed" if ingest.install_shapes(env, force=a.force) else "unchanged")
 
 
+def cmd_load_file(a) -> None:
+    cfg, state = settings(), _state()
+    ingest = Ingest(cfg, state)
+    tt = ingest.tt(cfg.env(a.env))
+    if not wait_ready([state.tt, tt], should_stop=lambda: False, every=2):
+        raise SystemExit("TripleTrail is not ready")
+    state.install_shapes()
+    print(a.env, ingest.load_file(cfg.env(a.env), a.graph, Path(a.file), vocab=a.vocab, validate=not a.no_validate))
+
+
 def cmd_status(a) -> None:
     state = _state()
     for env in _envs(a.env):
@@ -189,6 +203,13 @@ def main(argv=None) -> None:
     s.add_argument("--env")
     s.add_argument("--force", action="store_true")
     s.set_defaults(fn=cmd_shapes)
+    s = sub.add_parser("load-file")
+    s.add_argument("--env", required=True)
+    s.add_argument("--graph", required=True)
+    s.add_argument("--vocab", action="store_true", help="a vocabulary or ERA's SHACL shapes graph, not a provider")
+    s.add_argument("--no-validate", action="store_true")
+    s.add_argument("file")
+    s.set_defaults(fn=cmd_load_file)
     s = sub.add_parser("status")
     s.add_argument("--env")
     s.set_defaults(fn=cmd_status)

@@ -301,3 +301,23 @@ def test_sync_validates_new_graphs_and_feeds_the_quality_facet(server, st, tmp_p
     assert _count(server, quality2.report_graph(G2)) == 0
     rows = prod.select(f"SELECT (COUNT(DISTINCT ?f) AS ?n) WHERE {{ GRAPH <{quality2.COMBINED}> {{ ?r <{SHP}focusNode> ?f }} }}")
     assert rows[0]["n"]["value"] == "2"
+
+
+@needs_tt
+def test_load_file_writes_records_and_validates(server, st, tmp_path, monkeypatch):
+    from atlas.config import Quality
+    TripleTrail(server, "prod").update("DROP ALL")
+    q = Quality(shapes_graph=SHAPES_G, exclude_shapes=[])
+    env = Env(quality=q)
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path, quality=q), st, client_for=lambda env: TripleTrail(server, env.key))
+    shapes, data = tmp_path / "shapes.nt", tmp_path / "data.nt"
+    Era().download(env, SHAPES_G, shapes)
+    data.write_text("".join(f"<http://ex/f/{i}> <http://ex/p> \"{i}\" .\n" for i in range(3)))
+
+    assert ing.load_file(env, SHAPES_G, shapes, vocab=True, validate=False)["triples"] == 5
+    out = ing.load_file(env, G1, data)
+    assert (out["triples"], out["validated"]) == (3, 1)
+    rec = st.datasets("prod")[G1]
+    assert (rec["kind"], rec["status"], rec["triples"], rec["qa_violations"]) == ("provider", "loaded", 3, 3)
+    assert st.datasets("prod")[SHAPES_G]["kind"] == "vocab"
+    assert _count(server, G1) == 3
