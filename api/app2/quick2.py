@@ -136,8 +136,14 @@ def _computed(env: str, params: list[tuple[str, str]], keys: set[str]) -> tuple[
                         labels.setdefault(v["value"], v["label"])
     rest = [(k, v) for k, v in params if k != "collection"]
     for (coll, key), values in todo.items():
+        # The state's own filter on this facet goes: TripleTrail reads several values of one key
+        # as alternatives (and a bare key with a scoped one as both), so keeping it would give a
+        # feature values it does not have, or ask for none. Features outside the selection that
+        # this brings back are not looked up.
+        own = (key, f"{coll}.{key}")
+        others = [(k, v) for k, v in rest if k not in own]
         for val in sorted(values):
-            for _, feats in _pages(env, [("collection", coll), *rest, (f"{coll}.{key}", val)]):
+            for _, feats in _pages(env, [("collection", coll), *others, (f"{coll}.{key}", val)]):
                 for x in feats:
                     out.setdefault((coll, x["iri"]), {}).setdefault(key, []).append(
                         QA_IN.get(val, val) if key == "quality" else val)
