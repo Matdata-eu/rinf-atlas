@@ -270,11 +270,14 @@ function statusExpr(): ExpressionSpecification {
   if (!onTT()) return ['coalesce', ['feature-state', 's'], -1] as ExpressionSpecification;
   const strs: unknown[] = [];
   const nums: unknown[] = [];
+  // a match label may occur once: two sections with the same number keep the first colour
+  const seen = new Set<number>();
   for (const c of ['green', 'yellow', 'red'] as const) {
     const iris = [...statusById].filter(([, x]) => x === c).map(([id]) => id);
     if (!iris.length) continue;
     strs.push(iris, CODE[c]);
-    nums.push([...new Set(iris.map(featureNumber))], CODE[c]);
+    const own = iris.map(featureNumber).filter((n) => !seen.has(n) && !!seen.add(n));
+    if (own.length) nums.push(own, CODE[c]);
   }
   if (!strs.length) return ['literal', -1] as unknown as ExpressionSpecification;
   const iri = ['get', 'iri'];
