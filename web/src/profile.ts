@@ -223,7 +223,7 @@ function commitRoute() {
 async function resolve(f: ClickedFeature): Promise<{ iri: string; label: string } | null> {
   try {
     if (f.iri && f.class !== OP_CLASS) return { iri: f.iri, label: '' };
-    const ft = f.iri ? await api.feature(store.get().env, f.iri) : f.id != null ? await api.featureById(store.get().env, f.id) : null;
+    const ft = f.iri ? await api.feature(store.get().env, f.iri) : f.id != null ? await api.featureById(store.get().env, f.id, undefined, f.class) : null;
     return ft ? { iri: ft.iri, label: ft.label } : null;
   } catch { return null; }
 }

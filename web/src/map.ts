@@ -51,6 +51,57 @@ const QA_COLOR = ['match', ['to-number', ['coalesce', ['get', 'qa'], 0]],
 const hasIssue = (...types: string[]): ExpressionSpecification =>
   ['all', geomIs(...types), ['>=', ['to-number', ['coalesce', ['get', 'qa'], 0]], 1]] as unknown as ExpressionSpecification;
 const QA_LAYERS = ['qa-line', 'qa-circle'];
+
+// ---------- TripleTrail tiles (2.0): a source layer per class ----------
+// The layers above stay as they are (source layer `features`, empty in TripleTrail's tiles) and
+// keep their place in the stack; each gets a copy per class right below it, `{layer}@{class}`.
+// Expressions are written once for one layer holding every class: in a copy, ['get', 'class']
+// becomes the copy's class and the colour value `v` is TripleTrail's `value`.
+const CLONED = ['rinf-fill', 'rinf-line-casing', 'qa-line', 'rinf-line', 'rinf-circle', 'qa-circle'];
+let clones: Record<string, string[]> = {};
+const classOfLayer = (id: string): string | null => (id.includes('@') ? id.slice(id.indexOf('@') + 1) : null);
+const logicalOf = (id: string) => id.split('@')[0];
+/** The layer and its copies per class. */
+const ids = (logical: string) => [logical, ...(clones[logical] ?? [])];
+
+function bind(e: unknown, cls: string): unknown {
+  if (!Array.isArray(e)) return e;
+  if (e.length === 2 && e[0] === 'get' && e[1] === 'class') return cls;
+  if (e.length === 2 && (e[0] === 'get' || e[0] === 'has') && e[1] === 'v') return [e[0], 'value'];
+  if (e[0] === 'literal') return e;
+  return e.map((x) => bind(x, cls));
+}
+const forLayer = (id: string, v: unknown) => { const c = classOfLayer(id); return c ? bind(v, c) : v; };
+function setPaint(logical: string, prop: string, v: unknown) {
+  for (const id of ids(logical)) map.setPaintProperty(id, prop as never, forLayer(id, v) as never);
+}
+function setLayout(logical: string, prop: string, v: unknown) {
+  for (const id of ids(logical)) map.setLayoutProperty(id, prop as never, forLayer(id, v) as never);
+}
+function setFilterAll(logical: string, f: ExpressionSpecification) {
+  for (const id of ids(logical)) map.setFilter(id, forLayer(id, f) as ExpressionSpecification);
+}
+
+/** (Re)makes the per-class copies for the environment's classes; none for a 1.x environment. */
+function rebuildClones(s: AppState = store.get()) {
+  if (!map || !loaded) return;
+  for (const id of Object.values(clones).flat()) if (map.getLayer(id)) map.removeLayer(id);
+  clones = {};
+  const cls = s.env && api.isTripleTrail(s.env) ? [...(s.meta?.classes ?? [])] : [];
+  if (!cls.length) return;
+  // Lowest draw order first: later layers are drawn on top.
+  const order = cls.map((c, i) => ({ c: c.class, rank: drawOrder(c, i) })).sort((a, b) => a.rank - b.rank).map((x) => x.c);
+  const specs = map.getStyle().layers;
+  for (const logical of CLONED) {
+    const spec = specs.find((l) => l.id === logical) as maplibregl.LayerSpecification & { 'source-layer'?: string; filter?: unknown };
+    if (!spec) continue;
+    clones[logical] = order.map((c) => `${logical}@${c}`);
+    for (const c of order) {
+      map.addLayer({ ...spec, id: `${logical}@${c}`, 'source-layer': c, ...(spec.filter ? { filter: bind(spec.filter, c) } : {}) } as maplibregl.LayerSpecification, logical);
+    }
+  }
+  applyStyle(s);
+}
 const QA_SEVERITY: Record<number, 'violation' | 'warning' | 'info'> = { 3: 'violation', 2: 'warning', 1: 'info' };
 
 function colorExpr(s: AppState): ExpressionSpecification | string {
@@ -99,28 +150,28 @@ function applyStyle(s: AppState = store.get()) {
   const sort = sortKeyExpr(s);
   const sortKey = t ? (['+', sort, t.boost] as ExpressionSpecification) : sort;
   const op = t?.opacity ?? 1;
-  map.setPaintProperty('rinf-fill', 'fill-color', t?.color ?? cls);
-  map.setPaintProperty('rinf-fill', 'fill-outline-color', t?.color ?? cls);
-  map.setPaintProperty('rinf-fill', 'fill-opacity', t ? ['*', 0.45, t.opacity] : 0.35);
-  map.setPaintProperty('rinf-line', 'line-color', t?.color ?? cls);
-  map.setPaintProperty('rinf-line', 'line-opacity', op);
-  map.setPaintProperty('rinf-line', 'line-width', sized(LINE_W, t?.width));
-  map.setPaintProperty('rinf-circle', 'circle-color', t?.color ?? cls);
-  map.setPaintProperty('rinf-circle', 'circle-opacity', op);
-  map.setPaintProperty('rinf-circle', 'circle-stroke-opacity', op);
-  map.setPaintProperty('rinf-circle', 'circle-radius', sized(CIRCLE_R, t?.width));
+  setPaint('rinf-fill', 'fill-color', t?.color ?? cls);
+  setPaint('rinf-fill', 'fill-outline-color', t?.color ?? cls);
+  setPaint('rinf-fill', 'fill-opacity', t ? ['*', 0.45, t.opacity] : 0.35);
+  setPaint('rinf-line', 'line-color', t?.color ?? cls);
+  setPaint('rinf-line', 'line-opacity', op);
+  setPaint('rinf-line', 'line-width', sized(LINE_W, t?.width));
+  setPaint('rinf-circle', 'circle-color', t?.color ?? cls);
+  setPaint('rinf-circle', 'circle-opacity', op);
+  setPaint('rinf-circle', 'circle-stroke-opacity', op);
+  setPaint('rinf-circle', 'circle-radius', sized(CIRCLE_R, t?.width));
   // A dark casing under coloured lines keeps light colours readable on the light map and
   // separates neighbouring lines on the dark one.
-  map.setLayoutProperty('rinf-line-casing', 'visibility', t ? 'visible' : 'none');
+  setLayout('rinf-line-casing', 'visibility', t ? 'visible' : 'none');
   if (t) {
-    map.setPaintProperty('rinf-line-casing', 'line-color', casingColor());
-    map.setPaintProperty('rinf-line-casing', 'line-width', sized(LINE_W, t.width, 2));
-    map.setPaintProperty('rinf-line-casing', 'line-opacity', ['case', ['has', 'v'], t.opacity, 0]);
+    setPaint('rinf-line-casing', 'line-color', casingColor());
+    setPaint('rinf-line-casing', 'line-width', sized(LINE_W, t.width, 2));
+    setPaint('rinf-line-casing', 'line-opacity', ['case', ['has', 'v'], t.opacity, 0]);
   }
   for (const id of [...DATA_LAYERS, 'rinf-line-casing']) {
-    map.setFilter(id, t ? ['all', GEOM_FILTER[id], t.visible] : GEOM_FILTER[id]);
+    setFilterAll(id, t ? ['all', GEOM_FILTER[id], t.visible] : GEOM_FILTER[id]);
     const sk = id === 'rinf-fill' ? 'fill-sort-key' : id === 'rinf-circle' ? 'circle-sort-key' : 'line-sort-key';
-    map.setLayoutProperty(id, sk, sortKey);
+    setLayout(id, sk, sortKey);
   }
 }
 
@@ -289,14 +340,15 @@ export function initMap(container: HTMLElement) {
     customAttribution: ok ? `<a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a>` : undefined,
   })));
   map.on('load', () => {
-    loaded = true; applyStyle(); onMoveEnd(); refreshData();
+    loaded = true; applyStyle(); rebuildClones(); onMoveEnd(); refreshData();
     for (const fn of loadWaiters.splice(0)) fn(map);
   });
 
   store.subscribe((s, prev) => {
+    if (changed(s, prev, 'meta', 'env')) rebuildClones(s);
     if (changed(s, prev, 'meta', 'colorBy')) applyStyle(s); // theme / hidden entries: onThemeStyleChange
     if (changed(s, prev, 'orm')) map.setLayoutProperty('orm', 'visibility', s.orm ? 'visible' : 'none');
-    if (changed(s, prev, 'qa')) for (const id of QA_LAYERS) map.setLayoutProperty(id, 'visibility', s.qa ? 'visible' : 'none');
+    if (changed(s, prev, 'qa')) for (const id of QA_LAYERS) setLayout(id, 'visibility', s.qa ? 'visible' : 'none');
     if (changed(s, prev, 'env', 'classes', 'filters', 'graphs', 'q', 'colorBy', 'allZoom')) refreshData();
   });
   return map;
@@ -338,14 +390,20 @@ function wireInteraction(container: HTMLElement) {
   const pickFeatures = (pt: maplibregl.PointLike): MapGeoJSONFeature[] => {
     const [x, y] = Array.isArray(pt) ? pt : [(pt as maplibregl.Point).x, (pt as maplibregl.Point).y];
     const pad = 5;
-    const layers = [...DATA_LAYERS, ...overlayLayers.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none')];
+    const layers = [...DATA_LAYERS.flatMap(ids), ...overlayLayers.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none')];
     const fs = map.queryRenderedFeatures([[x - pad, y - pad], [x + pad, y + pad]], { layers });
+    // TripleTrail tiles: the class is the source layer and the colour value is `value`.
+    for (const f of fs) {
+      if (!classOfLayer(f.layer.id)) continue;
+      const p = f.properties;
+      f.properties = { ...p, class: f.sourceLayer, ...(p.value != null ? { v: p.value } : {}) };
+    }
     // Prefer points over lines over polygons (points are drawn on top), then the class
     // drawn on top (its draw order). Overlay lines rank like data lines. The line profile
     // (sections of line while picking sections) and the vehicle check can ask for one class first.
     const prefer = preferClass ?? softPrefer;
     const rank = (f: MapGeoJSONFeature) => (prefer && f.properties.class === prefer ? -100 : 0)
-      + DATA_LAYERS.length - DATA_LAYERS.indexOf(overlayLayers.includes(f.layer.id) ? 'rinf-line' : f.layer.id);
+      + DATA_LAYERS.length - DATA_LAYERS.indexOf(overlayLayers.includes(f.layer.id) ? 'rinf-line' : logicalOf(f.layer.id));
     fs.sort((a, b) => rank(a) - rank(b) || drawRank(b.properties.class) - drawRank(a.properties.class));
     // A feature comes back once per tile (and per layer) it is drawn in.
     const seen = new Set<string>();
@@ -361,7 +419,7 @@ function wireInteraction(container: HTMLElement) {
    *  only the top one could ever be opened. Low-zoom tiles carry no labels: no choice there. */
   const clickChoices = (fs: MapGeoJSONFeature[]): MapGeoJSONFeature[] => {
     if (fs.length < 2 || clickHook || (softPrefer && fs[0].properties.class === softPrefer)) return fs.slice(0, 1);
-    const kind = (f: MapGeoJSONFeature) => overlayLayers.includes(f.layer.id) ? 'rinf-line' : f.layer.id;
+    const kind = (f: MapGeoJSONFeature) => overlayLayers.includes(f.layer.id) ? 'rinf-line' : logicalOf(f.layer.id);
     const same = fs.filter((f) => kind(f) === kind(fs[0]));
     if (!same.every((f) => f.properties.label)) return fs.slice(0, 1);
     return same.sort((a, b) => classRank(a.properties.class) - classRank(b.properties.class)
@@ -395,7 +453,7 @@ function wireInteraction(container: HTMLElement) {
     // Low-zoom tiles only carry id + class.
     const id = f.properties.id ?? f.id;
     if (id == null) return;
-    api.featureById(store.get().env, id as number).then((ft) => store.set({ selected: ft.iri, detailTab }))
+    api.featureById(store.get().env, id as number, undefined, String(f.properties.class ?? '')).then((ft) => store.set({ selected: ft.iri, detailTab }))
       .catch((err) => console.warn('feature lookup failed', err));
   };
 
