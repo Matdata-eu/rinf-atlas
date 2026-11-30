@@ -292,3 +292,11 @@ def test_implied_value_is_pooled_with_the_track_values():
     assert c.sql.count("%s") == len(c.params) and ["na", "http://etcs", '"http://N"'] == c.params[1:4]
     assert cx.implied_values(rule, {"na": ["http://etcs"]}) == ["http://N"]
     assert cx.implied_values(rule, {"na": ["http://other"]}) == []
+
+
+def test_defs_carry_record_fields_for_the_2_0_vehicle_check():
+    from atlas.defs import defs
+    d = defs(load_shapes(ROOT / "shapes"))
+    rec = next(f for f in d["facets"] if f["key"] == "trackLoadCapability" and f["class"] == "running-track")
+    assert {x["name"] for x in rec["fields"]} == {"category", "speed"}
+    assert all(f["fields"] is None for f in d["facets"] if f["kind"] != "record")
