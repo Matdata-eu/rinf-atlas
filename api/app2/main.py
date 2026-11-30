@@ -19,6 +19,7 @@ import os
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 import yaml
@@ -346,6 +347,134 @@ def _term(b: dict) -> dict:
     if b.get("xml:lang"):
         t["lang"] = b["xml:lang"]
     return t
+
+
+FEATURE_RESULTS = 200
+FEATURE_KINDS = ("terms", "range", "boolean", "link")
+
+
+def _local(v: str) -> str:
+    return v.rstrip("/#").rsplit("/", 1)[-1].rsplit("#", 1)[-1]
+
+
+def iri_of_id(env: str, cls: str, id_: int) -> str | None:
+    """A low-zoom tile's feature number back to its IRI (TripleTrail's /tiles/iris)."""
+    try:
+        r = _http.get(f"{TT_URL}/{env}/tiles/iris/{cls}", params={"id": str(id_)})
+        r.raise_for_status()
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"TripleTrail: {e}")
+    hits = r.json().get(str(id_)) or []
+    return hits[0] if hits else None
+
+
+def _geometry(env: str, cls: str, iri: str):
+    try:
+        r = _http.get(f"{TT_URL}/{env}/ogc/collections/{cls}/items/{quote(iri, safe='')}",
+                      headers={"Accept": "application/geo+json"})
+    except httpx.HTTPError:
+        return None
+    return r.json().get("geometry") if r.status_code == 200 else None
+
+
+@app.get("/api/feature")
+def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | None = Query(None, alias="class")):
+    """One feature: its classes, dataset, facet values (with labels), geometry and data quality results."""
+    _env(env)
+    d = defs(env)
+    if not iri:
+        if id is None or not cls:
+            raise HTTPException(400, "iri, or id and class, required")
+        iri = iri_of_id(env, cls, id)
+        if not iri:
+            raise HTTPException(404, "no feature with this number")
+    iri_ok(iri)
+    by_iri = {c["class_iri"]: c for c in d["classes"]}
+    rows = select(env, f"""SELECT DISTINCT ?c ?g WHERE {{ GRAPH ?g {{ <{iri}> a ?c }} {NOT_REPORTS} }}""")
+    classes = [by_iri[r["c"]["value"]] for r in rows if r["c"]["value"] in by_iri]
+    if not classes:
+        raise HTTPException(404, "feature not indexed")
+    keys = [c["class"] for c in classes]
+    graph = next((r["g"]["value"] for r in rows if r["c"]["value"] in by_iri), None)
+    facets = [f for f in d["facets"] if f["class"] in keys + ["*"] and f["kind"] in FEATURE_KINDS and f.get("path")]
+    seen, unique = set(), []
+    for f in facets:
+        if f["key"] not in seen:
+            seen.add(f["key"])
+            unique.append(f)
+    parts = [f"{{ BIND({lit(f['key'])} AS ?k) <{iri}> {f['path']} ?v }}" for f in unique]
+    values: dict[str, list] = {}
+    if parts:
+        q = f"""SELECT ?k ?v ?l WHERE {{ {' UNION '.join(parts)}
+  OPTIONAL {{ ?v <{RDFS_LABEL}>|<{SKOS_PREF}> ?l FILTER(lang(?l) = 'en' || lang(?l) = '') }} }} LIMIT 5000"""
+        for r in select(env, q):
+            k, v = r["k"]["value"], r["v"]
+            out = values.setdefault(k, [])
+            if any(x["value"] == _typed(v) for x in out):
+                continue
+            out.append({"value": _typed(v), "label": value(r.get("l")) or _show(v)})
+    kinds = {f["key"]: f["kind"] for f in unique}
+    labels = {f["key"]: f["label"] for f in unique}
+    c0 = classes[0]
+    label = next((x["label"] for x in values.get("name", [])), None)
+    if not label:
+        lr = select(env, f"SELECT ?l WHERE {{ <{iri}> <{RDFS_LABEL}>|<{SKOS_PREF}> ?l }} LIMIT 1")
+        label = value(lr[0].get("l")) if lr else _local(iri)
+    ds = next((r for r in datasets_of(env) if r["graph"] == graph), {}) if graph else {}
+    return {"iri": iri, "label": label, "classes": keys, "class_iri": c0["class_iri"], "graph_iri": graph,
+            "provider": ds.get("provider"), "dataset": ds.get("title"), "geometry_source": None,
+            "position": {"source": None, "rules": c0.get("position_rules"), "shape_file": c0.get("shape_file"),
+                         "links": [], "more_links": False},
+            "facets": values, "facet_labels": {k: labels[k] for k in values},
+            "facet_kinds": {k: kinds[k] for k in values},
+            "geometry": _geometry(env, c0["class"], iri), "quality": _feature_quality(env, iri, graph, ds)}
+
+
+def _typed(b: dict):
+    v, dt = b["value"], b.get("datatype", "")
+    if b["type"] != "literal":
+        return v
+    if dt == XSD + "boolean":
+        return v in ("true", "1")
+    if dt in (XSD + "integer", XSD + "int", XSD + "long", XSD + "short", XSD + "nonNegativeInteger"):
+        return int(v)
+    if dt in (XSD + "double", XSD + "decimal", XSD + "float"):
+        return float(v)
+    return v
+
+
+def _show(b: dict) -> str:
+    v = _typed(b)
+    if v is True:
+        return "Yes"
+    if v is False:
+        return "No"
+    return _local(v) if b["type"] == "uri" else str(v)
+
+
+def _feature_quality(env: str, iri: str, graph: str | None, ds: dict) -> dict:
+    results = []
+    if graph:
+        rows = select(env, f"""SELECT ?sev ?shape ?comp ?path ?val ?msg WHERE {{ GRAPH <{QA_PREFIX}{graph}> {{
+  ?r <{SH}focusNode> <{iri}> ; <{SH}resultSeverity> ?sev .
+  OPTIONAL {{ ?r <{SH}sourceShape> ?shape }} OPTIONAL {{ ?r <{SH}sourceConstraintComponent> ?comp }}
+  OPTIONAL {{ ?r <{SH}resultPath> ?path }} OPTIONAL {{ ?r <{SH}value> ?val }} OPTIONAL {{ ?r <{SH}resultMessage> ?msg }} }} }}
+LIMIT {FEATURE_RESULTS + 1}""")
+        for r in rows[:FEATURE_RESULTS]:
+            v = r.get("val")
+            results.append({"severity": SEVERITY_NAME.get(value(r.get("sev")), "info"), "message": value(r.get("msg")),
+                            "path": value(r.get("path")), "shape": value(r.get("shape")),
+                            "component": value(r.get("comp")),
+                            "value": (f"<{v['value']}>" if v["type"] == "uri" else json.dumps(v["value"])) if v else None})
+        truncated = len(rows) > FEATURE_RESULTS
+    else:
+        truncated = False
+    status = ds.get("qa_status")
+    return {"status": None if status is None else "failed" if status == "failed" else
+            "skipped" if status == "skipped" else "ok",
+            "checked_at": ds.get("qa_at"), "note": ds.get("qa_note"), "shapes": None,
+            "results": results, "truncated": truncated,
+            "report": status not in (None, "skipped", "failed"), "html": False}
 
 
 @app.get("/api/describe")
