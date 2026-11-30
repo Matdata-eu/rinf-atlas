@@ -136,3 +136,14 @@ def test_a_limit_out_of_range_is_refused(client):
     for path, params in (("/api/describe", {"iri": "http://ex/op1"}), ("/api/quality/summary", {"graph": G})):
         for limit in (-1, 0):
             assert client.get(path, params={"env": "prod", "limit": limit, **params}).status_code == 422
+
+
+def test_feature_from_sparql(client):
+    r = client.get("/api/feature", params={"env": "prod", "iri": "http://ex/op1"})
+    assert r.status_code == 200, r.text
+    f = r.json()
+    assert (f["label"], f["classes"], f["graph_iri"], f["dataset"]) == ("Luxembourg", ["operational-point"], G, "LU")
+    assert [(x["severity"], x["message"]) for x in f["quality"]["results"]] == [("violation", "missing")]
+    assert f["quality"]["status"] == "ok" and f["quality"]["report"] is True
+    assert client.get("/api/feature", params={"env": "prod", "iri": "http://ex/none"}).status_code == 404
+    assert client.get("/api/feature", params={"env": "prod"}).status_code == 400
