@@ -317,3 +317,56 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
     mixedUncounted: several || rollup.length > 0, nodata,
   };
 }
+
+// ---------- GIS (the "Open in GIS" dialog) ----------
+export interface TTGis {
+  /** TripleTrail's OGC API – Features and MapLibre style of the environment. */
+  ogc: string; style: string;
+  /** The one selected class's GeoJSON items, with the filters TripleTrail's OGC API can take
+   *  as CQL2; null when no single class is selected. */
+  items: string | null;
+  /** What the OGC API URLs leave out (a search, datasets, filters on another class's values). */
+  dropped: string[];
+}
+
+const cqlString = (v: string) => `'${v.replace(/'/g, "''")}'`;
+const cqlIdent = (k: string) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) ? k : `"${k.replace(/"/g, '""')}"`);
+
+/** The query state as TripleTrail OGC API URLs. `queryables`: the selected class's properties
+ *  (its `/queryables`), to keep only the filters its items can take. */
+export function gisUrls(st: QueryState, queryables: Set<string> | null): TTGis {
+  const base = bases.get(st.env)!;
+  const out: TTGis = { ogc: `${base}/ogc`, style: `${base}/tiles/style.json`, items: null, dropped: [] };
+  if (st.q) out.dropped.push('the search');
+  if (st.graphs?.length) out.dropped.push('the datasets shown');
+  const one = st.classes.length === 1 ? st.classes[0] : null;
+  const parts: string[] = [];
+  for (const [k, f] of Object.entries(st.filters) as [string, FilterValue][]) {
+    const [c, key] = splitKey(k);
+    const label = facetMeta(st.env, k)?.label ?? key;
+    if (!one || (c && c !== one) || !queryables?.has(key)) { out.dropped.push(label); continue; }
+    const id = cqlIdent(key);
+    if (Array.isArray(f)) {
+      if (!f.length) continue;
+      const vals = f.map((v) => (typeof v === 'boolean' ? String(v) : typeof v === 'number' ? String(v) : cqlString(termOut(k, v))));
+      parts.push(vals.length === 1 ? `${id} = ${vals[0]}` : `${id} IN (${vals.join(', ')})`);
+    } else {
+      if (f.min != null) parts.push(`${id} >= ${f.min}`);
+      if (f.max != null) parts.push(`${id} <= ${f.max}`);
+    }
+  }
+  if (one) {
+    const items = `${base}/ogc/collections/${encodeURIComponent(one)}/items`;
+    out.items = parts.length ? `${items}?${new URLSearchParams({ filter: parts.join(' AND ') })}` : items;
+  }
+  return out;
+}
+
+/** The properties of a collection that its OGC API items can filter on. */
+export async function queryablesOf(env: string, collection: string): Promise<Set<string> | null> {
+  try {
+    const res = await fetch(`${bases.get(env)}/ogc/collections/${encodeURIComponent(collection)}/queryables`);
+    if (!res.ok) return null;
+    return new Set(Object.keys(((await res.json()) as { properties?: Record<string, unknown> }).properties ?? {}));
+  } catch { return null; }
+}

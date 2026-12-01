@@ -185,3 +185,23 @@ test('TripleTrail is reachable read only, and not its state dataset', async ({ p
   expect((await page.request.get(`${TT}/query?query=ASK%7B%7D`)).status()).toBe(404);
   expect((await page.request.post(`${TT}/tiles/features`, { data: '' })).status()).toBe(403);
 });
+
+test('Open in GIS gives TripleTrail\'s OGC API, with the filters of one class as CQL2', async ({ page, errors: _ }) => {
+  const f = encodeURIComponent(JSON.stringify({ 'running-track/maximumPermittedSpeed': { min: 100, max: null } }));
+  await openApp(page, `c=running-track&f=${f}&side=results`);
+  await page.locator('#export-gis').click();
+  const dlg = page.getByRole('dialog', { name: 'Open in GIS' });
+  const origin = new URL(page.url()).origin;
+  await expect(dlg.getByRole('textbox', { name: 'OGC API – Features' })).toHaveValue(`${origin}${TT}/ogc`);
+  await expect(dlg.getByRole('textbox', { name: 'Vector tile style' })).toHaveValue(`${origin}${TT}/tiles/style.json`);
+  const items = dlg.getByRole('textbox', { name: 'GeoJSON of this class' });
+  await expect(items).toHaveValue(/\/tt\/prod\/ogc\/collections\/running-track\/items\?filter=/);
+  const url = new URL(await items.inputValue());
+  expect(url.searchParams.get('filter')).toBe('maximumPermittedSpeed >= 100');
+  url.searchParams.set('limit', '1');
+  const r = await page.request.get(url.href);
+  expect(r.ok()).toBeTruthy();
+  expect((await r.json()).numberMatched).toBe(await ttTotal(page, 'collection=running-track&running-track.maximumPermittedSpeed.min=100'));
+  const all = await page.request.get(`${TT}/ogc/collections/running-track/items?limit=1`);
+  expect((await all.json()).numberMatched).toBe(await ttTotal(page, 'collection=running-track'));
+});

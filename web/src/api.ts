@@ -597,6 +597,8 @@ export const api = {
   },
   exportStatus: (id: string) => request<ExportJob>(`/exports/${encodeURIComponent(id)}`),
   cancelExport: (id: string) => fetch(`${BASE}/exports/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => { if (!r.ok) throw new ApiError(r.status, r.statusText); }),
+  /** 2.0: TripleTrail's OGC API, items of the one selected class (filters as CQL2) and style. */
+  ttGis: async (st: QueryState) => tt.gisUrls(st, st.classes.length === 1 ? await tt.queryablesOf(st.env, st.classes[0]) : null),
   /** Absolute URLs for desktop GIS (docs/api.md, "GIS access") for a state; bbox is left out. */
   gisUrls: (st: QueryState) => {
     const { bbox: _bbox, facets: _facets, ...rest } = st;
