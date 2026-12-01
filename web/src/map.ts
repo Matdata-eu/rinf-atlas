@@ -421,6 +421,41 @@ function wireInteraction(container: HTMLElement) {
       return true;
     });
   };
+  /** TripleTrail's tiles carry no labels: look them up by IRI in a box around the pointer,
+   *  as 1.x's tiles had them. Low-zoom tiles carry numbers, not IRIs: those stay unlabelled. */
+  const labels = new Map<string, string>();
+  let labelsEnv = '';
+  const withLabels = async (fs: MapGeoJSONFeature[], pt: maplibregl.Point, signal?: AbortSignal) => {
+    const env = store.get().env;
+    if (!env || !api.isTripleTrail(env)) return fs;
+    if (labelsEnv !== env) { labels.clear(); labelsEnv = env; }
+    const missing = fs.filter((f) => f.properties.iri && f.properties.label == null && !labels.has(String(f.properties.iri)));
+    if (missing.length) {
+      // The box of the drawn geometries (as cut to their tiles): it meets every one of them.
+      const pad = 6;
+      const sw = map.unproject([pt.x - pad, pt.y + pad]);
+      const ne = map.unproject([pt.x + pad, pt.y - pad]);
+      const box: [number, number, number, number] = [sw.lng, sw.lat, ne.lng, ne.lat];
+      const grow = (c: unknown): void => {
+        if (Array.isArray(c) && typeof c[0] === 'number') {
+          box[0] = Math.min(box[0], c[0]); box[1] = Math.min(box[1], c[1] as number);
+          box[2] = Math.max(box[2], c[0]); box[3] = Math.max(box[3], c[1] as number);
+        } else if (Array.isArray(c)) c.forEach(grow);
+      };
+      for (const f of missing) if ('coordinates' in f.geometry) grow(f.geometry.coordinates);
+      const cols = [...new Set(missing.map((f) => String(f.properties.class)))];
+      const got = await api.labelsIn(env, cols, box, signal);
+      if (labels.size > 5000) labels.clear();
+      for (const [iri, l] of got) labels.set(iri, l);
+      // Not found in the box (e.g. a line whose box the query misses): its IRI's last part.
+      for (const f of missing) if (!labels.has(String(f.properties.iri))) labels.set(String(f.properties.iri), String(f.properties.iri).replace(/^.*[/#]/, ''));
+    }
+    for (const f of fs) {
+      const l = f.properties.iri != null && f.properties.label == null ? labels.get(String(f.properties.iri)) : undefined;
+      if (l != null) f.properties = { ...f.properties, label: l };
+    }
+    return fs;
+  };
   /** Features a click can choose between: those drawn like the top one (point, line or area)
    *  with a label. Tracks share their section of line's geometry, so without a choice
    *  only the top one could ever be opened. Low-zoom tiles carry no labels: no choice there. */
@@ -512,9 +547,28 @@ function wireInteraction(container: HTMLElement) {
     picker.querySelector('button')?.focus({ preventScroll: true });
   };
 
-  map.on('mousemove', (e) => {
+  let hoverAbort: AbortController | null = null;
+  let hoverAt: maplibregl.Point | null = null;
+  const fetchHoverLabels = debounce(() => {
+    const at = hoverAt;
+    if (!at || !picker.hidden) return;
+    hoverAbort?.abort();
+    hoverAbort = new AbortController();
+    const signal = hoverAbort.signal;
+    void withLabels(pickFeatures(at), at, signal).then(() => {
+      if (!signal.aborted && hoverAt === at && !tip.hidden) showTip(at, false);
+    }).catch(() => { /* the tooltip keeps the class name */ });
+  }, 120);
+  map.on('mousemove', (e) => { hoverAt = e.point; showTip(e.point, true); });
+  const showTip = (point: maplibregl.Point, fetchLabels: boolean) => {
+    const e = { point };
     if (!picker.hidden) return;
     const fs = pickFeatures(e.point);
+    for (const f of fs) {
+      const l = f.properties.iri != null && f.properties.label == null ? labels.get(String(f.properties.iri)) : undefined;
+      if (l != null) f.properties = { ...f.properties, label: l };
+    }
+    if (fetchLabels && fs.some((f) => f.properties.iri != null && f.properties.label == null)) fetchHoverLabels();
     const f = fs[0];
     map.getCanvas().style.cursor = f ? 'pointer' : '';
     if (!f) { tip.hidden = true; return; }
@@ -556,8 +610,8 @@ function wireInteraction(container: HTMLElement) {
     const x = e.point.x + 14 + tip.offsetWidth > container.clientWidth ? e.point.x - 14 - tip.offsetWidth : e.point.x + 14;
     const y = e.point.y + 14 + tip.offsetHeight > container.clientHeight ? e.point.y - 14 - tip.offsetHeight : e.point.y + 14;
     tip.style.transform = `translate(${x}px, ${y}px)`;
-  });
-  map.getCanvas().addEventListener('mouseleave', () => { tip.hidden = true; });
+  };
+  map.getCanvas().addEventListener('mouseleave', () => { tip.hidden = true; hoverAt = null; hoverAbort?.abort(); });
 
   map.on('mousemove', 'profile-line', (e) => {
     const i = e.features?.[0]?.properties?.i;
@@ -565,8 +619,10 @@ function wireInteraction(container: HTMLElement) {
   });
   map.on('mouseleave', 'profile-line', () => profileHoverCb?.(null));
 
-  map.on('click', (e) => {
-    const fs = clickChoices(pickFeatures(e.point));
+  map.on('click', async (e) => {
+    let picked = pickFeatures(e.point);
+    if (picked.length > 1 && !clickHook) picked = await withLabels(picked, e.point).catch(() => picked);
+    const fs = clickChoices(picked);
     if (!fs.length) return;
     const detailTab = e.originalEvent.ctrlKey || e.originalEvent.metaKey ? 'describe' : 'properties';
     if (fs.length > 1) showPicker(fs, e.point, detailTab);
