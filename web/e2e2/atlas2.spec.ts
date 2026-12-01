@@ -242,3 +242,17 @@ test('the menu of overlapping features still opens when the name lookup fails', 
   // the names are not known: each feature shows its IRI's last part
   await expect(page.locator('.map-picker .map-picker-label').first()).toHaveText(/^[0-9a-f]{10}$|^\d+$/);
 });
+
+test('a country filter narrows the map tiles too', async ({ page, errors: _ }) => {
+  const tiles = new Map<string, number>(); // the last size per tile URL
+  page.on('response', async (r) => {
+    if (r.url().includes(`${TT}/tiles/all/`) && r.ok()) tiles.set(r.url(), (await r.body().catch(() => Buffer.alloc(0))).length);
+  });
+  await openApp(page, 'map=10/49.6/6.12&f=country:cty:BEL');
+  await expect(page.locator('#result-count')).toHaveText(/^\D*0\D*$/);
+  await expect.poll(() => [...tiles.keys()].filter((u) => u.includes('running-track.country=')).length).toBeGreaterThan(0);
+  await page.waitForLoadState('networkidle');
+  const sized = [...tiles].filter(([u]) => u.includes('country='));
+  expect(sized.length).toBeGreaterThan(0);
+  expect(Math.max(...sized.map(([, n]) => n))).toBe(0); // nothing in Belgium in the Luxembourg test data
+});
