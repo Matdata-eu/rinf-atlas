@@ -1,5 +1,23 @@
 [
   {
+    "version": "2.0.0",
+    "date": "2026-12-01",
+    "new": [
+      "RINF Atlas now runs on TripleTrail: one server for the map, filters, search, colours, exports and describe pages.",
+      "Load one ERATV vehicle type by its number into the vehicle check.",
+      "An eye icon next to each class zooms the map to it, and the side panel is wider."
+    ],
+    "improved": [
+      "Faster map, legend counts and vehicle check on the whole network.",
+      "Describe pages and the graph view read the atlas's own copy of RINF, and Full describe opens TripleTrail's describe pages.",
+      "Open in GIS gives TripleTrail's OGC API and map style, with the filters of one class kept in its GeoJSON link.",
+      "Operational points with a very large schematic overview export without error."
+    ],
+    "fixed": [
+      "Sidings are no longer suggested for speed colouring, as no siding has a speed in RINF."
+    ]
+  },
+  {
     "version": "1.6.1",
     "date": "2026-11-05",
     "improved": [
