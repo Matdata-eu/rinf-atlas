@@ -228,3 +228,17 @@ test('a click on overlapping features offers them by name, looked up as the tile
   await track.click();
   await expect(page.locator('#detail h2')).toHaveText('Voie 13');
 });
+
+test('the menu of overlapping features still opens when the name lookup fails', async ({ page, errors: _ }) => {
+  await page.route(/\/tt\/prod\/tiles\/features\?.*bbox=.*limit=500/, (r) => r.abort());
+  await openApp(page, 'map=16/49.599722/6.134722');
+  const canvas = page.locator('canvas.maplibregl-canvas');
+  const box = (await canvas.boundingBox())!;
+  const at = { x: box.width / 2, y: box.height / 2 };
+  await expect(async () => {
+    await canvas.click({ position: at });
+    await expect(page.locator('.map-picker')).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  // the names are not known: each feature shows its IRI's last part
+  await expect(page.locator('.map-picker .map-picker-label').first()).toHaveText(/^[0-9a-f]{10}$|^\d+$/);
+});
