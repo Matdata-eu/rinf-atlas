@@ -255,6 +255,13 @@ test('a country filter narrows the map tiles too', async ({ page, errors: _ }) =
   const sized = [...tiles].filter(([u]) => u.includes('country='));
   expect(sized.length).toBeGreaterThan(0);
   expect(Math.max(...sized.map(([, n]) => n))).toBe(0); // nothing in Belgium in the Luxembourg test data
+  // The filter is repeated per class: many values on many classes make a long URL (16 kB here),
+  // which nginx has to let through.
+  const long = new URLSearchParams({ collection: 'running-track' });
+  for (let i = 0; i < 200; i++) long.append('running-track.country', `http://publications.europa.eu/resource/authority/country/X${i}`);
+  const r = await page.request.get(`${TT}/tiles/all/10/529/349.mvt?${long}`);
+  expect(r.url().length).toBeGreaterThan(16000);
+  expect(r.ok()).toBeTruthy();
 });
 
 test('the data quality layer draws its halo around features with issues', async ({ page, errors: _ }) => {
