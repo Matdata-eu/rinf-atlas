@@ -256,3 +256,29 @@ test('a country filter narrows the map tiles too', async ({ page, errors: _ }) =
   expect(sized.length).toBeGreaterThan(0);
   expect(Math.max(...sized.map(([, n]) => n))).toBe(0); // nothing in Belgium in the Luxembourg test data
 });
+
+test('the data quality layer draws its halo around features with issues', async ({ page, errors: _ }) => {
+  // Red (violation) pixels of the halo in a screenshot of the map, with the layer off and on.
+  const red = async () => {
+    const png = await page.locator('canvas.maplibregl-canvas').screenshot();
+    return page.evaluate(async (b64) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d')!;
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && d[i + 1] < 90 && d[i + 2] < 80) n++;
+      return n;
+    }, png.toString('base64'));
+  };
+  await openApp(page, 'c=operational-point&map=12/49.6/6.13');
+  await page.waitForLoadState('networkidle');
+  const off = await red();
+  await page.locator('#layers-btn').click();
+  await page.locator('#qa-toggle').check();
+  await expect.poll(red, { timeout: 10000 }).toBeGreaterThan(off + 50);
+});
