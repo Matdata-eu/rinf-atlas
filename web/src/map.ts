@@ -444,15 +444,19 @@ function wireInteraction(container: HTMLElement) {
       };
       for (const f of missing) if ('coordinates' in f.geometry) grow(f.geometry.coordinates);
       const cols = [...new Set(missing.map((f) => String(f.properties.class)))];
-      const got = await api.labelsIn(env, cols, box, signal);
+      const got = await api.labelsIn(env, cols, box, signal).catch((e) => {
+        if (signal?.aborted && !(signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError')) throw e;
+        return new Map<string, string>(); // failed or timed out: label from the IRIs below
+      });
       if (labels.size > 5000) labels.clear();
       for (const [iri, l] of got) labels.set(iri, l);
-      // Not found in the box (e.g. a line whose box the query misses): its IRI's last part.
-      for (const f of missing) if (!labels.has(String(f.properties.iri))) labels.set(String(f.properties.iri), String(f.properties.iri).replace(/^.*[/#]/, ''));
     }
+    // Not found (past the lookup's 500 features, or it timed out): its IRI's last part for now,
+    // not cached, so the next hover or click asks again.
     for (const f of fs) {
-      const l = f.properties.iri != null && f.properties.label == null ? labels.get(String(f.properties.iri)) : undefined;
-      if (l != null) f.properties = { ...f.properties, label: l };
+      const iri = f.properties.iri;
+      if (iri == null || f.properties.label != null) continue;
+      f.properties = { ...f.properties, label: labels.get(String(iri)) ?? String(iri).replace(/^.*[/#]/, '') };
     }
     return fs;
   };
@@ -621,7 +625,8 @@ function wireInteraction(container: HTMLElement) {
 
   map.on('click', async (e) => {
     let picked = pickFeatures(e.point);
-    if (picked.length > 1 && !clickHook) picked = await withLabels(picked, e.point).catch(() => picked);
+    // At most 2 s for the names: then the menu shows IRIs rather than waiting on.
+    if (picked.length > 1 && !clickHook) picked = await withLabels(picked, e.point, AbortSignal.timeout(2000));
     const fs = clickChoices(picked);
     if (!fs.length) return;
     const detailTab = e.originalEvent.ctrlKey || e.originalEvent.metaKey ? 'describe' : 'properties';
