@@ -102,7 +102,11 @@ function rebuildClones(s: AppState = store.get()) {
     if (!spec) continue;
     clones[logical] = order.map((c) => `${logical}@${c}`);
     for (const c of order) {
-      map.addLayer({ ...spec, id: `${logical}@${c}`, 'source-layer': c, ...(spec.filter ? { filter: bind(spec.filter, c) } : {}) } as maplibregl.LayerSpecification, logical);
+      // Paint and layout too: the data quality halo's colour reads `qa` (TripleTrail's `quality`).
+      const bound = (o: unknown) => (o ? Object.fromEntries(Object.entries(o as Record<string, unknown>).map(([k, v]) => [k, bind(v, c)])) : o);
+      map.addLayer({ ...spec, id: `${logical}@${c}`, 'source-layer': c, ...(spec.filter ? { filter: bind(spec.filter, c) } : {}),
+        ...('paint' in spec && spec.paint ? { paint: bound(spec.paint) } : {}),
+        ...('layout' in spec && spec.layout ? { layout: bound(spec.layout) } : {}) } as maplibregl.LayerSpecification, logical);
     }
   }
   applyStyle(s);
