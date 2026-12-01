@@ -205,3 +205,26 @@ test('Open in GIS gives TripleTrail\'s OGC API, with the filters of one class as
   const all = await page.request.get(`${TT}/ogc/collections/running-track/items?limit=1`);
   expect((await all.json()).numberMatched).toBe(await ttTotal(page, 'collection=running-track'));
 });
+
+test('a click on overlapping features offers them by name, looked up as the tiles carry none', async ({ page, errors: _ }) => {
+  await openApp(page, 'map=16/49.599722/6.134722');
+  const canvas = page.locator('canvas.maplibregl-canvas');
+  const box = (await canvas.boundingBox())!;
+  const at = { x: box.width / 2, y: box.height / 2 };
+  // Hover the station until its tiles are drawn and the names are in.
+  await expect(async () => {
+    await canvas.hover({ position: { x: at.x + 1, y: at.y } });
+    await canvas.hover({ position: at });
+    await expect(page.locator('.map-tip')).toContainText(/more here, click to choose/, { timeout: 1000 });
+  }).toPass();
+  await expect(page.locator('.map-tip strong')).not.toHaveText(/^[0-9a-f]{10}$/);
+  await canvas.click({ position: at });
+  const picker = page.locator('.map-picker');
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('.map-picker-head')).toHaveText(/\d+ features here/);
+  await expect(picker.getByRole('menuitem').filter({ hasText: 'Luxembourg' })).toHaveCount(1);
+  const track = picker.getByRole('menuitem').filter({ hasText: 'Voie 13' }).filter({ hasText: 'Running track' });
+  await expect(track).toBeVisible();
+  await track.click();
+  await expect(page.locator('#detail h2')).toHaveText('Voie 13');
+});

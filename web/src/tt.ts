@@ -370,3 +370,17 @@ export async function queryablesOf(env: string, collection: string): Promise<Set
     return new Set(Object.keys(((await res.json()) as { properties?: Record<string, unknown> }).properties ?? {}));
   } catch { return null; }
 }
+
+/** Labels of the features in a small box (the map's vector tiles carry no labels):
+ *  for the hover tooltip and the menu of overlapping features. */
+export async function labelsIn(env: string, collections: string[], bbox: [number, number, number, number],
+  signal?: AbortSignal): Promise<Map<string, string>> {
+  const p = new URLSearchParams();
+  for (const c of collections) p.append('collection', c);
+  // Rounded outwards with a margin: tile coordinates are rounded, and a point on the edge counts.
+  const [w, so, e, n] = bbox;
+  p.set('bbox', [Math.floor(w * 1e5) / 1e5, Math.floor(so * 1e5) / 1e5, Math.ceil(e * 1e5) / 1e5, Math.ceil(n * 1e5) / 1e5].join(','));
+  p.set('limit', '500');
+  const r = await get<TTFeatures>(env, '/tiles/features', p, signal);
+  return new Map(r.features.filter((f) => f.label).map((f) => [f.iri, f.label!]));
+}
