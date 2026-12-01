@@ -1,7 +1,8 @@
 # Moving RINF Atlas to TripleTrail
 
-Status (2026-11-30): steps 1 to 5 are done on the `2.0` branch (PRs #113 to #124); step 6, the
-run on the public data and the switch, is next. The figures come from TripleTrail 0.3.0 and
+Status (2026-12-01): steps 1 to 5 are done on the `2.0` branch (PRs #113 to #124); step 6, the
+run on the public data, is done on TripleTrail 0.3.2 with no blocker left, and the switch is
+next. The figures come from TripleTrail 0.3.0 and
 `main`, on the same 8 PROD infrastructure managers (DE, FR, AT, CH, BE, NL, LU, NO: 616,026
 elements), 4 cores.
 
@@ -312,10 +313,12 @@ one of two forms:
 
    Describe and the graph view from TripleTrail instead of ERA.
 6. Run 2.0 next to 1.x on the public data, compare, switch the public name, and archive 1.x.
-   Due before the switch:
-   - tripletrail#643: uncached tiles of `tunnel` (geometry from its section) take 2 to 8 s
-     even when empty, and 8 at once take the server from 4.3 to 10.8 GB. Opening the app at
-     zoom 5 on all of PROD took its slowest tiles 11 to 22 s and the server to 12.7 GB.
+   Nothing in TripleTrail is due before the switch any more. TripleTrail 0.3.2 fixed the last
+   blocker, tripletrail#643 (measured on all of PROD, 2026-12-01). Uncached `tunnel` tiles,
+   whose geometry comes from their section, now take under 1 ms alone and 1 to 8 ms 8 at once,
+   where they took 2 to 8 s each and 8 at once took the server from 4.3 to 10.8 GB. Opening the
+   app at zoom 5 with the vehicle check on: slowest tile 0.4 s, server at 5.7 GB at most (it
+   was 11 to 22 s and 12.7 GB). Map ready after 495 s, 5.3 GB.
 
    Fixed in TripleTrail 0.3.1 (measured on all of PROD, 2026-11-30): #603, where the zoom-3
    tile now takes 0.3 s instead of 26 s with no memory growth, and #555, where uncached tiles
@@ -352,8 +355,9 @@ one of two forms:
 
 ## Risks
 
-- Uncached tiles of `tunnel` take seconds and GBs (#643); the other collections take
-  milliseconds since 0.3.1 (#555). Repeats come from
+- Uncached tiles take milliseconds since 0.3.1 (#555) and 0.3.2 (#643, the tunnels). A
+  collection whose index the warm-up had no time for gets it right after, in the background;
+  until then its tiles are slower. Repeats come from
   TripleTrail's tile cache, and nginx can cache `/tt/*/tiles/` for 5 minutes. Every update
   empties TripleTrail's tile cache.
 - Warm-up takes about 5 minutes per start on 8 IMs (0.3.0), and the server holds 2.6 GB. On
