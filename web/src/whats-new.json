@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.1",
+    "date": "2026-12-03",
+    "fixed": [
+      "Searching no longer slows the map down: zoomed out, the map shows every feature and the results list the hits, which appear on the map from zoom 8.",
+      "Zoom to this feature in the results moves the map at once."
+    ]
+  },
+  {
     "version": "2.0.0",
     "date": "2026-12-02",
     "new": [
