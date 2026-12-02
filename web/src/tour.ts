@@ -89,7 +89,7 @@ const PAGES: Page[] = [
   ] },
   { title: 'Inspect and share', items: [
     { art: ART.details, title: 'Element details',
-      text: 'See the indexed properties of an element, every triple about it live from ERA, or the same data as a graph.' },
+      text: 'See the indexed properties of an element, every triple about it, or the same data as a graph.' },
     { art: ART.results, title: 'Results and export',
       text: 'The Results tab lists what matches. Export it as CSV, Excel or Turtle, or open it as layers in your GIS.' },
     { art: ART.share, title: 'Share a view',

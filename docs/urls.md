@@ -154,7 +154,9 @@ Both values are URL encoded (`encodeURIComponent`), so IRIs with `#`, `?` or
 `&` survive. `{env}` is the Atlas environment key (`prod`, `uat`). With a
 template set, **Full describe ↗** shows in the Properties tab for the selected
 feature and in the Describe tab for the IRI at the end of the breadcrumb.
-Without one, there is no link.
+Without one, the link opens TripleTrail's own describe page of the resource
+(`/tt/{env}/describe?iri={iri}`, which reads rinf-describe's shapes);
+`ATLAS_DESCRIBE_URL=none` hides it.
 
 ## History
 

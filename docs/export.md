@@ -6,7 +6,7 @@ export exist, both behind **Export…** in the Results panel.
 
 | | Quick export | Full export |
 |---|---|---|
-| What | The facet columns, straight from the index | Every RINF property of each element, resolved from the local copy of ERA's data |
+| What | The facet columns, read from TripleTrail | Every RINF property of each element, resolved from the local copy of ERA's data in TripleTrail |
 | Formats | CSV, Excel | Turtle, N-Triples, JSON-LD; CSV, Excel; GeoJSON, GeoPackage |
 | How | Streamed at once (`GET /api/export`) | A job the worker runs; the link appears when it is ready |
 | Limit | none | `ATLAS_EXPORT_MAX_ENTITIES` (none by default); `ATLAS_EXPORT_QUEUE` jobs at a time |
@@ -18,7 +18,8 @@ and the tables only held the facets.
 ## What a full export contains
 
 For each selected element the worker reads its **resolved description** from
-the mirror of the element's provider graph, hop by hop:
+the element's provider graph in TripleTrail (over SPARQL, that graph as the
+default graph), hop by hop:
 
 - the element's own triples;
 - every **component** it points to that has triples in the same graph (net
@@ -90,30 +91,38 @@ xp:full-OperationalPoint a sh:NodeShape ;
 
 Edit the file, or add your own profile (another `atlas:ExportProfile` with its
 shapes); the worker republishes profiles when the shapes folder changes, like
-facets. Regenerate the full profile after an ontology update with
-`atlas generate-export-profile --force` (it reads the ERA shapes graph of the
-mirror). Annotations are documented in `shapes/atlas.ttl`.
+facets. The full profile was generated from ERA's SHACL shapes (1.x's
+`atlas generate-export-profile`); after an ontology update, edit it or generate
+it again with 1.x. Annotations are documented in `shapes/atlas.ttl`.
 
 ## Running
 
-Export jobs are run by the worker (`atlas run` starts the job runner next to
-the poll loop; `atlas export-jobs [--once]` runs them on their own). Files go
+Export jobs are run by the worker (`atlas run` runs them in a thread pool next
+to the poll loop; `atlas exports` runs the queued ones in the calling process).
+Each job is an `atlas:Export` record in TripleTrail's `atlas` dataset: the api
+writes it, the worker reports progress on it and checks it for a cancel. The
+selection is read from TripleTrail's `/tiles/features` (every filter the map
+has) and geometry from its OGC API, so derived positions (a tunnel on its
+section) come too. Files go
 to the `exports` volume (`ATLAS_EXPORTS`, `/data/exports`), which the api
 mounts read-only to serve downloads. Settings in `.env`:
 
 | Variable | Default | |
 |---|---|---|
-| `ATLAS_EXPORT_WORKERS` | `2` | parallel export jobs (pyoxigraph reads concurrently) |
+| `ATLAS_EXPORT_WORKERS` | `2` | parallel export jobs |
 | `ATLAS_EXPORT_RETENTION_HOURS` | `24` | finished files are deleted after this; the job then shows as expired |
 | `ATLAS_EXPORT_MAX_ENTITIES` | empty | refuse exports of more elements (`413`); empty = no cap |
 | `ATLAS_EXPORT_QUEUE` | `20` | queued + running jobs before `429` |
-| `ATLAS_EXPORT_BATCH` | `500` | features read from the index per batch; progress is reported between batches (the smoke test uses `2`) |
+| `ATLAS_EXPORT_BATCH` | `500` | elements resolved per batch; progress is reported between batches |
 
 The browser remembers its jobs (local storage) and polls them; a job can be
-cancelled or removed from the dialog. `atlas export --env prod --format ttl
---class operational-point [--graph IRI] [--profile full] [--shape long]
-[--parts] [--gzip] [--out file]` writes the same export from the command line,
-for whole datasets or scripted use.
+cancelled or removed from the dialog.
+
+On all of PROD: sections of line as GeoPackage in 281 s (222 MB), operational
+points as CSV in 182 s (716 MB, most of it `era:digitalSchematicOverview`
+literals of up to 24 MB) and running tracks as GeoJSON in 67 minutes (1.5 GB).
+Exports page whole classes for their geometry (tripletrail#592), so a small
+selection of a large class still reads all of it.
 
 API: `POST /api/exports`, `GET /api/exports/{id}`, `/download`, `/recipe`,
 `DELETE /api/exports/{id}`, `GET /api/exports/profiles` in [api.md](api.md#exports).

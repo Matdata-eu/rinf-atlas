@@ -1,14 +1,18 @@
 # Moving RINF Atlas to TripleTrail
 
-Status (2026-12-01): steps 1 to 5 are done on the `2.0` branch (PRs #113 to #124); step 6, the
-run on the public data, is done on TripleTrail 0.3.2 with no blocker left, and the switch is
-next. The figures come from TripleTrail 0.3.0 and
-`main`, on the same 8 PROD infrastructure managers (DE, FR, AT, CH, BE, NL, LU, NO: 616,026
-elements), 4 cores.
+Status (2026-12-02): done. RINF Atlas 2.0.0 runs on TripleTrail 0.3.2 alone; the PostGIS
+and Oxigraph code was removed before the release and lives on in the `1.x` branch. This
+document is kept as the record of the move: what was planned, what was built in each step and
+what was measured. Names below are those of the time: `docker-compose.2.yml` is now
+`docker-compose.yml` (with `ATLAS_PORT`, not `ATLAS2_PORT`), `tests/smoke2.sh` is
+`tests/smoke.sh`, the browser tests of `web/e2e2` are in `web/e2e`, and the `atlas2` command is
+`atlas` (`atlas2` still works). The early figures come from TripleTrail 0.3.0 and 1.x's `main`,
+on the same 8 PROD infrastructure managers (DE, FR, AT, CH, BE, NL, LU, NO: 616,026 elements),
+4 cores.
 
 ## Goal
 
-Today the atlas keeps the data twice and serves it with its own code:
+In 1.x the atlas kept the data twice and served it with its own code:
 - the worker mirrors every ERA graph in an embedded Oxigraph store;
 - it extracts every element into PostGIS;
 - FastAPI answers facets, search, tiles, colouring, extent, feature details and OGC API Features

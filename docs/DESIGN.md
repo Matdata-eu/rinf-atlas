@@ -1,19 +1,30 @@
 # RINF Atlas: design notes
 
+> **2.0.** These notes were written while building 1.x, which indexed ERA's
+> data into PostGIS from a local Oxigraph mirror. Since 2.0 the data lives in
+> [TripleTrail](https://github.com/Matdata-eu/tripletrail) instead: see
+> [architecture.md](architecture.md) for how 2.0 is built and
+> [tripletrail-migration.md](tripletrail-migration.md) for the move and its
+> measurements. "Architecture as built" and the storage details below describe
+> 1.x (the [`1.x` branch](https://github.com/Matdata-eu/rinf-atlas/tree/1.x));
+> the facets, the vehicle check rules, the views and the data quality checks
+> carried over unchanged.
+
 ## Goals and constraints
 1. Ingest per environment (UAT and PROD): only new or changed named graphs are
-   downloaded, and every `era:InfrastructureElement` subclass is indexed into
-   PostGIS.
+   downloaded, and every `era:InfrastructureElement` subclass is on the map
+   (2.0: in TripleTrail; 1.x: indexed into PostGIS).
 2. Facets come from user-editable SHACL in `shapes/` (starter shapes generated
    from the ontology and the real data). Changing a shape re-indexes
    automatically.
-3. FastAPI serves facets, search and MVT tiles from PostGIS; a TypeScript and
-   MapLibre frontend in `web/`.
+3. Facets, search and vector tiles come from TripleTrail's map API (1.x:
+   FastAPI over PostGIS); a TypeScript and MapLibre frontend in `web/`.
 4. One `docker-compose.yml` with a scheduled poll; no Kubernetes.
 
 Search, facets and the map never query ERA's SPARQL endpoint live (speed).
-Only describing an entity and the graph traversal built on it go live, in the
-style of the yasgui graph and geo plugins.
+In 1.x, describing an entity and the graph traversal built on it went live, in
+the style of the yasgui graph and geo plugins; 2.0 reads them from TripleTrail
+as well.
 
 ## ERA endpoints (verified 2026-10-14)
 | | PROD | UAT |
@@ -36,7 +47,7 @@ vocabularies in `/graph/rinf/ontology`, `/graph/rinf/skos`,
 streams one graph fast (100 MB in ~10 s); `GET {repo}/size?context=<g>` gives
 its triple count.
 
-## Architecture as built
+## Architecture as built (1.x)
 Services: `db` (postgis/postgis:16-3.4), `worker` (Python, `atlas` CLI),
 `api` (FastAPI, MVT via `ST_AsMVT`, so no Martin container: tiles depend on
 the full query state, which Martin's table sources can't express), `web`
