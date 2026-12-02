@@ -42,6 +42,9 @@ export const ZOOM_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-h
 export function zoomToFeature(iri: string, fallback?: [number, number]) {
   if (store.get().selected === iri && feature) { zoomNow(feature.geometry, fallback); return; }
   zoomWanted = { iri, fallback };
+  // Move at once to the position the results list knows: the feature (and its geometry) can take
+  // seconds while TripleTrail is busy drawing tiles, and the button seemed to do nothing.
+  if (fallback) flyTo(...fallback);
   store.set({ selected: iri }); // open() fits the map once the feature has loaded
 }
 
