@@ -173,8 +173,10 @@ async function openScorecard() {
 }
 
 const pct = (n: number, d: number) => (d > 0 ? `${Math.round((100 * n) / d)} %` : '–');
-const amount = (c: ScorecardCell) => (unit === 'km' ? c.km : c.count);
-const amountText = (n: number) => (unit === 'km' ? `${fmt.format(Math.round(n))} km` : fmt.format(n));
+/** The measure shown: kilometres, unless the API has no lengths (2.0 before tripletrail#591). */
+const shown = (): 'km' | 'count' => (card && card.total.km == null ? 'count' : unit);
+const amount = (c: ScorecardCell) => (shown() === 'km' ? c.km ?? 0 : c.count);
+const amountText = (n: number) => (shown() === 'km' ? `${fmt.format(Math.round(n))} km` : fmt.format(n));
 
 function cell(r: Record<CheckResult | 'not_applicable', ScorecardCell>): HTMLElement {
   const res = ['meets', 'no_data', 'fails'] as const;
@@ -201,17 +203,17 @@ function renderScorecard(v: ViewMeta, msg?: string) {
   const units = h('div', { class: 'seg', role: 'group', 'aria-label': 'Measure' },
     ...(['km', 'count'] as const).map((u) => h('button', { type: 'button', 'aria-pressed': String(unit === u),
       class: 'seg-btn', onclick: () => { unit = u; renderScorecard(v); } }, u === 'km' ? 'Kilometres' : 'Number')));
-  const row = (g: { value: TermValue | null; label: string | null; count: number; km: number; checks: Scorecard['total']['checks'] }, total = false) => {
+  const row = (g: { value: TermValue | null; label: string | null; count: number; km: number | null; checks: Scorecard['total']['checks'] }, total = false) => {
     const name = total ? 'All' : g.value == null ? `No ${label.toLowerCase()} declared` : g.label ?? String(g.value);
     const th = h('th', { scope: 'row' }, total || g.value == null ? name : h('button', { type: 'button', class: 'link', title: `Show only ${name} on the map`,
-      onclick: () => { dlg.close(); void setGroup(v, g.value); } }, name), h('small', { class: 'muted' }, ` ${amountText(unit === 'km' ? g.km : g.count)}`));
+      onclick: () => { dlg.close(); void setGroup(v, g.value); } }, name), h('small', { class: 'muted' }, ` ${amountText(shown() === 'km' ? g.km ?? 0 : g.count)}`));
     return h('tr', { class: total ? 'sc-total' : '' }, th, ...c.keys.map((k) => cell(g.checks[k])));
   };
   const table = h('table', { class: 'ds-table sc-table' },
     h('thead', {}, h('tr', {}, h('th', {}, label), ...checks.map((x) => h('th', { title: x.comment ?? '' }, x.label,
       x.deadline ? h('small', { class: 'muted sc-deadline' }, x.deadline) : '')))),
     h('tbody', {}, ...c.groups.map((g) => row(g)), row({ ...c.total, value: null, label: null }, true)));
-  const legend = h('p', { class: 'muted small sc-legend' }, 'Share of the ', unit === 'km' ? 'length' : 'number',
+  const legend = h('p', { class: 'muted small sc-legend' }, 'Share of the ', shown() === 'km' ? 'length' : 'number',
     ` of ${c.classes.map(classLabel).join(', ').toLowerCase()} the requirement applies to that meets it. Bar: `,
     ...(['meets', 'no_data', 'fails'] as const).flatMap((k) => [h('span', { class: 'compat-swatch', style: `background:${CHECK_COLOURS[k]}` }), ` ${RESULT_TEXT[k].toLowerCase()} `]),
     v.section_class ? `. A section of line meets a requirement when one of its tracks does.` : '.');
@@ -219,7 +221,7 @@ function renderScorecard(v: ViewMeta, msg?: string) {
     h('ul', {}, ...v.checks.map((x) => h('li', {}, h('b', {}, x.label), x.deadline ? ` (${x.deadline})` : '', x.comment ? `: ${x.comment}` : ''))));
   const filtered = Object.entries(s.filters).some(([k, f]) => k !== v.group_by && !isFilterEmpty(f)) || s.q || s.graphs.length;
   dlg.replaceChildren(head,
-    h('div', { class: 'dlg-tools' }, units,
+    h('div', { class: 'dlg-tools' }, c.total.km == null ? null : units,
       h('button', { type: 'button', class: 'btn btn-small', onclick: () => downloadCsv(v, checks) }, 'Download CSV'),
       filtered ? h('span', { class: 'muted small' }, 'For the current filters.') : null),
     h('div', { class: 'dlg-scroll' }, legend, table, notes));

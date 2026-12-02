@@ -66,7 +66,7 @@ export function openHelp() {
           [b('Open in GIS'), ' copies a URL to load the results as layers in QGIS or ArcGIS.']),
         section('Element details', false,
           [b('Properties'), ': the indexed values. Links open the related element.'],
-          [b('Describe'), ': every triple about the element, fetched live from ERA. Click an IRI to follow it; use ',
+          [b('Describe'), ': every triple about the element, from the local copy of ERA’s data. Click an IRI to follow it; use ',
             b('Back'), ' and ', b('Forward'), ' (or ', k('Alt'), '+', k('←'), ' / ', k('→'), ') to retrace your steps.'],
           [b('Graph'), ': the same data as a network. Double-click a node to expand it.'],
           [k('Ctrl'), '+click (', k('⌘'), '+click on a Mac) on the map opens an element straight in Describe.']),

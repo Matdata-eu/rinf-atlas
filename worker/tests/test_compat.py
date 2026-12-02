@@ -109,11 +109,6 @@ def test_compiled_sql_has_one_param_per_placeholder():
     for c in checks:
         assert c.sql.count("%s") == len(c.params)
     assert checks[2].params[-1] == "$[*] ? (@ < 400.0)"
-    for one in (None, "http://sol/1"):
-        sql, params = cx.status_sql(CDEF, checks, "prod", one)
-        assert sql.count("%s") == len(params)
-    sql, params = cx.track_detail_sql(CDEF, [c for c in checks if c.applies_to == "track"], "prod", "http://sol/1")
-    assert sql.count("%s") == len(params)
 
 
 @pytest.mark.parametrize("profile", [{"l": "abc"}, {"l": [1, 2]}, {"l": True}, {"g": [1]}, {"x": ["yes"]}])
@@ -187,10 +182,6 @@ def test_bi_mode_vehicle_is_compatible_with_any_electrified_track():
     assert cx.effective(e, cx.FAIL) == cx.OK and cx.effective(g, cx.FAIL) == cx.FAIL
     # the comparison itself is kept, for explaining why the track would not match
     assert e.sql.endswith(f"ELSE {cx.FAIL} END")
-    # the section status only depends on the other characteristics
-    cdef = {"section_class": "sol", "track_classes": ["track"]}
-    sql, params = cx.status_sql(cdef, [e, h, g], "prod")
-    assert sql.count("%s") == len(params) and "es" not in params and "height" not in params
     # only "not electrified": still compatible everywhere for these rules
     (e,), _ = cx.compile_profile(ELEC, {"e": [NONE]})
     assert e.bypass
@@ -292,3 +283,11 @@ def test_implied_value_is_pooled_with_the_track_values():
     assert c.sql.count("%s") == len(c.params) and ["na", "http://etcs", '"http://N"'] == c.params[1:4]
     assert cx.implied_values(rule, {"na": ["http://etcs"]}) == ["http://N"]
     assert cx.implied_values(rule, {"na": ["http://other"]}) == []
+
+
+def test_defs_carry_record_fields_for_the_2_0_vehicle_check():
+    from atlas.defs import defs
+    d = defs(load_shapes(ROOT / "shapes"))
+    rec = next(f for f in d["facets"] if f["key"] == "trackLoadCapability" and f["class"] == "running-track")
+    assert {x["name"] for x in rec["fields"]} == {"category", "speed"}
+    assert all(f["fields"] is None for f in d["facets"] if f["kind"] != "record")

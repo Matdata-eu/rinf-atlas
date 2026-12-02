@@ -87,24 +87,25 @@ class Settings:
     envs: dict[str, Env]
     provider_graph_pattern: str
     poll_interval_minutes: float
-    database_url: str
     shapes_dir: Path
-    mirror_dir: Path
     tmp_dir: Path
     quality: Quality = field(default_factory=Quality)
     shapes_cache: Path = Path("/data/shapes-cache")
     # Export jobs (docs/export.md): where the files go (a volume shared with the api
     # container), how many run at once, how long a finished file is kept.
     export_dir: Path = Path("/data/exports")
+    # shacl-report's HTML viewer of each validation report, gzipped (a volume the api reads).
+    report_dir: Path = Path("/data/reports")
     export_workers: int = 2
     export_retention_hours: float = 24
     # Features per batch an export reads from the index (small values are for tests).
     export_batch: int = 500
     eratv: "Eratv" = field(default_factory=lambda: Eratv())
-    # TripleTrail server kept in step with the mirror (docs/tripletrail-migration.md: for comparing while 2.0 is built):
-    # empty = off. Each environment is the dataset of its key on that server.
+    # The TripleTrail server (ATLAS_TRIPLETRAIL_URL). Each environment is the dataset of its key on it.
     tripletrail_url: str = ""
     tripletrail_token: str = ""
+    # The TripleTrail dataset that holds the app's own state (atlas.state).
+    state_dataset: str = "atlas"
 
     def env(self, key: str) -> Env:
         if key not in self.envs:
@@ -160,18 +161,18 @@ def settings() -> Settings:
         envs=envs,
         provider_graph_pattern=raw.get("provider_graph_pattern", r"^http://data\.europa\.eu/949/graph/[A-Z0-9]{4}$"),
         poll_interval_minutes=float(os.environ.get("ATLAS_POLL_MINUTES", raw.get("poll_interval_minutes", 30))),
-        database_url=os.environ.get("DATABASE_URL", "postgresql://atlas:atlas@db:5432/atlas"),
         shapes_dir=Path(os.environ.get("ATLAS_SHAPES", "/app/shapes")),
-        mirror_dir=Path(os.environ.get("ATLAS_MIRROR", "/data/mirror")),
         tmp_dir=Path(os.environ.get("ATLAS_TMP", "/data/tmp")),
         quality=quality,
         shapes_cache=Path(os.environ.get("ATLAS_SHAPES_CACHE", "/data/shapes-cache")),
         export_dir=Path(os.environ.get("ATLAS_EXPORTS", "/data/exports")),
+        report_dir=Path(os.environ.get("ATLAS_REPORTS", "/data/reports")),
         export_workers=int(os.environ.get("ATLAS_EXPORT_WORKERS") or 2),
         export_retention_hours=float(os.environ.get("ATLAS_EXPORT_RETENTION_HOURS") or 24),
         export_batch=max(1, int(os.environ.get("ATLAS_EXPORT_BATCH") or 500)),
         tripletrail_url=os.environ.get("ATLAS_TRIPLETRAIL_URL", "").strip() or str(raw.get("tripletrail_url") or ""),
         tripletrail_token=os.environ.get("ATLAS_TRIPLETRAIL_TOKEN", "").strip(),
+        state_dataset=os.environ.get("ATLAS_STATE_DATASET", "").strip() or "atlas",
         eratv=Eratv(
             enabled=_flag(os.environ.get("ATLAS_ERATV"), bool((raw.get("eratv") or {}).get("enabled", False))),
             base_url=os.environ.get("ATLAS_ERATV_URL") or (raw.get("eratv") or {}).get("base_url") or Eratv.base_url,

@@ -1,0 +1,633 @@
+"""RINF Atlas 2.0 HTTP API, on TripleTrail alone (docs/tripletrail-migration.md).
+
+The map, facets, search, results list, extent and OGC API are TripleTrail's own (the web app
+calls them under `/tt/`). This API answers what TripleTrail does not, from TripleTrail:
+- the app's state in the dataset `atlas` (worker/atlas/state.py): datasets, their validation,
+  the compiled facet shapes (setting `defs`, worker/atlas/defs.py);
+- the validation reports in each environment's dataset (`urn:atlas:quality:{graph}`);
+- describe, from the environment's own dataset instead of ERA's SPARQL endpoint.
+
+Same paths and answers as 1.x (docs/api.md) for what is ported so far: health, envs, meta,
+datasets, quality summary / report / shapes, shapes, describe. The vehicle check, line profile,
+scorecard, exports, ERATV and extra layers follow.
+"""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import logging
+import os
+import re
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import quote
+
+import httpx
+import yaml
+from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi.middleware.gzip import GZipMiddleware
+
+CONFIG = Path(os.environ.get("ATLAS_CONFIG", "/app/config/environments.yaml"))
+SHAPES_DIR = Path(os.environ.get("ATLAS_SHAPES", "/app/shapes"))
+TT_URL = os.environ.get("ATLAS_TRIPLETRAIL_URL", "http://tripletrail:7878").rstrip("/")
+STATE = os.environ.get("ATLAS_STATE_DATASET", "").strip() or "atlas"
+# Writes (the export records) need TripleTrail's update token when the server has one.
+TT_TOKEN = os.environ.get("ATLAS_TRIPLETRAIL_TOKEN", "").strip()
+# shacl-report's HTML viewers of the validation reports, written by the worker (a shared volume).
+REPORT_DIR = Path(os.environ.get("ATLAS_REPORTS", "/data/reports"))
+SHACL_REPORT_URL = os.environ.get("ATLAS_SHACL_REPORT_URL", "https://shacl-report.matdata.eu/").strip() or None
+# "Full describe" links: by default TripleTrail's own describe page of the IRI (through the web app's /tt/).
+# Where browsers reach TripleTrail's read-only map API (the web's nginx proxies /tt/ to it).
+TT_PUBLIC = os.environ.get("ATLAS_TRIPLETRAIL_PUBLIC_URL", "/tt").rstrip("/")
+# "Full describe": TripleTrail's describe pages unless ATLAS_DESCRIBE_URL names another template.
+# Empty (as in 1.x's .env.example) keeps TripleTrail's; `none` hides the link.
+_describe = os.environ.get("ATLAS_DESCRIBE_URL", "").strip() or TT_PUBLIC + "/{env}/describe?iri={iri}"
+DESCRIBE_URL = None if _describe.lower() == "none" else _describe
+
+ATLAS = "https://rinf-atlas.matdata.eu/ns#"
+SH = "http://www.w3.org/ns/shacl#"
+XSD = "http://www.w3.org/2001/XMLSchema#"
+RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
+SKOS_PREF = "http://www.w3.org/2004/02/skos/core#prefLabel"
+HIDDEN_KINDS = ("text", "link", "record")
+CHECK_RESULTS = {"meets": ATLAS + "Meets", "no_data": ATLAS + "NoData", "fails": ATLAS + "DoesNotMeet"}
+SEVERITY_NAME = {SH + "Violation": "violation", SH + "Warning": "warning", SH + "Info": "info"}
+QA_PREFIX = "urn:atlas:quality:"
+# Describe reads the data, not the validation reports about it (urn:atlas:quality and urn:atlas:quality:{graph}).
+NOT_REPORTS = 'FILTER(!STRSTARTS(STR(?g), "urn:atlas:quality"))'
+
+log = logging.getLogger("atlas.api2")
+_envs: dict[str, dict] = {}
+_http: httpx.Client | None = None
+_cache: dict = {}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global _http
+    raw = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
+    enabled = [s.strip().lower() for s in os.environ.get("ATLAS_ENVS", "").split(",") if s.strip()]
+    for k, e in (raw.get("environments") or {}).items():
+        if not enabled or k.lower() in enabled:
+            _envs[k] = e
+    if not _envs:
+        raise RuntimeError(f"ATLAS_ENVS={os.environ.get('ATLAS_ENVS')!r} matches no environment in environments.yaml")
+    _http = httpx.Client(timeout=httpx.Timeout(10, read=120))
+    yield
+    _http.close()
+
+
+app = FastAPI(title="RINF Atlas API", version="2.0.0-dev", lifespan=lifespan,
+              docs_url="/api/docs", openapi_url="/api/openapi.json")
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+
+# --- TripleTrail -------------------------------------------------------------------------------
+def select(dataset: str, query: str) -> list[dict]:
+    try:
+        r = _http.post(f"{TT_URL}/{dataset}/query", content=query.encode(),
+                       headers={"Content-Type": "application/sparql-query",
+                                "Accept": "application/sparql-results+json"})
+        r.raise_for_status()
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"TripleTrail: {e}")
+    return r.json()["results"]["bindings"]
+
+
+_TSV_ESC = {"t": "\t", "n": "\n", "r": "\r", "b": "\b", "f": "\f", '"': '"', "'": "'", "\\": "\\"}
+_BARE_INT = re.compile(r"[+-]?\d+")
+_BARE_DEC = re.compile(r"[+-]?\d*\.\d+")
+
+
+def _tsv_term(t: str) -> dict | None:
+    """One SPARQL TSV term as a JSON results binding ({type, value, datatype?})."""
+    if not t:
+        return None
+    if t[0] == "<":
+        return {"type": "uri", "value": t[1:-1]}
+    if t.startswith("_:"):
+        return {"type": "bnode", "value": t[2:]}
+    if t[0] == '"':
+        end = t.rfind('"')
+        raw, rest = t[1:end], t[end + 1:]
+        if "\\" in raw:
+            out, i = [], 0
+            while i < len(raw):
+                c = raw[i]
+                if c == "\\" and i + 1 < len(raw):
+                    n = raw[i + 1]
+                    if n in "uU":
+                        w = 4 if n == "u" else 8
+                        out.append(chr(int(raw[i + 2:i + 2 + w], 16)))
+                        i += 2 + w
+                        continue
+                    out.append(_TSV_ESC.get(n, n))
+                    i += 2
+                    continue
+                out.append(c)
+                i += 1
+            raw = "".join(out)
+        b = {"type": "literal", "value": raw}
+        if rest.startswith("^^<"):
+            b["datatype"] = rest[3:-1]
+        elif rest.startswith("@"):
+            b["xml:lang"] = rest[1:]
+        return b
+    if t in ("true", "false"):
+        return {"type": "literal", "value": t, "datatype": XSD + "boolean"}
+    dt = "integer" if _BARE_INT.fullmatch(t) else "decimal" if _BARE_DEC.fullmatch(t) else "double"
+    return {"type": "literal", "value": t, "datatype": XSD + dt}
+
+
+def select_rows(dataset: str, query: str):
+    """The rows of a SELECT as dicts of bindings (as select()), streamed from TripleTrail's TSV:
+    for large results, which then never sit in memory as one JSON document."""
+    try:
+        with _http.stream("POST", f"{TT_URL}/{dataset}/query", content=query.encode(),
+                          headers={"Content-Type": "application/sparql-query",
+                                   "Accept": "text/tab-separated-values"}) as r:
+            r.raise_for_status()
+            lines = r.iter_lines()
+            head = [h.lstrip("?$") for h in next(lines, "").split("\t")]
+            for line in lines:
+                if not line:
+                    continue
+                row = {}
+                for k, t in zip(head, line.split("\t")):
+                    b = _tsv_term(t)
+                    if b is not None:
+                        row[k] = b
+                yield row
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"TripleTrail: {e}")
+
+
+def update(dataset: str, query: str) -> None:
+    """A SPARQL update (the api writes only export records in the `atlas` dataset)."""
+    headers = {"Content-Type": "application/sparql-update"}
+    if TT_TOKEN:
+        headers["Authorization"] = f"Bearer {TT_TOKEN}"
+    try:
+        r = _http.post(f"{TT_URL}/{dataset}/update", content=query.encode(), headers=headers)
+        r.raise_for_status()
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"TripleTrail: {e}")
+
+
+def value(b: dict | None):
+    if not b:
+        return None
+    v, dt = b["value"], b.get("datatype", "")
+    if dt in (XSD + "integer", XSD + "long", XSD + "int"):
+        return int(v)
+    return v
+
+
+def lit(s: str) -> str:
+    return json.dumps(s)  # a JSON string is a valid SPARQL string literal
+
+
+def iri_ok(iri: str) -> str:
+    if not iri or any(c in iri for c in '<>" {}|\\^`\n'):
+        raise HTTPException(400, "invalid IRI")
+    return iri
+
+
+def _env(key: str) -> dict:
+    if key not in _envs:
+        raise HTTPException(404, f"unknown environment {key!r}")
+    return _envs[key]
+
+
+def cached(key, seconds: float, fn):
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] < seconds:
+        return hit[1]
+    v = fn()
+    if len(_cache) > 2000:
+        _cache.clear()
+    _cache[key] = (time.time(), v)
+    return v
+
+
+# --- the atlas dataset --------------------------------------------------------------------------
+DATASET_FIELDS = {
+    "graph": "graph", "kind": "kind", "title": "http://purl.org/dc/terms/title", "provider": "provider",
+    "country": "country", "modified": "http://purl.org/dc/terms/modified", "dataset_id": "datasetId",
+    "file_name": "fileName", "triples": "triples", "fingerprint": "fingerprint", "status": "status",
+    "error": "error", "ingested_at": "ingestedAt", "qa_status": "qaStatus", "qa_violations": "qaViolations",
+    "qa_warnings": "qaWarnings", "qa_infos": "qaInfos", "qa_note": "qaNote", "qa_shapes": "qaShapes",
+    "qa_at": "qaAt",
+}
+
+
+def _prop(p: str) -> str:
+    return f"<{p}>" if p.startswith("http") else f"<{ATLAS}{p}>"
+
+
+def datasets_of(env: str) -> list[dict]:
+    opt = " ".join(f"OPTIONAL {{ ?d {_prop(p)} ?{k} }}" for k, p in DATASET_FIELDS.items() if k != "graph")
+    rows = select(STATE, f"""SELECT ?graph {' '.join('?' + k for k in DATASET_FIELDS if k != 'graph')} WHERE {{
+  ?d a <http://www.w3.org/ns/dcat#Dataset> ; <{ATLAS}env> {lit(env)} ; <{ATLAS}graph> ?graph . {opt} }}""")
+    return [{k: value(r.get(k)) for k in DATASET_FIELDS} for r in rows]
+
+
+def setting(env: str, key: str) -> str | None:
+    rows = select(STATE, f"""SELECT ?v WHERE {{ ?s a <{ATLAS}Setting> ; <{ATLAS}env> {lit(env)} ;
+  <{ATLAS}key> {lit(key)} ; <{ATLAS}value> ?v }} LIMIT 1""")
+    return rows[0]["v"]["value"] if rows else None
+
+
+def defs(env: str) -> dict:
+    """The compiled facet shapes the worker installed (worker/atlas/defs.py), cached for a few seconds."""
+    def load():
+        raw = setting(env, "defs")
+        if not raw:
+            raise HTTPException(503, f"the worker has not installed the shapes of {env!r} yet")
+        return json.loads(raw)
+    return cached(("defs", env), 10, load)
+
+
+def last_check(env: str) -> str | None:
+    rows = select(STATE, f"""SELECT (MAX(?t) AS ?last) WHERE {{ ?r a <{ATLAS}IngestRun> ; <{ATLAS}env> {lit(env)} ;
+  <{ATLAS}finishedAt> ?t }}""")
+    return value(rows[0].get("last")) if rows else None
+
+
+# --- endpoints ----------------------------------------------------------------------------------
+@app.get("/api/health")
+def health():
+    try:
+        r = _http.get(f"{TT_URL}/$/ready")
+        ok = r.status_code == 200 and STATE in (r.json().get("datasets") or {})
+    except (httpx.HTTPError, ValueError):
+        ok = False
+    if not ok:
+        raise HTTPException(503, "TripleTrail is not ready")
+    return {"ok": True}
+
+
+def describe_url(e: dict) -> str | None:
+    if "describe_url" in e:
+        return (e["describe_url"] or "").strip() or None
+    return DESCRIBE_URL
+
+
+@app.get("/api/envs")
+def envs():
+    return [{"key": k, "label": e.get("label", k.upper()), "sparql": e["sparql"],
+             "portal": e.get("portal"), "describe_url": describe_url(e), "default": bool(e.get("default")),
+             "tripletrail": f"{TT_PUBLIC}/{k}"}
+            for k, e in _envs.items()]
+
+
+def class_counts(env: str, classes: list[str]) -> dict[str, int]:
+    """Features per class, located or not, from TripleTrail's unfiltered facets (precomputed there)."""
+    if not classes:
+        return {}
+    try:
+        r = _http.get(f"{TT_URL}/{env}/tiles/facets", params=[("collection", c) for c in classes])
+        r.raise_for_status()
+    except httpx.HTTPError as e:  # e.g. shapes not installed yet: the classes, without counts
+        log.warning("%s class counts from TripleTrail: %s", env, e)
+        return {}
+    return {c["collection"]: (c.get("features") or 0) + (c.get("unlocated") or 0)
+            for c in r.json().get("collections", [])}
+
+
+@app.get("/api/meta")
+def meta(env: str):
+    _env(env)
+    d = defs(env)
+    counts = cached(("counts", env), 60, lambda: class_counts(env, [c["class"] for c in d["classes"]]))
+    ds = [r for r in datasets_of(env) if r["kind"] == "provider" and r["status"] != "removed"]
+    loaded = [r for r in ds if r["status"] == "loaded"]
+    return {
+        "classes": [{"class": c["class"], "class_iri": c["class_iri"], "label": c["label"], "color": c["color"],
+                     "geometry": c["geometry"], "min_zoom": c["min_zoom"], "draw_order": c.get("draw_order"),
+                     "count": counts.get(c["class"], 0)} for c in d["classes"]],
+        "facets": [{"key": f["key"], "class": f["class"], "label": f["label"], "kind": f["kind"],
+                    "datatype": f["datatype"], "unit": f["unit"], "position": f["position"],
+                    "color_by": f.get("color_by")}
+                   for f in d["facets"] if f["kind"] not in HIDDEN_KINDS],
+        "views": d["views"],
+        "check_results": CHECK_RESULTS,
+        "limits": {"export_max": None},
+        "datasets": {"total": len(ds), "loaded": len(loaded), "failed": sum(r["status"] == "failed" for r in ds),
+                     "pending": sum(r["status"] in ("pending", "loading") for r in ds),
+                     "last_ingest": max((r["ingested_at"] for r in ds if r["ingested_at"]), default=None),
+                     "last_check": last_check(env)},
+        "quality": quality_meta(env, d, ds),
+    }
+
+
+def quality_meta(env: str, d: dict, ds: list[dict]) -> dict:
+    checked = [r for r in ds if r["qa_status"] not in (None, "skipped", "failed")]
+    q = _envs[env].get("quality") or {}
+    return {"enabled": any(f["key"] == "quality" for f in d["facets"]), "validated": len(checked),
+            "violations": sum(r["qa_violations"] or 0 for r in ds), "warnings": sum(r["qa_warnings"] or 0 for r in ds),
+            "infos": sum(r["qa_infos"] or 0 for r in ds),
+            "too_large": sum((r["qa_note"] or "").startswith("not validated: too large") for r in ds),
+            "checked_at": max((r["qa_at"] for r in ds if r["qa_at"]), default=None),
+            "shapes": next((r["qa_shapes"] for r in ds if r["qa_shapes"]), None),
+            "shapes_graph": q.get("shapes_graph"), "shacl_report_url": SHACL_REPORT_URL}
+
+
+@app.get("/api/datasets")
+def datasets(env: str):
+    _env(env)
+    out = []
+    for r in (r for r in datasets_of(env) if r["kind"] == "provider"):
+        q = {k[3:]: r.pop(k) for k in list(r) if k.startswith("qa_")}
+        r.pop("fingerprint", None)
+        r.pop("kind", None)
+        r["graph_iri"] = r.pop("graph")
+        r["quality"] = {"status": q["status"], "violations": q["violations"], "warnings": q["warnings"],
+                        "infos": q["infos"], "checked_at": q["at"], "note": q["note"], "shapes": q["shapes"],
+                        "report": q["status"] not in (None, "skipped", "failed"),
+                        "html": html_report(env, r["graph_iri"]).is_file()}
+        out.append(r)
+    out.sort(key=lambda r: r["modified"] or "", reverse=True)  # newest first, as 1.x
+    return out
+
+
+@app.get("/api/quality/summary")
+def quality_summary(env: str, graph: str, limit: int = Query(50, ge=1, le=500)):
+    """Results per shape and constraint for one dataset, most frequent first."""
+    _env(env)
+    g = QA_PREFIX + iri_ok(graph)
+    rows = select(env, f"""SELECT ?shape ?component ?severity (COUNT(?r) AS ?n) (SAMPLE(?m) AS ?message) WHERE {{
+  GRAPH <{g}> {{ ?r a <{SH}ValidationResult> ; <{SH}resultSeverity> ?severity ;
+                 <{SH}sourceConstraintComponent> ?component .
+                 OPTIONAL {{ ?r <{SH}sourceShape> ?shape }} OPTIONAL {{ ?r <{SH}resultMessage> ?m }} }} }}
+GROUP BY ?shape ?component ?severity ORDER BY DESC(?n) LIMIT {int(limit) * 3}""")
+    rank = {"violation": 3, "warning": 2, "info": 1}
+    out = [{"shape": value(r.get("shape")), "component": value(r.get("component")),
+            "severity": SEVERITY_NAME.get(value(r.get("severity")), "info"), "count": value(r.get("n")),
+            "message": value(r.get("message"))} for r in rows]
+    out.sort(key=lambda x: (-rank[x["severity"]], -x["count"], x["shape"] or ""))
+    return out[:limit]
+
+
+def _code(graph: str) -> str:
+    return "".join(c for c in graph.rstrip("/").rsplit("/", 1)[-1] if c.isalnum() or c in "-_") or "dataset"
+
+
+def _graph_turtle(env: str, graph: str) -> bytes | None:
+    try:
+        r = _http.get(f"{TT_URL}/{env}/data", params={"graph": graph}, headers={"Accept": "text/turtle"})
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"TripleTrail: {e}")
+    if r.status_code == 404:
+        return None
+    if r.status_code >= 400:
+        raise HTTPException(502, f"TripleTrail: {r.status_code}")
+    return r.content
+
+
+def html_report(env: str, graph: str) -> Path:
+    """The worker's gzipped shacl-report viewer of a graph's report (worker/atlas/quality2.py html_path)."""
+    return REPORT_DIR / env / f"{hashlib.sha256(graph.encode()).hexdigest()[:32]}.html.gz"
+
+
+@app.get("/api/quality/report")
+def quality_report(env: str, graph: str, format: str = Query("ttl", pattern="^(ttl|html)$"), download: bool = False):
+    """The dataset's sh:ValidationReport (Turtle), or shacl-report's HTML viewer of it."""
+    _env(env)
+    name = f"rinf-atlas-{env}-{_code(graph)}-shacl-report"
+    if format == "html":
+        path = html_report(env, iri_ok(graph))
+        if not path.is_file():
+            raise HTTPException(404, "no HTML report for this dataset (too many results, or shacl-report not installed)")
+        # Inline, in a sandbox: the page is generated by shacl-report from data published by others.
+        # The sandbox has an opaque origin without web storage, which YASGUI needs (#96).
+        headers = {"Content-Security-Policy": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox "
+                                              "allow-downloads allow-modals allow-forms"}
+        if download:
+            headers["Content-Disposition"] = f'attachment; filename="{name}.html"'
+        return Response(with_storage_shim(gzip.decompress(path.read_bytes())), media_type="text/html; charset=utf-8",
+                        headers=headers)
+    body = _graph_turtle(env, QA_PREFIX + iri_ok(graph))
+    if not body:
+        raise HTTPException(404, "no validation report for this dataset")
+    return Response(body, media_type="text/turtle; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}.ttl"'})
+
+
+@app.get("/api/quality/shapes")
+def quality_shapes(env: str):
+    """ERA's SHACL shapes graph the datasets were validated with (Turtle)."""
+    e = _env(env)
+    g = (e.get("quality") or {}).get("shapes_graph") or "http://data.europa.eu/949/graph/rinf/shacl"
+    body = _graph_turtle(env, g)
+    if not body:
+        raise HTTPException(404, "shapes not loaded yet")
+    return Response(body, media_type="text/turtle; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="era-shacl-shapes-{env}.ttl"'})
+
+
+@app.get("/api/shapes")
+def shapes(env: str | None = None):
+    """The facet shapes this instance was configured with (shapes/), and the classes each file defines."""
+    d = defs(env or next(iter(_envs)))
+    by_file: dict[str, list[dict]] = {}
+    for c in d["classes"]:
+        if c.get("shape_file"):
+            by_file.setdefault(c["shape_file"], []).append({"class": c["class"], "label": c["label"]})
+    return [{"name": n, "size": size, "classes": by_file.get(n, [])} for n, size in sorted(d["files"].items())]
+
+
+@app.get("/api/shapes/file")
+def shape_file(name: str, download: bool = False):
+    """One facet shape file, as written in shapes/ (Turtle)."""
+    path = (SHAPES_DIR / name).resolve()
+    if SHAPES_DIR.resolve() not in path.parents or path.suffix != ".ttl" or not path.is_file():
+        raise HTTPException(404, "no such shape file")
+    headers = {"Content-Disposition": f'attachment; filename="{path.name}"'} if download else {}
+    return Response(path.read_bytes(), media_type="text/turtle; charset=utf-8", headers=headers)
+
+
+def _term(b: dict) -> dict:
+    t = {"type": "uri" if b["type"] == "uri" else "bnode" if b["type"] == "bnode" else "literal", "value": b["value"]}
+    if b.get("datatype"):
+        t["datatype"] = b["datatype"]
+    if b.get("xml:lang"):
+        t["lang"] = b["xml:lang"]
+    return t
+
+
+FEATURE_RESULTS = 200
+FEATURE_KINDS = ("terms", "range", "boolean", "link")
+
+
+def _local(v: str) -> str:
+    return v.rstrip("/#").rsplit("/", 1)[-1].rsplit("#", 1)[-1]
+
+
+def iri_of_id(env: str, cls: str, id_: int) -> str | None:
+    """A low-zoom tile's feature number back to its IRI (TripleTrail's /tiles/iris)."""
+    try:
+        r = _http.get(f"{TT_URL}/{env}/tiles/iris/{cls}", params={"id": str(id_)})
+        r.raise_for_status()
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"TripleTrail: {e}")
+    hits = r.json().get(str(id_)) or []
+    return hits[0] if hits else None
+
+
+def _geometry(env: str, cls: str, iri: str):
+    try:
+        r = _http.get(f"{TT_URL}/{env}/ogc/collections/{cls}/items/{quote(iri, safe='')}",
+                      headers={"Accept": "application/geo+json"})
+    except httpx.HTTPError:
+        return None
+    return r.json().get("geometry") if r.status_code == 200 else None
+
+
+@app.get("/api/feature")
+def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | None = Query(None, alias="class")):
+    """One feature: its classes, dataset, facet values (with labels), geometry and data quality results."""
+    _env(env)
+    d = defs(env)
+    if not iri:
+        if id is None or not cls:
+            raise HTTPException(400, "iri, or id and class, required")
+        if cls not in {c["class"] for c in d["classes"]}:  # it goes into TripleTrail's path: known classes only
+            raise HTTPException(404, "unknown class")
+        iri = iri_of_id(env, cls, id)
+        if not iri:
+            raise HTTPException(404, "no feature with this number")
+    iri_ok(iri)
+    by_iri = {c["class_iri"]: c for c in d["classes"]}
+    rows = select(env, f"""SELECT DISTINCT ?c ?g WHERE {{ GRAPH ?g {{ <{iri}> a ?c }} {NOT_REPORTS} }}""")
+    classes = [by_iri[r["c"]["value"]] for r in rows if r["c"]["value"] in by_iri]
+    if not classes:
+        raise HTTPException(404, "feature not indexed")
+    keys = [c["class"] for c in classes]
+    graph = next((r["g"]["value"] for r in rows if r["c"]["value"] in by_iri), None)
+    facets = [f for f in d["facets"] if f["class"] in keys + ["*"] and f["kind"] in FEATURE_KINDS and f.get("path")]
+    seen, unique = set(), []
+    for f in facets:
+        if f["key"] not in seen:
+            seen.add(f["key"])
+            unique.append(f)
+    parts = [f"{{ BIND({lit(f['key'])} AS ?k) <{iri}> {f['path']} ?v }}" for f in unique]
+    values: dict[str, list] = {}
+    if parts:
+        q = f"""SELECT ?k ?v ?l WHERE {{ {' UNION '.join(parts)}
+  OPTIONAL {{ ?v <{RDFS_LABEL}>|<{SKOS_PREF}> ?l FILTER(lang(?l) = 'en' || lang(?l) = '') }} }} LIMIT 5000"""
+        for r in select(env, q):
+            k, v = r["k"]["value"], r["v"]
+            out = values.setdefault(k, [])
+            if any(x["value"] == _typed(v) for x in out):
+                continue
+            out.append({"value": _typed(v), "label": value(r.get("l")) or _show(v)})
+    kinds = {f["key"]: f["kind"] for f in unique}
+    labels = {f["key"]: f["label"] for f in unique}
+    c0 = classes[0]
+    label = next((x["label"] for x in values.get("name", [])), None)
+    if not label:
+        lr = select(env, f"SELECT ?l WHERE {{ <{iri}> <{RDFS_LABEL}>|<{SKOS_PREF}> ?l }} LIMIT 1")
+        label = value(lr[0].get("l")) if lr else _local(iri)
+    ds = next((r for r in datasets_of(env) if r["graph"] == graph), {}) if graph else {}
+    return {"iri": iri, "label": label, "classes": keys, "class_iri": c0["class_iri"], "graph_iri": graph,
+            "provider": ds.get("provider"), "dataset": ds.get("title"), "geometry_source": None,
+            "position": {"source": None, "rules": c0.get("position_rules"), "shape_file": c0.get("shape_file"),
+                         "links": [], "more_links": False},
+            "facets": values, "facet_labels": {k: labels[k] for k in values},
+            "facet_kinds": {k: kinds[k] for k in values},
+            "geometry": _geometry(env, c0["class"], iri), "quality": _feature_quality(env, iri, graph, ds)}
+
+
+def _typed(b: dict):
+    v, dt = b["value"], b.get("datatype", "")
+    if b["type"] != "literal":
+        return v
+    if dt == XSD + "boolean":
+        return v in ("true", "1")
+    if dt in (XSD + "integer", XSD + "int", XSD + "long", XSD + "short", XSD + "nonNegativeInteger"):
+        return int(v)
+    if dt in (XSD + "double", XSD + "decimal", XSD + "float"):
+        return float(v)
+    return v
+
+
+def _show(b: dict) -> str:
+    v = _typed(b)
+    if v is True:
+        return "Yes"
+    if v is False:
+        return "No"
+    return _local(v) if b["type"] == "uri" else str(v)
+
+
+def _feature_quality(env: str, iri: str, graph: str | None, ds: dict) -> dict:
+    results = []
+    if graph:
+        rows = select(env, f"""SELECT ?sev ?shape ?comp ?path ?val ?msg WHERE {{ GRAPH <{QA_PREFIX}{graph}> {{
+  ?r <{SH}focusNode> <{iri}> ; <{SH}resultSeverity> ?sev .
+  OPTIONAL {{ ?r <{SH}sourceShape> ?shape }} OPTIONAL {{ ?r <{SH}sourceConstraintComponent> ?comp }}
+  OPTIONAL {{ ?r <{SH}resultPath> ?path }} OPTIONAL {{ ?r <{SH}value> ?val }} OPTIONAL {{ ?r <{SH}resultMessage> ?msg }} }} }}
+LIMIT {FEATURE_RESULTS + 1}""")
+        for r in rows[:FEATURE_RESULTS]:
+            v = r.get("val")
+            results.append({"severity": SEVERITY_NAME.get(value(r.get("sev")), "info"), "message": value(r.get("msg")),
+                            "path": value(r.get("path")), "shape": value(r.get("shape")),
+                            "component": value(r.get("comp")),
+                            "value": (f"<{v['value']}>" if v["type"] == "uri" else json.dumps(v["value"])) if v else None})
+        truncated = len(rows) > FEATURE_RESULTS
+    else:
+        truncated = False
+    status = ds.get("qa_status")
+    return {"status": None if status is None else "failed" if status == "failed" else
+            "skipped" if status == "skipped" else "ok",
+            "checked_at": ds.get("qa_at"), "note": ds.get("qa_note"), "shapes": None,
+            "results": results, "truncated": truncated,
+            "report": status not in (None, "skipped", "failed"),
+            "html": bool(graph) and html_report(env, graph).is_file()}
+
+
+@app.get("/api/describe")
+def describe(env: str, iri: str, direction: str = Query("out", pattern="^(out|in)$"),
+             limit: int = Query(1000, ge=1, le=5000)):
+    """The triples of an IRI (or those pointing to it), with labels, from the environment's own dataset."""
+    _env(env)
+    iri_ok(iri)
+
+    def run():
+        if direction == "out":
+            rows = select(env, f"SELECT DISTINCT ?p ?o WHERE {{ GRAPH ?g {{ <{iri}> ?p ?o }} {NOT_REPORTS} }} LIMIT {limit}")
+            triples = [{"s": iri, "p": b["p"]["value"], "o": _term(b["o"])} for b in rows]
+        else:
+            rows = select(env, f"SELECT DISTINCT ?s ?p WHERE {{ GRAPH ?g {{ ?s ?p <{iri}> }} {NOT_REPORTS} }} LIMIT {limit}")
+            triples = [{"s": b["s"]["value"], "p": b["p"]["value"], "o": {"type": "uri", "value": iri},
+                        "s_type": b["s"]["type"]} for b in rows]
+        iris = {iri} | {t["p"] for t in triples} | {t["s"] for t in triples}
+        iris |= {t["o"]["value"] for t in triples if t["o"]["type"] == "uri"}
+        vals = " ".join(f"<{i}>" for i in sorted(iris) if i.startswith(("http", "urn:")) and ">" not in i)
+        labels = {}
+        if vals:
+            for b in select(env, f"""SELECT ?x ?l WHERE {{ VALUES ?x {{ {vals} }}
+                ?x <{RDFS_LABEL}>|<{SKOS_PREF}> ?l FILTER(lang(?l) = 'en' || lang(?l) = '') }}"""):
+                labels.setdefault(b["x"]["value"], b["l"]["value"])
+        return {"iri": iri, "direction": direction, "triples": triples, "labels": labels,
+                "truncated": len(triples) >= limit}
+    return cached(("describe", env, iri, direction, limit), 600, run)
+
+
+# --- the rest, in their own modules -------------------------------------------------------------
+# Extra map layers configured by the deployer (config/layers.yaml): 1.x's module, it needs no database.
+from app import layers as extra_layers  # noqa: E402
+from app.sandbox import with_storage_shim  # noqa: E402
+
+from . import compat2, eratv2, exports2, profile2, quick2, views2  # noqa: E402
+
+app.include_router(extra_layers.router)
+app.include_router(profile2.router)
+app.include_router(compat2.router)
+app.include_router(views2.router)
+app.include_router(exports2.router)
+app.include_router(quick2.router)
+app.include_router(eratv2.router)

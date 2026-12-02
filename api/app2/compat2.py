@@ -1,0 +1,906 @@
+"""The vehicle check for 2.0: 1.x's rules (app/compat.py) evaluated in Python over an index read
+from TripleTrail, instead of SQL over `feature.facets`.
+
+  GET  /api/compatibility/rules     the characteristics a vehicle profile can fill, with values
+  POST /api/compatibility/combine   a train's vehicles combined into one profile
+  POST /api/compatibility           the status of every section of line: IRIs per colour
+  POST /api/compatibility/explain   why one section of line has its status
+
+The index holds, per environment, what the rules compare: the facet values of the tracks
+(`compat.track_classes`), of the sections of line and of the linked features (e.g. tunnels),
+the record rows (e.g. load capability per speed), which tracks are part of which section and
+which linked features of which track (the classes' `geometry_from` rules, as 1.x's
+`feature_link`). It is read once per data version (the datasets' fingerprints) over SPARQL
+with the facet paths of the published shapes (`defs`).
+
+The rules are evaluated per distinct combination of values (most tracks share theirs), so a
+check of a whole environment costs a few thousand evaluations, not one per track. The
+semantics are compile_profile's, case for case; the explanation, the combination of a
+train and the notes are 1.x's own functions.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import sys
+import threading
+import time
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from app import compat as cx
+from fastapi import APIRouter, HTTPException
+
+from . import main as m
+from . import profile2 as p2
+
+router = APIRouter()
+
+OK, UNKNOWN, FAIL = cx.OK, cx.UNKNOWN, cx.FAIL
+TERMS_LIMIT = 200
+_CMP = {"minInclusive": lambda x, v: x < v, "maxInclusive": lambda x, v: x > v,
+        "minExclusive": lambda x, v: x <= v, "maxExclusive": lambda x, v: x >= v}  # the track value violates
+_ROW_OK = {"minInclusive": lambda x, v: x >= v, "maxInclusive": lambda x, v: x <= v,
+           "minExclusive": lambda x, v: x > v, "maxExclusive": lambda x, v: x < v}  # a record row allows
+
+
+# ---------- values ----------
+class Rec(dict):
+    """A record facet value ({field: value}), hashable so a track's values can be a key."""
+
+    def __hash__(self):  # type: ignore[override]
+        return hash(tuple(sorted(self.items())))
+
+
+def _is_num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _key(v):
+    """A value as jsonb compares it: true is not 1."""
+    return (type(v) is bool, v)
+
+
+def _typed(b: dict, kind: str):
+    """A SPARQL term as 1.x's worker stored it for a facet of this kind (worker/atlas/extract.py _val)."""
+    if kind in ("link", "terms"):
+        return b["value"] if b["type"] in ("uri", "literal") else None
+    if b["type"] != "literal":
+        return None
+    v = b["value"].strip()
+    if kind == "boolean":
+        return True if v.lower() in ("true", "1") else False if v.lower() in ("false", "0") else None
+    if kind == "range":
+        try:
+            f = float(v)
+        except ValueError:
+            return None
+        if not math.isfinite(f):
+            return None
+        return int(f) if f.is_integer() and abs(f) < 2**53 else f
+    return v
+
+
+# ---------- the index ----------
+_EMPTY: dict = {}  # the facets of a feature without values (shared; never changed)
+
+
+@dataclass
+class Index:
+    version: str
+    sections: list[str]
+    # facets per feature: {IRI: {facet key: [values]}}; tracks per class
+    track: dict[str, dict[str, dict[str, list]]]   # class -> IRI -> facets
+    section: dict[str, dict[str, list]]
+    linked: dict[str, dict[str, dict[str, list]]]  # linked class -> IRI -> facets
+    tracks_of: dict[str, list[tuple[str, str]]]    # section IRI -> [(class, track IRI)]
+    links_of: dict[str, dict[str, list[str]]]      # linked class -> track IRI -> [linked IRIs]
+    uses_section: bool = False                     # a track check reads its section's facets
+    broader: set[str] = field(default_factory=set)  # classes with narrower classes (track > running track)
+    loaded_s: float = 0.0
+    # what the track checks read of each (track, section), deduplicated: most tracks share
+    # their values, so a profile is evaluated once per distinct combination
+    combos: list = field(default_factory=list)     # [Feat]
+    combos_of: dict[str, list[int]] = field(default_factory=dict)  # section IRI -> combo ids
+
+
+def _facet_defs(d: dict, keys: set[str], cls: str) -> list[dict]:
+    out = []
+    for k in sorted(keys):
+        f = p2._facet(d, k, [cls])
+        if f:
+            out.append(f)
+    return out
+
+
+def _class_iri(d: dict, cls: str) -> str | None:
+    c = p2._class(d, cls)
+    return c["class_iri"] if c else None
+
+
+def _types(classes: list[str], narrower: dict[str, list[str]]) -> str:
+    """The classes and their narrower classes with shapes (1.x indexed a feature under each)."""
+    iris = list(dict.fromkeys(x for ci in classes for x in [ci] + narrower.get(ci, [])))
+    return "VALUES ?c { " + " ".join(f"<{m.iri_ok(c)}>" for c in iris) + " } ?f a ?c ."
+
+
+_I = sys.intern
+
+
+def _load_facets(env: str, d: dict, classes: list[str], keys: set[str],
+                 narrower: dict[str, list[str]], only: dict[str, set[str]] | None = None) -> dict[str, dict[str, list]]:
+    """{IRI: {key: [values]}} of every feature of these classes, one query per facet (its path in
+    the first class that has it), streamed; repeated strings are interned. `only`: the values
+    that matter of a facet (IRIs), read alone (era:notApplicable names every property a track
+    lacks: 5.3 million values on all of PROD, of which the rules read three)."""
+    cis = [ci for ci in (_class_iri(d, c) for c in classes) if ci]
+    out: dict[str, dict[str, list]] = {}
+    if not cis:
+        return out
+    types = _types(cis, narrower)
+    for k in sorted(keys):
+        f = p2._facet(d, k, classes)
+        if not f:
+            continue
+        if f["kind"] == "record":
+            for iri, rec in _load_records(env, types, f):
+                out.setdefault(_I(iri), {}).setdefault(_I(k), []).append(rec)
+            continue
+        vals_of = ""
+        if only and k in only:
+            vals_of = f"VALUES ?v {{ {' '.join(f'<{v}>' for v in sorted(only[k]))} }} "
+        for r in m.select_rows(env, f"SELECT DISTINCT ?f ?v WHERE {{ {vals_of}{types} ?f {f['path']} ?v }}"):
+            if "f" not in r or "v" not in r or r["f"]["type"] != "uri":
+                continue
+            v = _typed(r["v"], f["kind"])
+            if v is None:
+                continue
+            if isinstance(v, str):
+                v = _I(v)
+            vals = out.setdefault(_I(r["f"]["value"]), {}).setdefault(_I(k), [])
+            if not any(_key(x) == _key(v) for x in vals):
+                vals.append(v)
+    # most features have the same values as many others: they share one dict (never changed)
+    same: dict[tuple, dict[str, list]] = {}
+    for iri, fs in out.items():
+        for vals in fs.values():
+            if len(vals) > 1:
+                vals.sort(key=lambda v: json.dumps(v, sort_keys=True))
+        out[iri] = same.setdefault(tuple(sorted((k, tuple(map(_key, vs))) for k, vs in fs.items())), fs)
+    return out
+
+
+def _members(env: str, d: dict, cls: str, narrower: dict[str, list[str]]) -> list[str]:
+    ci = _class_iri(d, cls)
+    if not ci:
+        return []
+    return [_I(r["f"]["value"]) for r in m.select_rows(env, f"SELECT DISTINCT ?f WHERE {{ {_types([ci], narrower)} }}")
+            if "f" in r and r["f"]["type"] == "uri"]
+
+
+def _load_records(env: str, types: str, f: dict):
+    """(IRI, Rec) per node a record facet's path reaches, its fields' first values (as 1.x)."""
+    fields = f.get("fields") or []
+    if not fields:
+        raise HTTPException(503, f"the published shapes lack the fields of record facet {f['key']}: "
+                                 "let the worker install the shapes again")
+    opt = " ".join(f"OPTIONAL {{ ?n {x['path']} ?f_{i} }}" for i, x in enumerate(fields))
+    found: dict[tuple[str, str], Rec] = {}
+    rows = m.select_rows(env, f"SELECT ?f ?n {' '.join(f'?f_{i}' for i in range(len(fields)))} WHERE {{ "
+                         f"{types} ?f {f['path']} ?n . {opt} }}")
+    for r in rows:
+        if "f" not in r or "n" not in r or r["f"]["type"] != "uri":
+            continue
+        rec = found.setdefault((r["f"]["value"], r["n"]["value"]), Rec())
+        for i, x in enumerate(fields):
+            b = r.get(f"f_{i}")
+            v = _typed(b, x["kind"]) if b else None
+            if isinstance(v, str):
+                v = _I(v)
+            if v is not None and x["name"] not in rec:
+                rec[x["name"]] = v
+    for (s, _), rec in sorted(found.items(), key=lambda kv: kv[0]):
+        if rec:
+            yield s, rec
+
+
+def _from_links(env: str, d: dict, cls: str, target_class: str | None,
+                narrower: dict[str, list[str]]) -> list[tuple[str, str]]:
+    """(feature, target) pairs of class cls's geometry_from rules (1.x's feature_link 'from')."""
+    c = p2._class(d, cls)
+    rules = ((c or {}).get("position_rules") or {}).get("geometry_from") or []
+    if not c or not rules:
+        return []
+    path = "|".join(f"({p2._path(p)})" for p in rules)
+    tci = _class_iri(d, target_class) if target_class else None
+    tgt = (" VALUES ?tc { " + " ".join(f"<{x}>" for x in [tci] + narrower.get(tci, [])) + " } ?t a ?tc .") if tci else ""
+    q = f"{p2.PREFIX_SPARQL}SELECT DISTINCT ?f ?t WHERE {{ {_types([c['class_iri']], narrower)} ?f {path} ?t .{tgt} }}"
+    return [(_I(r["f"]["value"]), _I(r["t"]["value"])) for r in m.select_rows(env, q)
+            if "f" in r and "t" in r and r["f"]["type"] == "uri" and r["t"]["type"] == "uri"]
+
+
+def _narrower(env: str, d: dict) -> dict[str, list[str]]:
+    """{class IRI: the class IRIs with shapes below it} (rdfs:subClassOf+ in the ontology)."""
+    shaped = {c["class_iri"] for c in d["classes"]}
+    out: dict[str, list[str]] = defaultdict(list)
+    q = (f"SELECT DISTINCT ?d ?c WHERE {{ VALUES ?c {{ {' '.join(f'<{c}>' for c in sorted(shaped))} }} "
+         f"?d <http://www.w3.org/2000/01/rdf-schema#subClassOf>+ ?c }}")
+    for r in m.select(env, q):
+        if r["d"]["value"] in shaped and r["d"]["value"] != r["c"]["value"]:
+            out[r["c"]["value"]].append(r["d"]["value"])
+    return {k: sorted(set(v)) for k, v in out.items()}
+
+
+def _rule_keys(r: dict, by_key: dict[str, dict]) -> set[str]:
+    """Every facet a rule reads, on the feature it applies to."""
+    keys = set(r["facets"]) | set(r.get("section_facets") or [])
+    b = r.get("braking") or {}
+    keys |= set(b.get("speed_facets") or []) | set(b.get("caveat_facets") or [])
+    if r.get("record_filter"):
+        keys.add(r["record_filter"]["facet"])
+    keys |= {x["facet"] for x in r.get("implied") or []}
+    nr = cx.none_rule(r, by_key)
+    if nr is not None and nr is not r:
+        keys |= set(nr["facets"]) | set(nr.get("section_facets") or [])
+    return keys
+
+
+def _implied_only(rules: list[dict], by_key: dict[str, dict]) -> dict[str, set[str]]:
+    """Facets the rules read only through `implied` (atlas:impliedValue), with the values they
+    look for (`when`): reading their other values is of no use."""
+    direct: set[str] = set()
+    whens: dict[str, set[str]] = defaultdict(set)
+    for r in rules:
+        imp = r.get("implied") or []
+        direct |= _rule_keys({**r, "implied": []}, by_key)
+        for x in imp:
+            whens[x["facet"]].add(x["when"])
+    return {k: v for k, v in whens.items()
+            if k not in direct and all(isinstance(w, str) and w.startswith(("http://", "https://")) for w in v)}
+
+
+def compat_def(env: str) -> dict:
+    cdef = m.defs(env).get("compat")
+    if not cdef or not cdef.get("rules"):
+        raise HTTPException(404, "no vehicle compatibility rules are configured (shapes/compatibility.ttl)")
+    return cdef
+
+
+def _build(env: str, version: str) -> Index:
+    t0 = time.time()
+    d = m.defs(env)
+    cdef = compat_def(env)
+    by_key = {r["key"]: r for r in cdef["rules"]}
+    track_keys: set[str] = set()
+    section_keys: set[str] = set()
+    linked_keys: dict[str, set[str]] = defaultdict(set)
+    for r in cdef["rules"]:
+        keys = _rule_keys(r, by_key)
+        if r.get("linked_class"):
+            linked_keys[r["linked_class"]] |= set(r["facets"]) | {x["facet"] for x in r.get("implied") or []}
+        elif r["applies_to"] == "track":
+            track_keys |= keys
+            section_keys |= set(r.get("section_facets") or [])
+            b = r.get("braking") or {}
+            section_keys |= set(b.get("speed_facets") or [])  # a track without a speed takes its section's
+        else:
+            section_keys |= keys
+    sc = cdef["section_class"]
+    narrower = _narrower(env, d)
+    sections = sorted(set(_members(env, d, sc, narrower)))
+    # one facets dict per track, shared by its classes (a running track is a track too)
+    only = _implied_only(cdef["rules"], by_key)
+    tf = _load_facets(env, d, cdef["track_classes"], track_keys, narrower, only)
+    track = {cls: {t: tf.get(t, _EMPTY) for t in _members(env, d, cls, narrower)} for cls in cdef["track_classes"]}
+    tracks_of: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for cls in cdef["track_classes"]:
+        for t, s in _from_links(env, d, cls, sc, narrower):
+            if t in track[cls]:
+                tracks_of[s].append((cls, t))
+    section = _load_facets(env, d, [sc], section_keys, narrower, only) if section_keys else {}
+    linked: dict[str, dict[str, dict[str, list]]] = {}
+    links_of: dict[str, dict[str, list[str]]] = {}
+    all_tracks = {t for ts in track.values() for t in ts}
+    for lc, keys in linked_keys.items():
+        lf = _load_facets(env, d, [lc], keys, narrower, only)
+        linked[lc] = {x: lf.get(x, _EMPTY) for x in _members(env, d, lc, narrower)}
+        lk: dict[str, list[str]] = defaultdict(list)
+        for x, t in _from_links(env, d, lc, None, narrower):
+            if t in all_tracks and x in linked[lc]:
+                lk[t].append(x)
+        links_of[lc] = dict(lk)
+    idx = Index(version, sections, track, section, linked, dict(tracks_of), links_of, uses_section=bool(section),
+                broader={c["class"] for c in d["classes"] if narrower.get(c["class_iri"])})
+    seen: dict[str, int] = {}
+    for s, ts in idx.tracks_of.items():
+        ts.sort(key=lambda x: (x[1], x[0]))
+        ids = []
+        for cls, t in ts:
+            x = _feat(idx, cls, t, s)
+            k = _sig(x)
+            if k not in seen:
+                seen[k] = len(idx.combos)
+                idx.combos.append(x)
+            ids.append(seen[k])
+        idx.combos_of[s] = sorted(set(ids))
+    idx.loaded_s = round(time.time() - t0, 2)
+    return idx
+
+
+_indexes: dict[str, Index] = {}
+_locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
+
+
+def index(env: str) -> Index:
+    """The environment's index, read again when its data (or shapes) changed."""
+    version = p2.data_version(env) + "|" + hashlib.sha1(json.dumps(compat_def(env), sort_keys=True).encode()).hexdigest()
+    hit = _indexes.get(env)
+    if hit and hit.version == version:
+        return hit
+    with _locks[env]:
+        hit = _indexes.get(env)
+        if hit and hit.version == version:
+            return hit
+        idx = _build(env, version)
+        _indexes[env] = idx
+        _results.clear()
+        return idx
+
+
+# ---------- evaluating a profile (compile_profile, in Python) ----------
+@dataclass
+class Feat:
+    """What a check reads of one track (or section): its facets, its section's (fallback) and
+    the facets of its linked features per linked class."""
+    facets: dict[str, list]
+    section: dict[str, list] = field(default_factory=dict)
+    linked: dict[str, list[dict[str, list]]] = field(default_factory=dict)
+
+
+@dataclass
+class PyCheck:
+    key: str
+    applies_to: str
+    run: Callable[[Feat], tuple[int, list | None]]  # raw result, the compared values when not the facets
+    bypass: bool = False
+
+
+def _pooled(x: Feat, keys: list[str], fallback: set[str], track: bool) -> list:
+    out: list = []
+    for fk in keys:
+        vals = x.facets.get(fk) or ((x.section.get(fk) or []) if track and fk in fallback else [])
+        out.extend(vals)
+    return out
+
+
+def _implied_of(rule: dict, facets: dict[str, list]) -> list:
+    return [i["value"] for i in rule.get("implied") or [] if any(_key(v) == _key(i["when"]) for v in facets.get(i["facet"]) or [])]
+
+
+def _strs(vals: list) -> set[str]:
+    return {v for v in vals if isinstance(v, str)}
+
+
+def _within(own: list, allowed: list) -> bool:
+    """jsonb own <@ allowed: every value of own is one of allowed."""
+    ks = {_key(v) for v in allowed if not isinstance(v, dict)}
+    return all(not isinstance(v, dict) and _key(v) in ks for v in own)
+
+
+def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[PyCheck], list[str]]:
+    """app/compat.py compile_profile, as Python functions of a Feat (see its docstring)."""
+    by_key = {r["key"]: r for r in rules}
+    allowed: dict[tuple, set[str]] = {}
+    for r in rules:
+        if r.get("term_values") and not cx.is_empty(profile.get(r["key"])) and r["constraint"] in cx._VIOLATES:
+            num, bad = cx._number(profile[r["key"]], r["key"]), cx._VIOLATES[r["constraint"]]
+            ok = {t for t, lim in r["term_values"].items() if not bad(lim, num)}
+            g = tuple(sorted(r["facets"]))
+            allowed[g] = allowed[g] & ok if g in allowed else ok
+    ignored = sorted(k for k in profile if k not in by_key)
+    checks: list[PyCheck] = []
+    for r in rules:
+        v = profile.get(r["key"])
+        if r["constraint"] == "input":
+            if not cx.is_empty(v):
+                cx._number(v, r["key"])
+            continue
+        if cx.is_empty(v):
+            continue
+        checks.append(_compile_rule(r, v, profile, by_key, allowed))
+    return [c for c in checks if c is not None], ignored
+
+
+def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -> PyCheck:
+    key, c = r["key"], r["constraint"]
+    track = r["applies_to"] == "track"
+    fb = set(r.get("section_facets") or [])
+    lc = r.get("linked_class")
+    rf = r.get("record_filter")
+    rf_speed = None
+    if rf and not cx.is_empty(profile.get(rf["select"]["characteristic"])):
+        rf_speed = cx._number(profile[rf["select"]["characteristic"]], rf["select"]["characteristic"])
+
+    def own(x: Feat) -> tuple[list, bool]:
+        """The compared values, and whether they are not simply the rule's facets (values_sql)."""
+        if lc:
+            vals = []
+            for t in x.linked.get(lc) or []:
+                vals += [y for fk in r["facets"] for y in t.get(fk) or []] + _implied_of(r, t)
+            return vals, True
+        vals = _pooled(x, r["facets"], fb, track) + (_implied_of(r, x.facets) if r.get("implied") else [])
+        if rf_speed is not None:
+            rec = x.facets.get(rf["facet"]) or []
+            if rec:
+                sel = rf["select"]["field"]
+                vals = [row[rf["field"]] for row in rec if isinstance(row, dict) and rf["field"] in row
+                        and (sel not in row or (_is_num(row[sel]) and row[sel] >= rf_speed))]
+            return vals, True
+        return vals, False
+
+    nr = cx.none_rule(r, by_key)
+    accepted = cx.none_accepted(r, by_key, profile)
+    bypass = nr is not None and bool(nr.get("none_value")) and accepted
+    absent = OK if accepted else FAIL if r.get("when_missing") == "incompatible" else UNKNOWN
+
+    def missing(x: Feat) -> int:
+        if lc:
+            return UNKNOWN if x.linked.get(lc) else OK
+        if nr is None or absent == UNKNOWN:
+            return UNKNOWN
+        if nr is r:
+            return absent
+        return absent if not _pooled(x, nr["facets"], set(nr.get("section_facets") or []), track) else UNKNOWN
+
+    def check(fn: Callable[[list, Feat], int], head: bool = True) -> PyCheck:
+        def run(x: Feat) -> tuple[int, list | None]:
+            vals, other = own(x)
+            res = missing(x) if head and not vals else fn(vals, x)
+            return res, (vals if other else None)
+        return PyCheck(key, r["applies_to"], run, bypass)
+
+    vl = v if isinstance(v, list) else [v]
+    if c == "requires":
+        if not all(isinstance(y, bool) for y in vl):
+            raise cx.ProfileError(f"{key}: expected true or false")
+        if any(y is True for y in vl):
+            return check(lambda vals, x: OK, head=False)
+        return check(lambda vals, x: FAIL if any(y is True for y in vals) else OK)
+    if c == "record":
+        conds = []
+        for fx in r["record"]["fields"]:
+            pv = profile.get(fx["characteristic"])
+            if cx.is_empty(pv):
+                continue
+            conds.append((fx["field"], _ROW_OK[fx["constraint"]], cx._number(pv, fx["characteristic"])))
+
+        def row_ok(row) -> bool:
+            row = row if isinstance(row, dict) else {}
+            return all(f not in row or (_is_num(row[f]) and op(row[f], n)) for f, op, n in conds)
+        sel = r["record"].get("select")
+        spd = profile.get(sel["characteristic"]) if sel else None
+        if sel and not cx.is_empty(spd):
+            n = cx._number(spd, sel["characteristic"])
+            sf = sel["field"]
+
+            def at_speed(vals, x):
+                rows = [row for row in vals if not isinstance(row, dict) or sf not in row
+                        or (_is_num(row[sf]) and row[sf] >= n)]
+                if not rows:
+                    return UNKNOWN
+                rows.sort(key=lambda row: (not (isinstance(row, dict) and sf in row),
+                                           row.get(sf, 0) if isinstance(row, dict) else 0))
+                return OK if row_ok(rows[0]) else FAIL
+            return check(at_speed)
+
+        def every(vals, x):
+            oks = [row_ok(row) for row in vals]
+            return OK if all(oks) else UNKNOWN if any(oks) else FAIL
+        return check(every)
+    if c == "brakingDistance":
+        dec = cx._number(v, key)
+        if dec <= 0:
+            raise cx.ProfileError(f"{key}: the deceleration must be more than 0")
+        b = r["braking"]
+        sfb = (fb | set(b["speed_facets"])) if track else set()
+        sv = profile.get(b["speed_from"]) if b.get("speed_from") else None
+        svn = None if cx.is_empty(sv) else cx._number(sv, b["speed_from"])
+
+        def braking(vals, x):
+            if any(y is True for y in _pooled(x, b.get("caveat_facets") or [], set(), track)):
+                return UNKNOWN
+            speeds = [float(y) for y in _pooled(x, b["speed_facets"], sfb, track) if _is_num(y)]
+            vmax = max(speeds) if speeds else None
+            speed = min(svn, vmax if vmax is not None else math.inf) if svn is not None else vmax
+            if speed is None or speed == math.inf:
+                return UNKNOWN
+            dist = (speed / 3.6) ** 2 / (2 * dec)
+            return FAIL if any(_is_num(y) and y < dist for y in vals) else OK
+        return check(braking)
+    if c in cx._VIOLATION and r.get("term_values"):
+        ok = allowed[tuple(sorted(r["facets"]))]
+        listed = set(r["term_values"])
+
+        def terms(vals, x):
+            s = _strs(vals)
+            return OK if s & ok else FAIL if s & listed else UNKNOWN
+        return check(terms)
+    if c in cx._VIOLATION:
+        num = cx._number(v, key)
+        bad = _CMP[c]
+
+        def numeric(vals, x):
+            nums = [y for y in vals if _is_num(y)]
+            if not nums:
+                return missing(x)
+            return FAIL if any(bad(y, num) for y in nums) else OK
+        return check(numeric, head=False)
+    vals_ = cx._terms(v, key, r["kind"])
+    if r.get("options"):
+        ok_vals, maybe_vals = cx.option_sets(r, vals_)
+        if all(o["any"] for o in r["options"] if o["value"] in vals_):
+            return check(lambda vals, x: OK, head=False)
+        if c == "in":
+            return check(lambda vals, x: OK if _within(vals, ok_vals) else
+                         UNKNOWN if _within(vals, ok_vals + maybe_vals) else FAIL)
+        oks, maybes = set(ok_vals), set(maybe_vals)
+        return check(lambda vals, x: OK if _strs(vals) & oks else UNKNOWN if _strs(vals) & maybes else FAIL)
+    if r.get("none_value"):
+        vals_ = [y for y in vals_ if y != r["none_value"]] or [r["none_value"]]
+    wv = r.get("without_value")
+    if wv and wv in vals_:
+        own_vals = [y for y in vals_ if y != wv]
+        vals_ = own_vals + [y for y in r.get("without_matches") or [] if y not in own_vals]
+    if c == "in":
+        return check(lambda vals, x: OK if _within(vals, vals_) else FAIL)
+    if all(isinstance(y, str) for y in vals_):
+        want = set(vals_)
+        return check(lambda vals, x: OK if _strs(vals) & want else FAIL)
+    want_k = {_key(y) for y in vals_}
+    return check(lambda vals, x: OK if any(not isinstance(y, dict) and _key(y) in want_k for y in vals) else FAIL)
+
+
+def effective(c: PyCheck, raw: int) -> int:
+    return OK if c.bypass else raw
+
+
+# ---------- statuses ----------
+def _feat(idx: Index, cls: str, iri: str, sol: str | None) -> Feat:
+    return Feat(idx.track.get(cls, {}).get(iri, {}), idx.section.get(sol, {}) if sol and idx.uses_section else {},
+                {lc: [idx.linked[lc].get(x, {}) for x in idx.links_of[lc].get(iri, [])] for lc in idx.links_of})
+
+
+def _sig(x: Feat) -> str:
+    """A key of what a check reads (values in a canonical order)."""
+    def canon(fs: dict[str, list]):
+        return sorted((k, sorted((json.dumps(v, sort_keys=True) for v in vs))) for k, vs in fs.items() if vs)
+    return json.dumps([canon(x.facets), canon(x.section),
+                       sorted((lc, sorted(json.dumps(canon(t)) for t in ts)) for lc, ts in x.linked.items() if ts)])
+
+
+def statuses(idx: Index, checks: list[PyCheck], one: str | None = None) -> dict[str, int]:
+    """{section IRI: 0/1/2} (status_sql): per section the best of its tracks (each the worst of
+    its track checks; unknown without tracks), and the worst of that and the section checks."""
+    track = [c for c in checks if c.applies_to == "track"]
+    section = [c for c in checks if c.applies_to == "section"]
+    memo: dict[int, int] = {}
+
+    def combo(i: int) -> int:
+        w = memo.get(i)
+        if w is None:
+            x = idx.combos[i]
+            w = memo[i] = max(effective(c, c.run(x)[0]) for c in track)
+        return w
+    out: dict[str, int] = {}
+    for s in ([one] if one else idx.sections):
+        st = OK
+        if track:
+            ids = idx.combos_of.get(s)
+            st = min(combo(i) for i in ids) if ids else UNKNOWN
+        if section:
+            x = Feat(idx.section.get(s, {}))
+            st = max([st] + [effective(c, c.run(x)[0]) for c in section])
+        out[s] = st
+    return out
+
+
+# ---------- endpoints ----------
+def _profile_of(cdef: dict, req: cx.CompatRequest) -> tuple[dict, dict | None]:
+    if req.train is None:
+        return req.profile, None
+    try:
+        return cx.combine(cdef["rules"], req.train)
+    except cx.ProfileError as e:
+        raise HTTPException(400, f"bad train: {e}")
+
+
+def _compile(cdef: dict, profile: dict) -> tuple[list[PyCheck], list[str]]:
+    try:
+        checks, ignored = compile_profile(cdef["rules"], profile)
+    except cx.ProfileError as e:
+        raise HTTPException(400, f"bad profile: {e}")
+    if not checks:
+        raise HTTPException(400, "the profile has no characteristic filled in that a rule checks")
+    return checks, ignored
+
+
+def code_lists(env: str, d: dict, cdef: dict) -> dict[str, list[str]]:
+    """Per terms rule, every concept of its facets' code lists (worker compat_code_lists)."""
+    def load():
+        out = {}
+        for r in cdef["rules"]:
+            if r["kind"] != "terms" or r.get("options") or r["constraint"] in ("input", "requires", "record",
+                                                                                 "brakingDistance"):
+                continue
+            preds = set()
+            for fk in r["facets"]:
+                f = next((x for x in d["facets"] if x["key"] == fk and x.get("path")), None)
+                last = re.findall(r"<([^<>]+)>", f["path"]) if f else []
+                if last and " " not in last[-1]:
+                    preds.add(last[-1])
+            if not preds:
+                continue
+            q = f"""SELECT DISTINCT ?c WHERE {{ VALUES ?p {{ {' '.join(f'<{p}>' for p in sorted(preds))} }}
+  ?p <http://data.europa.eu/949/inSkosConceptScheme> ?s . ?c <http://www.w3.org/2004/02/skos/core#inScheme> ?s .
+  FILTER NOT EXISTS {{ ?c <http://www.w3.org/2002/07/owl#deprecated> true }} }}"""
+            iris = sorted({x["c"]["value"] for x in m.select(env, q) if x["c"]["type"] == "uri"})
+            if iris:
+                out[r["key"]] = iris
+        return out
+    return m.cached(("code-lists", env, p2.data_version(env)), 3600, load)
+
+
+def _counts(idx: Index, cdef: dict, r: dict) -> tuple[list[dict], int]:
+    """[{value, n}] over the features the rule compares (1.x facet_cache) and how many have none."""
+    if r.get("linked_class"):
+        feats = list(idx.linked.get(r["linked_class"], {}).values())
+    elif r["applies_to"] == "track":
+        # each track once, also when it is indexed under a broader class too (running track, track)
+        feats = list({iri: fs for cls in reversed(cdef["track_classes"]) for iri, fs in idx.track.get(cls, {}).items()}.values())
+    else:
+        feats = [idx.section.get(s, {}) for s in idx.sections]
+    n: dict = defaultdict(int)
+    first: dict = {}
+    without = 0
+    for fs in feats:
+        has = False
+        for fk in r["facets"]:
+            for v in fs.get(fk) or []:
+                has = True
+                if isinstance(v, dict):
+                    continue
+                n[_key(v)] += 1
+                first.setdefault(_key(v), v)
+        without += not has
+    return [{"value": first[k], "n": c} for k, c in n.items()], without
+
+
+RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatype", "unit", "facets", "applies_to",
+               "when_missing", "none_value", "none_from", "missing_reason", "without_value", "without_label",
+               "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
+               "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from")
+
+
+@router.get("/api/compatibility/rules")
+def compatibility_rules(env: str):
+    """The characteristics a vehicle profile can fill, with the values the infrastructure has
+    for the facets each one is compared with (for pickers). As 1.x."""
+    m._env(env)
+    d = m.defs(env)
+    cdef = compat_def(env)
+    idx = index(env)
+    lists = code_lists(env, d, cdef)
+    out, iris = [], set()
+    for r in cdef["rules"]:
+        classes = ([r["linked_class"]] if r.get("linked_class") else cdef["track_classes"] if r["applies_to"] == "track"
+                   else [cdef["section_class"]])
+        rows, without = _counts(idx, cdef, r)
+        item = json.loads(json.dumps({k: r.get(k) for k in RULE_FIELDS}))
+        item["combine_by"] = cx.combine_by(r)
+        item["combine_text"] = cx.combine_phrase(r)
+        if r.get("options"):
+            counts = {x["value"]: x["n"] for x in rows if isinstance(x["value"], str)}
+            for o in item["options"]:
+                o["count"] = sum(counts.values()) if o.get("any") else sum(counts.get(mm, 0) for mm in o["matches"])
+            iris |= {mm for o in r["options"] for mm in o["matches"] + o["maybe"]}
+            out.append(item)
+            continue
+        if r["constraint"] in ("input", "record", "brakingDistance"):
+            item["range"] = None
+            out.append(item)
+            continue
+        item["section_facets"] = r.get("section_facets") or []
+        item["infra"] = r.get("infra") or [{"key": fk, "label": fk, "path": None, "classes": classes} for fk in r["facets"]]
+        item["source"] = r.get("source") or None
+        if r["kind"] == "number" and r.get("term_values"):
+            tv = r["term_values"]
+            nums = [tv[x["value"]] for x in rows if isinstance(x["value"], str) and x["value"] in tv]
+            item["range"] = {"min": min(nums) if nums else None, "max": max(nums) if nums else None,
+                             "count": sum(x["n"] for x in rows if isinstance(x["value"], str) and x["value"] in tv)}
+            iris |= set(tv)
+        elif r["kind"] == "number":
+            nums = [float(x["value"]) for x in rows if _is_num(x["value"])]
+            item["range"] = {"min": min(nums) if nums else None, "max": max(nums) if nums else None,
+                             "count": sum(x["n"] for x in rows)}
+        else:
+            vals = sorted(rows, key=lambda x: (-x["n"], str(x["value"])))[:TERMS_LIMIT]
+            if r.get("none_value"):
+                vals = [{"value": r["none_value"], "n": without, "none": True}] + vals
+            if r.get("without_value"):
+                wv, wm = r["without_value"], set(r.get("without_matches") or [])
+                n = sum(x["n"] for x in rows if isinstance(x["value"], str) and x["value"] in wm)
+                vals = [{"value": wv, "n": n, "without": True}] + [x for x in vals if x["value"] != wv]
+            seen = {x["value"] for x in vals if not isinstance(x["value"], bool)}
+            vals += [{"value": x, "n": 0} for x in lists.get(r["key"], []) if x not in seen]
+            item["values"] = vals
+            iris |= {x["value"] for x in vals if isinstance(x["value"], str)}
+        out.append(item)
+    labels = p2.labels(env, iris | {r["none_value"] for r in cdef["rules"] if r.get("none_value")}
+                       | {x for r in cdef["rules"] for x in r.get("without_matches") or []})
+    class_labels = {c["class"]: c["label"] for c in d["classes"]}
+    by_key = {r["key"]: r for r in cdef["rules"]}
+    for r, item in zip(cdef["rules"], out):
+        for v in item.get("values", []):
+            x = v["value"]
+            v["label"] = (r["without_label"] if v.get("without") and r.get("without_label")
+                          else labels.get(x, m._local(x)) if isinstance(x, str) else ("Yes" if x is True else "No"))
+            v["count"] = v.pop("n")
+        item["explanation"] = cx.explain_rule(r, by_key, cdef["track_classes"], cdef["section_class"],
+                                              labels, class_labels)
+    return {"track_classes": cdef["track_classes"], "section_class": cdef["section_class"],
+            "class_labels": {k: class_labels.get(k, k) for k in cdef["track_classes"] + [cdef["section_class"]]},
+            "rules": out}
+
+
+@router.post("/api/compatibility/combine")
+def compatibility_combine(req: cx.CombineRequest):
+    """A train's vehicles combined into one profile, and where each value comes from (as 1.x).
+    The rules are those of the first environment (every environment has the same shapes)."""
+    cdef = compat_def(next(iter(m._envs)))
+    try:
+        profile, sources = cx.combine(cdef["rules"], req.train)
+    except cx.ProfileError as e:
+        raise HTTPException(400, f"bad train: {e}")
+    return {"profile": profile, "sources": sources}
+
+
+_results: dict[str, dict] = {}
+
+
+@router.post("/api/compatibility")
+def compatibility(req: cx.CompatRequest):
+    """Status of every section of line for a vehicle profile (or a train): IRIs per colour.
+    The ids are the sections' IRIs (TripleTrail tiles carry the `iri`)."""
+    m._env(req.env)
+    cdef = compat_def(req.env)
+    profile, sources = _profile_of(cdef, req)
+    checks, ignored = _compile(cdef, profile)
+    idx = index(req.env)
+    ckey = json.dumps([req.env, idx.version, profile], sort_keys=True)
+    hit = _results.get(ckey)
+    if hit is None:
+        ids: dict[str, list[str]] = {"green": [], "yellow": [], "red": []}
+        for s, st in statuses(idx, checks).items():
+            ids[cx.STATUS[st]].append(s)
+        hit = {"env": req.env, "version": hashlib.sha1(idx.version.encode()).hexdigest()[:12],
+               "checked": [c.key for c in checks], "ignored": ignored,
+               "counts": {k: len(v) for k, v in ids.items()}, **ids}
+        if len(_results) > 200:
+            _results.clear()
+        _results[ckey] = hit
+    return {**hit, "profile": profile, "sources": sources} if sources is not None else hit
+
+
+@router.post("/api/compatibility/explain")
+def compatibility_explain(req: cx.ExplainRequest):
+    """Why one section of line has its status: each characteristic per track (and section)."""
+    m._env(req.env)
+    env = req.env
+    cdef = compat_def(env)
+    profile, sources = _profile_of(cdef, req)
+    checks, ignored = _compile(cdef, profile)
+    iri = req.iri or (str(req.id) if req.id is not None else None)
+    if not iri:
+        raise HTTPException(400, "iri or id required")
+    idx = index(env)
+    if iri not in set(idx.sections):
+        raise HTTPException(404, f"not an indexed {cdef['section_class']}")
+    status = statuses(idx, checks, iri)[iri]
+    track = [c for c in checks if c.applies_to == "track"]
+    section = [c for c in checks if c.applies_to == "section"]
+    rules = {r["key"]: r for r in cdef["rules"]}
+
+    def facet_values(x: Feat, rule: dict, keys: list[str]) -> list:
+        fb = set(rule.get("section_facets") or [])
+        vals = [y for fk in keys for y in (x.facets.get(fk) or (x.section.get(fk, []) if fk in fb else []))]
+        if keys != rule["facets"]:
+            return vals
+        return vals + [y for y in _implied_of(rule, x.facets) if y not in vals]
+
+    def results(x: Feat, cs: list[PyCheck]) -> tuple[list[dict], int]:
+        out, worst = [], OK
+        row = {"facets": x.facets, "section_facets": x.section}
+        for c in cs:
+            rule = rules[c.key]
+            raw, other = c.run(x)
+            vals = other if other is not None else facet_values(x, rule, rule["facets"])
+            worst = max(worst, effective(c, raw))
+            item = {"key": c.key, "result": cx.RESULT[effective(c, raw)], "values": vals}
+            nr = cx.none_rule(rule, rules)
+            if not vals and nr and rule.get("missing_reason") and not facet_values(x, nr, nr["facets"]):
+                item["note"] = rule["missing_reason"]
+            elif c.bypass and raw != OK:
+                item["bypass"] = nr["none_value"]
+            else:
+                note = cx.check_note(rule, row, profile, vals, raw, rules)
+                if note:
+                    item["note"] = note
+            src = (sources or {}).get(c.key)
+            if src and req.train is not None:
+                item["source"] = {"entered": bool(src.get("entered")), "text": cx.combine_phrase(rule),
+                                  "from": [req.train.vehicles[g].name or f"vehicle {g + 1}" for g in src["from"]]}
+            out.append(item)
+        return out, worst
+
+    tracks = []
+    if track:
+        # each track once, under its most specific class (a running track is a track too)
+        members = idx.tracks_of.get(iri, [])
+        broader = idx.broader
+        best: dict[str, str] = {}
+        for cls, t in members:
+            if t not in best or best[t] in broader:
+                best[t] = cls
+        lab = p2.labels(env, set(best))
+        for t, cls in best.items():
+            res, worst = results(_feat(idx, cls, t, iri), track)
+            tracks.append({"id": t, "iri": t, "label": lab.get(t), "class": cls, "status": cx.STATUS[worst],
+                           "results": res})
+        tracks.sort(key=lambda x: (x["label"] or "", x["iri"], x["class"]))
+    sec = results(Feat(idx.section.get(iri, {})), section)[0] if section else []
+    vals = {y for t in tracks for x in t["results"] for y in x["values"] if isinstance(y, str)}
+    vals |= {y for x in sec for y in x["values"] if isinstance(y, str)}
+    vals |= {x["bypass"] for t in tracks for x in t["results"] if x.get("bypass")}
+    vals |= {y for t in tracks for x in t["results"] for r in x["values"] if isinstance(r, dict)
+             for y in r.values() if isinstance(y, str)}
+    labels = p2.labels(env, vals)
+
+    def record_label(rec: dict) -> str:
+        def one(y):
+            if isinstance(y, bool):
+                return "yes" if y else "no"
+            if isinstance(y, str):
+                return labels.get(y) or y
+            return f"{y:g}" if isinstance(y, float) else str(y)
+        return ", ".join(f"{k} {one(y)}" for k, y in rec.items())
+
+    def lab(res: list[dict]) -> None:
+        for x in res:
+            if x.get("bypass"):
+                x["note"] = f"Compatible in “{labels.get(x['bypass'], m._local(x['bypass']))}” mode"
+            x["values"] = [{"value": dict(y) if isinstance(y, dict) else y,
+                            "label": labels.get(y, m._local(y)) if isinstance(y, str)
+                            else record_label(y) if isinstance(y, dict)
+                            else ("Yes" if y is True else "No" if y is False else str(y))} for y in x["values"]]
+    for t in tracks:
+        lab(t["results"])
+    lab(sec)
+    out = {"iri": iri, "id": iri, "status": cx.STATUS[status], "checked": [c.key for c in checks],
+           "ignored": ignored, "section": sec, "tracks": tracks}
+    if sources is not None:
+        out["profile"] = profile
+    return out
+
+
+@router.get("/api/compatibility/index")
+def compatibility_index(env: str):
+    """What the vehicle check has read of an environment (for monitoring the load)."""
+    m._env(env)
+    idx = index(env)
+    return {"version": hashlib.sha1(idx.version.encode()).hexdigest()[:12], "load_seconds": idx.loaded_s,
+            "sections": len(idx.sections), "tracks": {c: len(v) for c, v in idx.track.items()},
+            "linked": {c: len(v) for c, v in idx.linked.items()},
+            "section_links": sum(len(v) for v in idx.tracks_of.values())}

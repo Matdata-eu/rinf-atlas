@@ -17,16 +17,26 @@ test('ticking a class filters the results and goes in the link', async ({ page, 
 });
 
 test('a facet value narrows the results and shows a chip', async ({ page, errors: _ }) => {
-  await openApp(page);
+  // Every feature of the sample has a data quality violation and one country, so pick a facet
+  // value of the running tracks that only some have.
+  await openApp(page, 'c=running-track');
   const total = await resultCount(page);
-  const facet = page.locator('#facets .terms label').filter({ hasText: 'Warning' });
-  const expected = Number((await facet.locator('.count').innerText()).replace(/\D/g, ''));
-  expect(expected).toBeGreaterThan(0);
-  expect(expected).toBeLessThan(total);
+  await page.getByRole('button', { name: 'Filters for Running track' }).click();
+  const head = page.getByRole('button', { name: 'Type of contact line system', exact: true });
+  await head.click();
+  const labels = page.locator('[data-facet="running-track/contactLineSystem.contactLineSystemType"] .terms label');
+  await expect(labels.first()).toBeVisible();
+  await expect(labels.locator('.count').first()).not.toHaveText('');
+  const counts = await labels.evaluateAll((ls) => ls.map((l) => Number(l.querySelector('.count')?.textContent?.replace(/\D/g, '') || 0)));
+  const i = counts.findIndex((n) => n > 0 && n < total);
+  expect(i).toBeGreaterThanOrEqual(0);
+  const facet = labels.nth(i);
+  const expected = counts[i];
+  const name = (await facet.locator('.lbl').innerText()).trim();
   await facet.locator('input').check();
   await expect.poll(() => resultCount(page)).toBe(expected);
   await expect(page).toHaveURL(/[#&]f=/);
-  await expect(page.locator('#chips')).toContainText('Warning');
+  await expect(page.locator('#chips')).toContainText(name);
   await facet.locator('input').uncheck();
   await expect.poll(() => resultCount(page)).toBe(total);
 });
@@ -79,12 +89,12 @@ test('limit to map view counts only what is in view', async ({ page, errors: _ }
 
 test('typing in a facet filter keeps the focus', async ({ page, errors: _ }) => {
   // The sample has one country; pad the list so the facet shows its filter box.
-  await page.route('**/api/facets', async (route) => {
+  await page.route('**/tiles/facets?*', async (route) => {
     const res = await route.fetch();
     const body = await res.json();
     const extra = ['AUT', 'BEL', 'CHE', 'CZE', 'DEU', 'DNK', 'ESP', 'FRA', 'ITA', 'NLD', 'POL']
       .map((c) => ({ value: `http://publications.europa.eu/resource/authority/country/${c}`, label: c, count: 1 }));
-    body.facets.country.values.push(...extra);
+    for (const f of body.shared ?? []) if (f.key === 'country' && f.values) f.values.push(...extra);
     await route.fulfill({ response: res, json: body });
   });
   await openApp(page);
@@ -97,23 +107,20 @@ test('typing in a facet filter keeps the focus', async ({ page, errors: _ }) => 
 });
 
 test('the data quality facet lists the severities the data issues layer shows', async ({ page, errors: _ }) => {
-  // The unfiltered facet comes from the worker's precomputed counts; it once stayed empty
-  // ("No values") while the layer, which reads the features themselves, showed them.
+  // TripleTrail counts each feature under its worst severity, as the layer draws it.
   await openApp(page);
   const block = page.locator('#facets [data-facet="quality"]');
   await expect(block.locator('.terms label').first()).toBeVisible();
   await expect(block).not.toContainText('No values');
-  const shown = Object.fromEntries(await block.locator('.terms label').evaluateAll((ls) =>
-    ls.map((l) => [l.getAttribute('title'), Number(l.querySelector('.count')!.textContent!.replace(/\D/g, ''))])));
-  expect(Object.keys(shown)).toContain('http://www.w3.org/ns/shacl#Warning');
-  // The same counts as a query that reads the features (a dataset selection is never precomputed).
-  const ds = await (await page.request.get('/api/datasets?env=prod')).json() as { graph_iri: string; status: string }[];
-  const graphs = ds.filter((d) => d.status === 'loaded').map((d) => d.graph_iri);
-  const live = await (await page.request.post('/api/facets',
-    { data: { env: 'prod', classes: [], filters: {}, graphs, facets: ['quality'] } })).json();
-  const counted = Object.fromEntries((live.facets.quality.values as { value: string; count: number }[])
-    .map((v) => [v.value, v.count]));
-  expect(shown).toEqual(counted);
+  await expect(block.locator('.terms label').filter({ hasText: 'Violation' })).toHaveCount(1);
+  const count = Number((await block.locator('.terms label').filter({ hasText: 'Violation' }).locator('.count').innerText()).replace(/\D/g, ''));
+  const cls = ((await (await page.request.get('/api/meta?env=prod')).json()).classes as { class: string }[])
+    .map((c) => `collection=${c.class}`).join('&');
+  const tt = await (await page.request.get(`/tt/prod/tiles/facets?${cls}&quality=violation`)).json() as
+    { collections: { facets: { key: string; values?: { value: string; count: number }[] }[] }[] };
+  const sum = tt.collections.flatMap((c) => c.facets).filter((f) => f.key === 'quality')
+    .flatMap((f) => f.values ?? []).filter((v) => v.value === 'violation').reduce((n, v) => n + v.count, 0);
+  expect(count).toBe(sum);
 });
 
 test('picking a data quality value turns on the data issues layer', async ({ page, errors: _ }) => {
@@ -131,14 +138,16 @@ test('picking a data quality value turns on the data issues layer', async ({ pag
   await expect(block.locator('.terms input:checked')).toHaveCount(1);
 });
 
-test('Full describe links show only when the deployment sets a template', async ({ page, errors: _ }) => {
-  // Without ATLAS_DESCRIBE_URL (the test stack) there is no link.
+test('Full describe opens TripleTrail\'s describe page by default', async ({ page, errors: _ }) => {
+  // Without ATLAS_DESCRIBE_URL (the test stack) the link goes to /tt/{env}/describe.
   await openApp(page, 'q=Bettembourg-Voyageurs&side=results');
   await page.locator('#results .result-row button').filter({ hasText: 'Bettembourg-Voyageurs' }).first().click();
   const detail = page.locator('#detail');
   await expect(detail.locator('h2')).toHaveText('Bettembourg-Voyageurs');
-  await expect(detail.getByRole('button', { name: 'Describe live' })).toBeVisible();
-  await expect(detail.getByRole('link', { name: /Full describe/ })).toHaveCount(0);
+  const link = detail.getByRole('link', { name: /Full describe/ }).first();
+  await expect(link).toHaveAttribute('href', /\/tt\/prod\/describe\?iri=/);
+  const r = await page.request.get((await link.getAttribute('href'))!);
+  expect(r.status()).toBe(200);
 });
 
 test('Full describe links follow the selected feature and the Describe breadcrumb', async ({ page, errors: _ }) => {
@@ -164,7 +173,7 @@ test('Full describe links follow the selected feature and the Describe breadcrum
   await expect(link).toHaveAttribute('rel', 'noopener');
 
   // The Describe tab links the IRI at the end of the breadcrumb.
-  await detail.getByRole('button', { name: 'Describe live' }).click();
+  await detail.getByRole('button', { name: 'Describe', exact: true }).click();
   await expect(link).toHaveAttribute('href', `https://describe.example/describe?uri=${encodeURIComponent(iri!)}&env=prod`);
   await detail.locator('.describe-table .iri-btn').first().click();
   await expect(detail.locator('.crumb.current')).toHaveAttribute('title', odd);

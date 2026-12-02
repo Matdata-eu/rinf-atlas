@@ -6,7 +6,7 @@
 // In train mode the check runs for a train of vehicle profiles; the API combines their
 // values, and a link carries the combined values (the composition is shared as a JSON file).
 import type * as maplibregl from 'maplibre-gl';
-import type { ExpressionSpecification, GeoJSONSource, MapGeoJSONFeature } from 'maplibre-gl';
+import type { ExpressionSpecification, MapGeoJSONFeature } from 'maplibre-gl';
 import {
   api, isAbort, type CompatCheck, type CompatColour, type CompatCombined, type CompatExplain, type CompatInput,
   type CompatResponse, type CompatRule, type CompatRules, type Feature, type TermCount, type TermValue, type VehicleValues,
@@ -14,7 +14,7 @@ import {
 import {
   acceptDisclaimer, COMPAT_DISCLAIMER, COMPAT_DISCLAIMER_SHORT, COMPAT_DISCLAIMER_TITLE, disclaimerAccepted,
 } from './disclaimer';
-import { addPickableLayer, onMapReady, OVERLAY_BEFORE, setPreferredClass, setTipNote, TILE_MODE } from './map';
+import { addPickableLayer, onMapReady, OVERLAY_BEFORE, setPreferredClass, setTipNote } from './map';
 import { changed, debounce, fmt, h, store, unitLabel, type SharedVehicle } from './state';
 import * as V from './vehicles';
 import { explainButton } from './compat-explain';
@@ -22,7 +22,7 @@ import { eratvSection } from './eratv';
 import * as TE from './train-editor';
 
 const SRC = 'compat';
-const LAYERS = ['compat-casing', 'compat-line', 'compat-circle'];
+const LAYERS = ['compat-casing', 'compat-line'];
 const COLOUR: Record<CompatColour, string> = { green: '#12b76a', yellow: '#f5b301', red: '#e5484d' };
 const CODE: Record<CompatColour, number> = { green: 0, yellow: 1, red: 2 };
 const STATUS_TEXT: Record<CompatColour, string> = {
@@ -55,6 +55,8 @@ let busy = false;
 let ctl: AbortController | null = null;
 /** feature id (as string) -> colour, from the last result. */
 const statusById = new Map<string, CompatColour>();
+/** TripleTrail's low-zoom number of each section (featureNumber), for the hover tooltip. */
+const statusByNumber = new Map<number, CompatColour>();
 /** Detail-panel blocks to refresh when the result changes. */
 const liveBlocks = new Set<{ el: HTMLElement; feature: Feature }>();
 const expandedRules = new Set<string>();
@@ -246,32 +248,74 @@ function sourceTiles(): string {
   return tilesVersion ? `${url}&v=${encodeURIComponent(tilesVersion)}` : url;
 }
 
-function ensureLayers(m: maplibregl.Map) {
-  if (m.getSource(SRC)) return;
-  const vis = saved.show ? 'visible' : 'none';
-  if (TILE_MODE === 'vector') {
-    m.addSource(SRC, { type: 'vector', tiles: [sourceTiles()], minzoom: 0, maxzoom: 14 });
-    const st = ['coalesce', ['feature-state', 's'], -1] as ExpressionSpecification;
-    const colour = ['match', st, 0, COLOUR.green, 1, COLOUR.yellow, 2, COLOUR.red, 'rgba(0,0,0,0)'] as ExpressionSpecification;
-    const width = ['interpolate', ['linear'], ['zoom'], 4, 2.2, 10, 4, 15, 7] as ExpressionSpecification;
-    m.addLayer({ id: 'compat-casing', type: 'line', source: SRC, 'source-layer': 'features', layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
-      paint: { 'line-color': '#101828', 'line-opacity': ['case', ['>=', st, 0], 0.45, 0] as ExpressionSpecification,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 4, 3.6, 10, 6, 15, 10] } }, OVERLAY_BEFORE);
-    m.addLayer({ id: 'compat-line', type: 'line', source: SRC, 'source-layer': 'features', layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
-      paint: { 'line-color': colour, 'line-width': width } }, OVERLAY_BEFORE);
-    addPickableLayer('compat-line');
-  } else {
-    // Mock / no tile server: sections as points from /api/search, coloured by a property.
-    m.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    m.addLayer({ id: 'compat-circle', type: 'circle', source: SRC, layout: { visibility: vis },
-      paint: { 'circle-color': ['match', ['get', 'status'], 'green', COLOUR.green, 'yellow', COLOUR.yellow, COLOUR.red] as ExpressionSpecification,
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 4, 10, 7], 'circle-stroke-color': '#101828', 'circle-stroke-width': 1 } }, OVERLAY_BEFORE);
-    addPickableLayer('compat-circle');
+/** TripleTrail tiles have a layer per collection and no feature ids: sections are coloured by
+ *  their `iri` (a number in generalised low-zoom tiles), with a match expression. */
+const onTT = () => api.isTripleTrail(store.get().env);
+const sourceLayer = () => (onTT() ? sectionClass() : 'features');
+
+/** The number generalised low-zoom TripleTrail tiles carry in place of an IRI: the low 40 bits of
+ *  its 64-bit FNV-1a hash (as TripleTrail computes it). */
+export function featureNumber(iri: string): number {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(iri)) {
+    hash ^= BigInt(byte);
+    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
   }
+  return Number(hash & 0xffffffffffn);
+}
+
+/** The status (0, 1, 2 or -1) of a section on the map: feature state by id (1.x), or for
+ *  TripleTrail tiles matched on the IRI the result lists. */
+function statusExpr(): ExpressionSpecification {
+  if (!onTT()) return ['coalesce', ['feature-state', 's'], -1] as ExpressionSpecification;
+  const strs: unknown[] = [];
+  const nums: unknown[] = [];
+  // a match label may occur once: two sections with the same number keep the first colour
+  const seen = new Set<number>();
+  for (const c of ['green', 'yellow', 'red'] as const) {
+    const iris = [...statusById].filter(([, x]) => x === c).map(([id]) => id);
+    if (!iris.length) continue;
+    strs.push(iris, CODE[c]);
+    const own = iris.map(featureNumber).filter((n) => !seen.has(n) && !!seen.add(n));
+    if (own.length) nums.push(own, CODE[c]);
+  }
+  if (!strs.length) return ['literal', -1] as unknown as ExpressionSpecification;
+  const iri = ['get', 'iri'];
+  return ['case', ['==', ['typeof', iri], 'number'], ['match', iri, ...nums, -1],
+    ['match', ['to-string', iri], ...strs, -1]] as unknown as ExpressionSpecification;
+}
+
+function paintLayers(m: maplibregl.Map) {
+  const st = statusExpr();
+  if (m.getLayer('compat-line')) m.setPaintProperty('compat-line', 'line-color',
+    ['match', st, 0, COLOUR.green, 1, COLOUR.yellow, 2, COLOUR.red, 'rgba(0,0,0,0)'] as ExpressionSpecification);
+  if (m.getLayer('compat-casing')) m.setPaintProperty('compat-casing', 'line-opacity', ['case', ['>=', st, 0], 0.45, 0] as ExpressionSpecification);
+}
+
+function ensureLayers(m: maplibregl.Map) {
+  if (m.getSource(SRC)) {
+    // another kind of tiles (environment switched between a 1.x and a TripleTrail api): start again
+    const layer = m.getLayer('compat-line') as { sourceLayer?: string } | undefined;
+    if (!layer || layer.sourceLayer === sourceLayer()) return;
+    for (const id of LAYERS) if (m.getLayer(id)) m.removeLayer(id);
+    m.removeSource(SRC);
+  }
+  const vis = saved.show ? 'visible' : 'none';
+  m.addSource(SRC, { type: 'vector', tiles: [sourceTiles()], minzoom: 0, maxzoom: 14 });
+  const st = statusExpr();
+  const colour = ['match', st, 0, COLOUR.green, 1, COLOUR.yellow, 2, COLOUR.red, 'rgba(0,0,0,0)'] as ExpressionSpecification;
+  const width = ['interpolate', ['linear'], ['zoom'], 4, 2.2, 10, 4, 15, 7] as ExpressionSpecification;
+  const sl = sourceLayer();
+  m.addLayer({ id: 'compat-casing', type: 'line', source: SRC, 'source-layer': sl, layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
+    paint: { 'line-color': '#101828', 'line-opacity': ['case', ['>=', st, 0], 0.45, 0] as ExpressionSpecification,
+      'line-width': ['interpolate', ['linear'], ['zoom'], 4, 3.6, 10, 6, 15, 10] } }, OVERLAY_BEFORE);
+  m.addLayer({ id: 'compat-line', type: 'line', source: SRC, 'source-layer': sl, layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
+    paint: { 'line-color': colour, 'line-width': width } }, OVERLAY_BEFORE);
+  addPickableLayer('compat-line');
 }
 
 function updateSource() {
-  if (!mapRef || TILE_MODE !== 'vector') return;
+  if (!mapRef) return;
   const src = mapRef.getSource(SRC) as maplibregl.VectorTileSource | undefined;
   src?.setTiles([sourceTiles()]);
 }
@@ -283,38 +327,31 @@ function setVisible(on: boolean) {
   for (const id of LAYERS) if (mapRef.getLayer(id)) mapRef.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
 }
 
-let geoCtl: AbortController | null = null;
-
 function applyResult(r: CompatResponse | null) {
   statusById.clear();
   if (r) for (const c of ['green', 'yellow', 'red'] as const) for (const id of r[c]) statusById.set(String(id), c);
   setVisible(saved.show);
   if (r?.version && r.version !== tilesVersion) { tilesVersion = r.version; updateSource(); }
   if (!mapRef) return;
-  if (TILE_MODE === 'vector') {
-    mapRef.removeFeatureState({ source: SRC, sourceLayer: 'features' });
-    for (const [id, c] of statusById) {
-      const n = Number(id);
-      if (Number.isFinite(n)) mapRef.setFeatureState({ source: SRC, sourceLayer: 'features', id: n }, { s: CODE[c] });
-    }
+  ensureLayers(mapRef);
+  if (onTT()) {
+    statusByNumber.clear();
+    for (const [iri, c] of statusById) statusByNumber.set(featureNumber(iri), c);
+    paintLayers(mapRef);
     return;
   }
-  const src = mapRef.getSource(SRC) as GeoJSONSource | undefined;
-  geoCtl?.abort();
-  if (!src) return;
-  if (!r) { src.setData({ type: 'FeatureCollection', features: [] }); return; }
-  geoCtl = new AbortController();
-  api.search({ env: r.env, classes: [sectionClass()], filters: {} }, 5000, 0, geoCtl.signal).then((res) => {
-    src.setData({ type: 'FeatureCollection', features: res.items.filter((it) => it.lon != null && statusById.has(String(it.id))).map((it) => ({
-      type: 'Feature', geometry: { type: 'Point', coordinates: [it.lon!, it.lat!] },
-      properties: { id: it.id, iri: it.iri, class: it.class, label: it.label, status: statusById.get(String(it.id)) },
-    })) });
-  }).catch((e) => { if (!isAbort(e)) console.warn('compatibility points failed', e); });
+  mapRef.removeFeatureState({ source: SRC, sourceLayer: 'features' });
+  for (const [id, c] of statusById) {
+    const n = Number(id);
+    if (Number.isFinite(n)) mapRef.setFeatureState({ source: SRC, sourceLayer: 'features', id: n }, { s: CODE[c] });
+  }
 }
 
 function tipNote(f: MapGeoJSONFeature): string | null {
   if (!saved.show || f.properties.class !== sectionClass()) return null;
-  const c = statusById.get(String(f.properties.id ?? f.id));
+  const id = f.properties.id ?? f.id;
+  const c = (id != null ? statusById.get(String(id)) : undefined) ?? (f.properties.iri ? statusById.get(String(f.properties.iri)) : undefined)
+    ?? (typeof id === 'number' ? statusByNumber.get(id) : undefined);
   return c ? `${STATUS_TEXT[c]} · ${checkName()}` : null;
 }
 

@@ -1,0 +1,216 @@
+"""2.0 vehicle check (api/app2/compat2.py): the repo's rules over a small network in a real TripleTrail.
+
+S1 has track T1 (standard gauge, 25 kV, a tunnel, two load capability rows, 160 km/h) and, by
+era:hasPart, T2 (standard gauge, not electrified); S2 has T3 (Iberian gauge); S3 has no track.
+"""
+import importlib
+import json
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+BIN = shutil.which("tripletrail")
+pytestmark = pytest.mark.skipif(BIN is None, reason="the tripletrail command is not installed")
+REPO = Path(__file__).resolve().parents[2]
+ATLAS = "https://rinf-atlas.matdata.eu/ns#"
+ERA = "http://data.europa.eu/949/"
+C = ERA + "concepts/"
+G = f"{ERA}graph/0082"
+STD, IBERIAN = C + "nominal-track-gauges/30", C + "nominal-track-gauges/70"
+AC25, NONE = C + "energy-supply-systems/AC25", C + "contact-line-systems/40"
+FIRE_B = C + "rolling-stock-fire/eratv/20"
+
+
+def _defs() -> dict:
+    from atlas.defs import defs
+    from atlas.shapes import load_shapes
+    return json.loads(json.dumps(defs(load_shapes(REPO / "shapes")), default=str))
+
+
+def _update(base, ds, q):
+    httpx.post(f"{base}/{ds}/update", content=q.encode(),
+               headers={"Content-Type": "application/sparql-update"}).raise_for_status()
+
+
+DATA = f"""PREFIX era: <{ERA}>
+INSERT DATA {{ GRAPH <{G}> {{
+  <http://ex/S1> a era:SectionOfLine . <http://ex/S2> a era:SectionOfLine . <http://ex/S3> a era:SectionOfLine .
+  <http://ex/T1> a era:RunningTrack ; era:isPartOf <http://ex/S1> ; era:wheelSetGauge <{STD}> ;
+     era:maximumPermittedSpeed 160 ;
+     era:contactLineSystem [ era:energySupplySystem <{AC25}> ; era:minimumContactWireHeight 5.0 ] ;
+     era:trackLoadCapability [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/D4> ; era:loadCapabilitySpeed 100 ] ,
+                             [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/C2> ; era:loadCapabilitySpeed 160 ] .
+  <http://ex/X1> a era:Tunnel ; era:isPartOf <http://ex/T1> ; era:rollingStockFireCategory <{C}rolling-stock-fire/30> .
+  <http://ex/S1> era:hasPart <http://ex/T2> .
+  <http://ex/T2> a era:RunningTrack ; era:wheelSetGauge <{STD}> .
+  <http://ex/T3> a era:RunningTrack ; era:isPartOf <http://ex/S2> ; era:wheelSetGauge <{IBERIAN}> .
+}} }}"""
+
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    p = subprocess.Popen([BIN, "serve", "--bind", f"127.0.0.1:{port}", "--location", str(tmp_path_factory.mktemp("tt")),
+                          "--dataset", "prod", "--dataset", "atlas", "--union-default-graph", "prod"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(100):
+        try:
+            if httpx.get(f"{base}/$/ready").json().get("ready"):
+                break
+        except httpx.HTTPError:
+            pass
+        time.sleep(0.1)
+    _update(base, "atlas", f"""PREFIX atlas: <{ATLAS}> INSERT DATA {{
+  <urn:atlas:prod:dataset:x> a <http://www.w3.org/ns/dcat#Dataset> ; atlas:env "prod" ; atlas:graph <{G}> ;
+     atlas:kind "provider" ; atlas:status "loaded" ; atlas:provider "CFL" ; atlas:fingerprint "a|b|1" .
+  <urn:atlas:prod:setting:d> a atlas:Setting ; atlas:env "prod" ; atlas:key "defs" ; atlas:value {json.dumps(json.dumps(_defs()))} . }}""")
+    _update(base, "prod", DATA)
+    mp = pytest.MonkeyPatch()
+    mp.setenv("ATLAS_TRIPLETRAIL_URL", base)
+    mp.setenv("ATLAS_CONFIG", str(REPO / "config" / "environments.yaml"))
+    mp.setenv("ATLAS_SHAPES", str(REPO / "shapes"))
+    mp.setenv("ATLAS_LAYERS", str(tmp_path_factory.mktemp("cfg") / "none.yaml"))
+    mp.setenv("ATLAS_ENVS", "prod")
+    import app2.main as m
+    from fastapi.testclient import TestClient
+    m = importlib.reload(m)
+    with TestClient(m.app) as c:
+        yield c
+    mp.undo()
+    p.terminate()
+    p.wait(10)
+
+
+def check(client, profile) -> dict:
+    r = client.post("/api/compatibility", json={"env": "prod", "profile": profile})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    return {c: sorted(j[c]) for c in ("green", "yellow", "red")}
+
+
+def test_index(client):
+    x = client.get("/api/compatibility/index", params={"env": "prod"}).json()
+    assert x["sections"] == 3 and x["tracks"]["running-track"] == 3 and x["linked"] == {"tunnel": 1}
+    assert x["section_links"] == 3  # by era:isPartOf and by ^era:hasPart
+
+
+def test_gauge(client):
+    # a section is as good as its best track; a section without tracks is unknown
+    assert check(client, {"wheelSetGauge": [STD]}) == {
+        "green": ["http://ex/S1"], "yellow": ["http://ex/S3"], "red": ["http://ex/S2"]}
+    assert check(client, {"wheelSetGauge": [IBERIAN]}) == {
+        "green": ["http://ex/S2"], "yellow": ["http://ex/S3"], "red": ["http://ex/S1"]}
+
+
+def test_contact_line(client):
+    # T1 is 25 kV, T2 has no contact line (incompatible for an electric vehicle): S1 green through T1
+    assert check(client, {"energySupplySystem": [AC25]})["green"] == ["http://ex/S1"]
+    # a contact wire of at least 5.2 m: T1 fails, T2 and T3 have no contact line at all
+    assert check(client, {"minimumContactWireHeight": 5.2})["red"] == ["http://ex/S1", "http://ex/S2"]
+    # a bi-mode vehicle can run without one: every track is compatible
+    assert "http://ex/S1" in check(client, {"energySupplySystem": [AC25, NONE], "minimumContactWireHeight": 5.2})["green"]
+
+
+def test_linked_tunnel(client):
+    # T1's tunnel allows fire category B; T2 has no tunnel, so S1 is green either way
+    assert check(client, {"fireCategory": [FIRE_B]})["green"] == ["http://ex/S1", "http://ex/S2"]
+
+
+def test_bad_profile(client):
+    r = client.post("/api/compatibility", json={"env": "prod", "profile": {"minimumContactWireHeight": "high"}})
+    assert r.status_code == 400
+    r = client.post("/api/compatibility", json={"env": "prod", "profile": {"maxSpeed": 100}})
+    assert r.status_code == 400  # only an input: nothing to check
+
+
+def test_explain(client):
+    r = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1",
+                                                         "profile": {"minimumContactWireHeight": 5.2, "wheelSetGauge": [STD]}})
+    assert r.status_code == 200, r.text
+    e = r.json()
+    assert (e["iri"], e["status"]) == ("http://ex/S1", "red")
+    by = {t["iri"]: {x["key"]: x for x in t["results"]} for t in e["tracks"]}
+    assert set(by) == {"http://ex/T1", "http://ex/T2"}
+    t1 = by["http://ex/T1"]["minimumContactWireHeight"]
+    assert t1["result"] == "fail" and [v["value"] for v in t1["values"]] == [5]
+    t2 = by["http://ex/T2"]["minimumContactWireHeight"]
+    assert t2["result"] == "fail" and t2["note"] == "No contact line"
+    assert by["http://ex/T2"]["wheelSetGauge"]["result"] == "ok"
+    assert client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/none",
+                                                           "profile": {"wheelSetGauge": [STD]}}).status_code == 404
+
+
+def test_rules(client):
+    r = client.get("/api/compatibility/rules", params={"env": "prod"}).json()
+    rules = {x["key"]: x for x in r["rules"]}
+    gauge = {v["value"]: v["count"] for v in rules["wheelSetGauge"]["values"]}
+    assert gauge[STD] == 2 and gauge[IBERIAN] == 1
+    energy = rules["energySupplySystem"]["values"]
+    assert energy[0]["value"] == NONE and energy[0]["count"] == 2  # tracks without a contact line
+    assert rules["minimumContactWireHeight"]["range"] == {"min": 5.0, "max": 5.0, "count": 1}
+    assert all(x["explanation"] for x in r["rules"])
+
+
+def test_combine(client):
+    train = {"vehicles": [{"values": {"wheelSetGauge": [STD], "maxSpeed": 160}},
+                          {"values": {"wheelSetGauge": [STD], "maxSpeed": 120}}]}
+    r = client.post("/api/compatibility/combine", json={"train": train}).json()
+    assert r["profile"]["maxSpeed"] == 120
+    j = client.post("/api/compatibility", json={"env": "prod", "train": train}).json()
+    assert j["profile"]["maxSpeed"] == 120 and j["green"] == ["http://ex/S1"]
+
+
+# ---------- the evaluator on its own (compile_profile) ----------
+def _run(profile, facets, section=None, linked=None):
+    from app2 import compat2 as c2
+    rules = _defs()["compat"]["rules"]
+    checks, _ = c2.compile_profile(rules, profile)
+    x = c2.Feat(facets, section or {}, linked or {})
+    return {c.key: c2.effective(c, c.run(x)[0]) for c in checks}
+
+
+def test_record_row_at_the_vehicle_speed():
+    from app2.compat2 import Rec
+    rows = [Rec(speed=120, number=2, distance=20), Rec(speed=200, number=1, distance=200)]
+    f = {"trackRaisedPantographsDistanceAndSpeed": rows}
+    assert _run({"raisedPantographs": 2, "maxSpeed": 100}, f) == {"raisedPantographs": 0}
+    assert _run({"raisedPantographs": 2, "maxSpeed": 160}, f) == {"raisedPantographs": 2}  # the 200 row: 1
+    assert _run({"raisedPantographs": 1, "maxSpeed": 250}, f) == {"raisedPantographs": 1}  # no row covers it
+    assert _run({"raisedPantographs": 2}, f) == {"raisedPantographs": 1}  # some rows allow it
+
+
+def test_braking_distance():
+    f = {"maximumBrakingDistance": [1000], "maximumPermittedSpeed": [160]}
+    assert _run({"brakingDeceleration": 1.0}, f) == {"brakingDeceleration": 0}  # 988 m
+    assert _run({"brakingDeceleration": 0.9}, f) == {"brakingDeceleration": 2}  # 1097 m
+    assert _run({"brakingDeceleration": 0.9, "maxSpeed": 120}, f) == {"brakingDeceleration": 0}
+    assert _run({"brakingDeceleration": 0.9}, {**f, "hasAdditionalBrakingInformation": [True]}) == {"brakingDeceleration": 1}
+
+
+def test_requires_and_line_category():
+    assert _run({"quiet": False}, {"isQuietRoute": [True]}) == {"quiet": 2}
+    assert _run({"quiet": True}, {"isQuietRoute": [True]}) == {"quiet": 0}
+    assert _run({"quiet": False}, {}) == {"quiet": 1}
+
+
+def test_a_facet_read_only_through_implied_values_is_read_for_those_values(client):
+    # era:notApplicable names every property a track lacks (5.3 million values on all of PROD);
+    # the rules only ask whether it names etcs, redLightsRequired or rollingStockFireCategory.
+    from app2 import compat2
+    rules = [{"key": "a", "facets": ["etcs"], "applies_to": "track",
+              "implied": [{"facet": "notApplicable", "when": "http://ex/etcs", "value": "x"}]},
+             {"key": "b", "facets": ["fire"], "applies_to": "track",
+              "implied": [{"facet": "notApplicable", "when": "http://ex/fire", "value": "y"},
+                          {"facet": "fire", "when": "http://ex/z", "value": "w"}]}]
+    only = compat2._implied_only(rules, {r["key"]: r for r in rules})
+    assert only == {"notApplicable": {"http://ex/etcs", "http://ex/fire"}}  # `fire` is read itself

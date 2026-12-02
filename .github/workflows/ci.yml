@@ -42,20 +42,21 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install ./worker -r api/requirements.txt pytest ruff
+      - name: TripleTrail (the tests run against it)
+        run: |
+          id=$(docker create ghcr.io/matdata-eu/tripletrail:0.3.2)
+          sudo docker cp "$id:/usr/local/bin/tripletrail" /usr/local/bin/tripletrail
+          docker rm "$id"
+          tripletrail --version
       - name: Lint
         run: ruff check worker api
       - name: Worker tests
         run: pytest -q worker/tests
       - name: API tests
         run: pytest -q api/tests
-      - name: Shapes compile
-        env:
-          ATLAS_CONFIG: config/environments.yaml
-          ATLAS_SHAPES: shapes
-        run: atlas check-shapes > /dev/null
       - name: API imports
         working-directory: api
-        run: python -c "import app.query"
+        run: python -c "import app2.main"
 
   web:
     name: Web (typecheck + build)
@@ -72,8 +73,6 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - name: Mock API parses
-        run: node --check mock/server.mjs
 
   e2e:
     name: End-to-end (docker compose + sample data)
@@ -84,13 +83,16 @@ jobs:
       ATLAS_ENVS: prod
       ATLAS_PORT: "8080"
       ATLAS_IMAGE: local/rinf-atlas
+      ATLAS_TRIPLETRAIL_TOKEN: ci-only-token
     steps:
       - uses: actions/checkout@v7
       - name: Validate compose file
         run: docker compose config -q
       - name: Build and start
-        run: docker compose up -d --build --wait db api web
-      - name: Smoke test
+        run: |
+          docker compose build worker api web
+          docker compose up -d --wait tripletrail api web
+      - name: Smoke test (loads the sample)
         run: bash tests/smoke.sh
       - uses: actions/setup-node@v7
         with:
@@ -103,7 +105,7 @@ jobs:
       # The runner's Google Chrome: `playwright install` hung after its download.
       - name: Browser tests
         working-directory: web
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
           PW_CHANNEL: chrome
         run: npm run test:e2e

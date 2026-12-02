@@ -253,7 +253,7 @@ function entries(t: Theme): { main: Entry[]; others: Entry[]; extra: Entry[] } {
       (v.slot != null || fixed ? main : others).push(e);
     }
     if (t.other > 0) main.push({ key: OTHER, label: `Other values (${others.length}${t.more ? '+' : ''})`, color: n.other, count: t.other, line: 'normal' });
-    if (t.mixed > 0) main.push({ key: MIXED, label: 'Mixed (several values)', color: n.mixed, count: t.mixed, line: 'strong' });
+    if (t.mixed > 0 || t.mixedUncounted) main.push({ key: MIXED, label: 'Mixed (several values)', color: n.mixed, count: t.mixed > 0 ? t.mixed : null, line: 'strong' });
   }
   // a requirement check: a feature without a result is one the requirement does not apply to
   const isCheck = t.kind !== 'range' && t.values.length > 0 && t.values.every((v) => checkColour(v.value));
@@ -286,7 +286,9 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
     const o = own.join(', ').toLowerCase();
     out.push(h('p', { class: 'lg-note' }, t.kind === 'range'
       ? `${r}: the highest value of its ${o} parts.`
-      : `${r}: the value its ${o} parts share; “Mixed” when they differ.`));
+      : t.rollupDiffer === 'least'
+        ? `${r}: the value its ${o} parts share; the first of their values when they differ.`
+        : `${r}: the value its ${o} parts share; “Mixed” when they differ.`));
   }
   const meta = s.meta?.classes ?? [];
   const below = t.classes.map((c) => meta.find((m) => m.class === c)).filter((m) => m && m.min_zoom > s.view.zoom);

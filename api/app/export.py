@@ -1,9 +1,8 @@
-"""CSV / XLSX export of the features matching a query state (GET /api/export).
+"""CSV / XLSX writers of the quick export (GET /api/export, app2.quick2 reads the rows).
 
-Rows come from a server-side cursor in batches, so memory stays flat however
-many features match. CSV is streamed to the client as it is produced; XLSX is
-written with XlsxWriter's constant_memory mode to a temporary file (a zip
-cannot be streamed) and sent when complete.
+Rows come in batches, so memory stays flat however many features match. CSV is streamed to the
+client as it is produced; XLSX is written with XlsxWriter's constant_memory mode to a temporary
+file (a zip cannot be streamed) and sent when complete.
 """
 from __future__ import annotations
 
@@ -49,23 +48,6 @@ def columns_for(classes: list[str], facet_defs: list[dict], only: list[str] | No
             header = f["label"] + (f" [{f['unit']}]" if f.get("unit") else "")
             cols.append(Column(f["key"], header, True))
     return cols
-
-
-def feature_rows(conn_factory, where_sql: str, params: list) -> Iterator[list[dict]]:
-    """Batches of matching features, ordered by class (shape order) then label."""
-    with conn_factory() as conn, conn.cursor(name="atlas_export") as cur:
-        cur.execute(f"""
-            SELECT f.iri, f.label, f.class, f.facets, d.title AS dataset, d.provider,
-                   round(ST_X(ST_PointOnSurface(f.geom))::numeric, 7)::float8 AS lon,
-                   round(ST_Y(ST_PointOnSurface(f.geom))::numeric, 7)::float8 AS lat,
-                   ST_AsText(f.geom, 7) AS wkt
-            FROM feature f
-            LEFT JOIN class_def cd ON cd.class = f.class
-            LEFT JOIN dataset d ON d.env = f.env AND d.graph_iri = f.graph_iri
-            WHERE {where_sql}
-            ORDER BY cd.position NULLS LAST, f.class, f.label NULLS LAST, f.id""", params)
-        while rows := cur.fetchmany(BATCH):
-            yield rows
 
 
 def record_label(rec: dict, labels: dict[str, str] | None = None) -> str:

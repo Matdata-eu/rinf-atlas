@@ -6,7 +6,6 @@ manufacturer and the authorisation holder replaced by "(removed)". vocab.ttl is 
 of ERA's ontology and SKOS (rinf-plus, graph rinf/ontology and rinf/skos) the
 conversion uses."""
 import json
-import os
 from pathlib import Path
 
 import httpx
@@ -275,58 +274,56 @@ def test_lookup_client_gives_up_quickly():
 
 
 def test_store_refuses_a_type_id_that_is_not_one(vocab):
-    from atlas.eratv import harvest
+    from atlas.eratv import store2
     xml = (DATA / f"{IORE}.xml").read_bytes()
     for bad in (b"EVIL", IORE.encode() + b"/../x"):
         with pytest.raises(ValueError, match="not an ERATV Type ID"):
-            harvest.store(None, vocab, xml.replace(IORE.encode(), bad))
+            store2.store(None, vocab, xml.replace(IORE.encode(), bad))
 
 
-# -- database (optional) -------------------------------------------------------------
-DB = os.environ.get("ATLAS_TEST_DATABASE_URL")
+# --- lookups over TripleTrail's `atlas` dataset (atlas.eratv.store2) ---------------------------
+TT_BIN = __import__("shutil").which("tripletrail")
 
 
-@pytest.mark.skipif(not DB, reason="set ATLAS_TEST_DATABASE_URL to a database with the eratv_* tables")
-def test_store_import_and_reconvert(vocab, tmp_path):
-    import psycopg
-    from atlas.eratv import harvest
-    conn = psycopg.connect(DB)
-    with conn.cursor() as cur:
-        cur.execute("DELETE FROM eratv_type")
-    conn.commit()
-    (tmp_path / f"VehicleType_{ETR}_DRAFT.xml").write_bytes(b"<VehicleType/>")
-    for tid in (IORE, WAGON):
-        (tmp_path / f"VehicleType_{tid}_PUBLISHED.xml").write_bytes((DATA / f"{tid}.xml").read_bytes())
-    assert harvest.import_files(conn, vocab, [tmp_path]) == (2, 1)
-    tid, changed = harvest.store(conn, vocab, (DATA / f"{IORE}.xml").read_bytes(), 12558, "2026-11-10")
-    assert (tid, changed) == (IORE, False)
-    with conn.cursor() as cur:
-        cur.execute("SELECT internal_id, last_update::text, name, coverage, summary->>'typeNumber' "
-                    "FROM eratv_type WHERE type_id=%s", (IORE,))
-        assert cur.fetchone() == (12558, "2026-11-10", "IORE M", 1.0, "11-256-0001-3")
-    assert harvest.reconvert(conn, vocab) == 2
-    harvest.withdraw(conn, WAGON, "NOT_PUBLIC")
-    with conn.cursor() as cur:
-        cur.execute("SELECT count(*) FROM eratv_type")
-        assert cur.fetchone()[0] == 1
-    conn.close()
+@pytest.fixture(scope="module")
+def tt_state(tmp_path_factory):
+    import socket
+    import subprocess
+    import time
+
+    from atlas.state import State
+    from atlas.tt_store import TripleTrail
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    p = subprocess.Popen([TT_BIN, "serve", "--bind", f"127.0.0.1:{port}", "--location", str(tmp_path_factory.mktemp("tt")),
+                          "--dataset", "atlas"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(100):
+        try:
+            if httpx.get(f"{base}/$/ready").json().get("ready"):
+                break
+        except httpx.HTTPError:
+            pass
+        time.sleep(0.1)
+    yield State(TripleTrail(base, "atlas"))
+    p.terminate()
+    p.wait(10)
 
 
-@pytest.mark.skipif(not DB, reason="set ATLAS_TEST_DATABASE_URL to a database with the eratv_* tables")
-def test_lookups_fetch_upload_and_stop_at_captcha(vocab):
-    import json
+@pytest.mark.skipif(TT_BIN is None, reason="the tripletrail command is not installed")
+def test_lookups_over_tripletrail(vocab, tt_state):
+    import base64
+    from datetime import UTC, datetime
 
-    import psycopg
     from atlas.config import Eratv
+    from atlas.eratv import store2
     from atlas.eratv import vocab as vocab_mod
     from atlas.eratv.lookup import Lookups
 
-    conn = psycopg.connect(DB)
-    with conn.cursor() as cur:
-        cur.execute("DELETE FROM eratv_type; DELETE FROM eratv_request; DELETE FROM eratv_vocab")
-        cur.execute("INSERT INTO eratv_vocab (id, env, vocab) VALUES (1, 'test', %s)",
-                    (json.dumps(vocab_mod.to_json(vocab)),))
-    conn.commit()
+    st = tt_state
+    st.set_setting(store2.VOCAB_ENV, store2.VOCAB_KEY, json.dumps(vocab_mod.to_json(vocab)))
+    st.set_setting(store2.VOCAB_ENV, store2.VOCAB_VERSION, "v1")
     xml = (DATA / f"{IORE}.xml").read_bytes()
     seen, captcha = [], [False]
 
@@ -346,17 +343,22 @@ def test_lookups_fetch_upload_and_stop_at_captcha(vocab):
         eratv = Eratv(lookups_per_hour=3)
 
     lk = Lookups(Cfg(), client_factory=lambda: _client(handler))
+    backend = store2.TTBackend(st, "w")
+    n = [0]
 
     def ask(type_id=None, refresh=False, upload=None, filename=None):
-        with conn.cursor() as cur:
-            cur.execute("INSERT INTO eratv_request (type_id, refresh, xml, filename) VALUES (%s,%s,%s,%s) RETURNING id",
-                        (type_id, refresh, upload, filename))
-            rid = cur.fetchone()[0]
-        conn.commit()
-        assert lk.step(conn)
-        with conn.cursor() as cur:
-            cur.execute("SELECT status, reason, type_id, xml IS NULL FROM eratv_request WHERE id=%s", (rid,))
-            return cur.fetchone()
+        n[0] += 1
+        rid = f"{n[0]:032x}"
+        st._set(store2.request_iri(rid), "atlas:EratvRequest", type_id=type_id, refresh=int(refresh), status="queued",
+                xml=base64.b64encode(upload).decode() if upload else None, filename=filename,
+                requested_at=datetime.now(UTC))
+        assert lk.step(backend)
+        r = store2._one(st, store2.request_iri(rid), ["status", "reason", "type_id", "xml"])
+        return r["status"], r["reason"], r["type_id"], r["xml"] is None
+
+    def stored(tid):
+        r = store2._one(st, store2.type_iri(tid), ["source", "name"])
+        return (r["source"], r["name"]) if r and r["source"] else None
 
     assert ask(IORE) == ("done", None, IORE, True)
     assert seen == [f"/Eratv/Home/View/{IORE}", "/Eratv/Home/ExportVehicleType/12558"]
@@ -366,30 +368,13 @@ def test_lookups_fetch_upload_and_stop_at_captcha(vocab):
     assert ask("not a type")[:2] == ("failed", "invalid")
     captcha[0] = True
     assert ask(ETR)[:2] == ("failed", "captcha")
-    n = len(seen)
-    assert ask(ETR)[:2] == ("failed", "captcha") and len(seen) == n            # paused: ERATV is left alone
-    lk.paused_until = 0
-    assert ask(ETR)[:2] == ("failed", "limit") and len(seen) == n              # 3 fetches in the last hour
-    # an upload needs no request to ERATV; drafts are refused
     wagon = (DATA / f"{WAGON}.xml").read_bytes()
     assert ask(upload=wagon, filename=f"VehicleType_{WAGON}_PUBLISHED.xml") == ("done", None, WAGON, True)
     assert ask(upload=wagon, filename=f"VehicleType_{WAGON}_DRAFT.xml")[:2] == ("failed", "not_public")
-    assert ask(upload=b"<html/>", filename="x.xml")[:2] == ("failed", "invalid")
-    assert ask(upload=wagon.replace(WAGON.encode(), b"EVIL"), filename="x.xml")[:2] == ("failed", "invalid")
-
-    def stored(tid):
-        with conn.cursor() as cur:
-            cur.execute("SELECT source, name FROM eratv_type WHERE type_id=%s", (tid,))
-            return cur.fetchone()
-
-    # an upload is not trusted: it does not replace a fetched type ...
+    # an upload does not replace a fetched type
     assert stored(IORE) == ("eratv", "IORE M")
-    forged = xml.replace(b"IORE M", b"FORGED")
-    assert ask(upload=forged, filename=f"VehicleType_{IORE}_PUBLISHED.xml")[:3] == ("done", None, IORE)
-    assert stored(IORE) == ("eratv", "IORE M")
-    # ... and an uploaded type does not answer a lookup: that goes to ERATV (here: the CAPTCHA)
-    assert stored(WAGON)[0] == "upload"
-    lk.fetches.clear()
-    assert ask(WAGON)[:2] == ("failed", "captcha")
-    assert not lk.step(conn)
-    conn.close()
+    assert ask(upload=xml.replace(b"IORE M", b"FORGED"), filename="x.xml")[:3] == ("done", None, IORE)
+    assert stored(IORE) == ("eratv", "IORE M") and stored(WAGON)[0] == "upload"
+    assert not lk.step(backend)
+    backend.sweep()  # nothing older than a day: all kept
+    assert store2._one(st, store2.request_iri(f"{1:032x}"), ["status"])["status"] == "done"

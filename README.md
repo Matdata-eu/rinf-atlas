@@ -44,19 +44,21 @@ What you can do with it:
   features with issues can be shown on the map.
 - **Export** the results as CSV, Excel or Turtle, or open them in a desktop
   GIS ([Use in QGIS](#use-in-qgis)).
-- **Describe live** and a graph view of any element, straight from ERA.
+- **Describe** and a graph view of any element, from the local copy.
 - **Share** any view as a link ([docs/urls.md](docs/urls.md)). The **?** button
   opens an in-app guide.
 
-Search and the map never query ERA live: a worker mirrors the RINF named
-graphs and indexes them into PostGIS. Only "describe" (and the graph
-traversal built on it) goes to ERA's SPARQL endpoint.
+RINF Atlas 2.0 keeps a copy of ERA's RINF graphs in
+[TripleTrail](https://github.com/Matdata-eu/tripletrail), a SPARQL store with a map API. A
+worker fills it from ERA and validates every dataset; TripleTrail answers the map, the facets,
+search and the OGC API itself, and a small api adds the rest (datasets, data quality, the line
+profile, the vehicle check, views, exports). Nothing in the app queries ERA live.
 
 ```
-ERA dataset explorer API ──┐                      ┌── web (nginx + MapLibre UI) :8080
-ERA GraphDB (rinf-plus) ───┼─> worker ─> PostGIS ─┤
-                           │   (Oxigraph mirror)  └── api (FastAPI: facets, search, MVT tiles)
-                           └──────────── live describe only ──────────┘
+ERA dataset explorer API ──┐                          ┌── web (nginx + MapLibre UI) :8080
+ERA GraphDB (rinf-plus) ───┴─> worker ─> TripleTrail ─┤   /tt/{env}/: map tiles, facets, OGC API
+                                         (prod, uat,  └── api (FastAPI): datasets, quality,
+                                          atlas)          profile, vehicle check, exports
 ```
 
 ## Run it
@@ -64,30 +66,60 @@ ERA GraphDB (rinf-plus) ───┼─> worker ─> PostGIS ─┤
 With the published images (amd64 and arm64, from GitHub Container Registry):
 
 ```sh
-cp .env.example .env        # optional: port, password, environments, graph subset
+cp .env.example .env        # set ATLAS_TRIPLETRAIL_TOKEN; optional: port, environments, graph subset
 docker compose pull
 docker compose up -d
 docker compose logs -f worker
 ```
 
-Or build from source with `docker compose up -d --build`. Set `ATLAS_VERSION`
-in `.env` to pin a release (for example `1.3.1`, or `1.3` for its latest
+`ATLAS_TRIPLETRAIL_TOKEN` is required: a long random string (`openssl rand -hex 32`) that
+the worker and api send for writes. Or build from source with `docker compose up -d --build`.
+Set `ATLAS_VERSION` in `.env` to pin a release (for example `2.0.0`, or `2.0` for its latest
 patch) instead of `latest`.
 
-Open `http://<host>:8080`. The first sync downloads every provider graph of
-PROD and UAT (about 40 M and 27 M triples; the largest are DB InfraGO and
-SNCF Réseau). Measured on a 4-core test box: all of PROD (61 graphs, 969k
-features) took 34 minutes, then UAT follows; the map fills in as graphs land. To try it on a
-few countries first, set for example `ATLAS_ONLY_GRAPHS=0088,0084,0082`
-(Infrabel, ProRail, CFL) in `.env`.
+Open `http://<host>:8080`. The first sync loads every provider graph of PROD and UAT into
+TripleTrail (about 40 M and 27 M triples; the largest are DB InfraGO and SNCF Réseau).
+Measured on a 4-core test box with all of PROD (101 datasets): the sync took 16 minutes and
+data quality validation 46 minutes more; the map fills in as graphs land. After each start
+TripleTrail needs 8 to 11 minutes to warm up on all of PROD before the map draws. To try it on
+a few countries first, set for example `ATLAS_ONLY_GRAPHS=0088,0084,0082` (Infrabel, ProRail,
+CFL) in `.env`.
 
-Disk, measured for PROD: 7.6 GB mirror volume and 3.1 GB PostGIS; plan for
-about 15 GB + 6 GB with UAT too, plus 2 GB of temporary space while the
-largest graph downloads. RAM: 4 GB is comfortable.
+Disk, measured for PROD: 6.3 GB for TripleTrail; plan for about 11 GB with UAT too, plus
+space for exports. RAM: TripleTrail holds about 5 to 6 GB with all of PROD, and validating
+the largest dataset (Germany, 11.7 M triples) needs more than 8.6 GB in the worker; set
+`ATLAS_QUALITY_MAX_TRIPLES` to skip datasets that large on a smaller machine.
 
-Measured API timings on full PROD: unfiltered or repeated facet requests
-50-200 ms, the first request for a new heavily filtered state 1-3.5 s, search
-about 80 ms, vector tiles 80-600 ms.
+Measured on all of PROD: uncached map tiles 1 to 5 ms (the slowest at zoom 3, 0.3 s), a
+vehicle check over 69,711 sections 0.35 s, a line profile of 100 sections 5 s the first time
+and 0.05 s cached.
+
+### Upgrading from 1.x
+
+2.0 has no PostGIS, no mirror and no migration path: it loads everything from ERA again. It
+is a Compose project of its own (`rinf-atlas-2`), so it never touches 1.x's volumes, and the
+two can run side by side on different ports while you compare. 1.x is kept on the
+[`1.x` branch](https://github.com/Matdata-eu/rinf-atlas/tree/1.x), whose own
+`docker-compose.yml` runs the 1.x images, which stay published (`ATLAS_VERSION=1.6`).
+
+```sh
+docker compose stop                        # 1.x, while its docker-compose.yml is still there
+git pull                                   # docker-compose.yml is now 2.0
+# in .env: set ATLAS_TRIPLETRAIL_TOKEN; drop POSTGRES_PASSWORD and PG_SHARED_BUFFERS
+docker compose pull && docker compose up -d
+# once 2.0 is ready and you no longer need 1.x, remove its containers and volumes
+# with 1.x's own compose file:
+git worktree add ../rinf-atlas-1.x 1.x && (cd ../rinf-atlas-1.x && docker compose down -v)
+```
+
+To compare the two first, leave 1.x running (start it from that `1.x` worktree) and set
+another `ATLAS_PORT` for 2.0.
+
+What changed for users is listed in the release notes and the app's What's new. For
+deployers: the OGC API and the vector tiles moved from `/api/ogc` and `/api/tiles` to
+TripleTrail's under `/tt/{env}/` ([Use in QGIS](#use-in-qgis)); "Full describe" opens
+TripleTrail's describe page unless `ATLAS_DESCRIBE_URL` names another; and the ERATV bulk
+harvest (`ATLAS_ERATV=1`) is gone (single lookups stay).
 
 ## How new data is picked up
 
@@ -107,17 +139,21 @@ Every `poll_interval_minutes` (default 30) the worker, per environment:
 2. lists the repository's named graphs (`/contexts`); provider data lives in
    `http://data.europa.eu/949/graph/{IM code}`;
 3. fingerprints each graph as *dataset id | publication date | triple count*
-   and only re-downloads graphs whose fingerprint changed (one streaming
-   N-Triples export per graph via the RDF4J `/statements` endpoint);
-4. replaces the graph in the local mirror, re-extracts its features, and
-   derives missing geometry; graphs that disappeared are removed;
+   and only downloads graphs whose fingerprint changed (one streaming N-Triples
+   export per graph via the RDF4J `/statements` endpoint);
+4. writes the graph to TripleTrail with one Graph Store PUT, as a named graph of
+   the environment's dataset; graphs that disappeared are removed. TripleTrail
+   derives the map, facets and geometry from the facet shapes itself;
 5. validates changed graphs against the SHACL shapes ERA publishes
-   (`graph/rinf/shacl`). The Datasets dialog shows the violations and warnings
-   per dataset, the map can ring features with issues, a feature's details
-   list its results, and each report downloads as a standard
-   `sh:ValidationReport` to explore in
+   (`graph/rinf/shacl`) with `tripletrail validate`. The Datasets dialog shows
+   the violations and warnings per dataset, the map can ring features with
+   issues, a feature's details list its results, and each report downloads as a
+   standard `sh:ValidationReport` to explore in
    [shacl-report](https://github.com/Matdata-eu/shacl-report). See
    [docs/datasets.md](docs/datasets.md#data-quality).
+
+The worker keeps its own state (dataset status, runs, the job queue, exports and ERATV
+lookups) as RDF in TripleTrail's `atlas` dataset.
 
 ## Facets are SHACL you own
 
@@ -142,9 +178,10 @@ shape:operational-point a sh:NodeShape ;
 ```
 
 All annotations are documented in `shapes/atlas.ttl`. The worker notices a
-changed shape set on its next loop (within a minute) and re-indexes from the
-local mirror; nothing is downloaded again (full PROD: about 20 minutes). Invalid shapes are logged and the
-current index is kept.
+changed shape set on its next loop (within a minute) and installs it in
+TripleTrail (`tripletrail shapes import-atlas`), which rebuilds its map and
+facet indexes from the data it holds; nothing is downloaded again. Invalid
+shapes are logged and the current set is kept.
 
 Geometry comes from `atlas:geometryPath`; features without their own
 geometry get one from linked features: `atlas:lineBetween (era:opStart
@@ -154,58 +191,51 @@ track; and so on, resolved in chains).
 
 ## Use in QGIS
 
-Atlas layers load straight into a desktop GIS as OGC API – Features (one
-layer per class, with every facet as an attribute; a class that mixes
-geometry types, such as operational points with points and polygons, is one
-layer per type: `prod.operational-point.point`, `prod.operational-point.polygon`,
-and a feature with both a point and a polygon is in each layer with that part)
-and as vector tiles. On the
-demo:
+Atlas layers load straight into a desktop GIS from TripleTrail's OGC API –
+Features (one layer per class, with every facet as an attribute) and its vector
+tiles. On the demo:
 
 | | URL |
 |---|---|
-| OGC API – Features | `https://rinf-atlas.matdata.eu/api/ogc` |
-| One class as GeoJSON | `https://rinf-atlas.matdata.eu/api/ogc/collections/prod.tunnel/items?limit=1000` |
-| Vector tiles | `https://rinf-atlas.matdata.eu/api/tiles/{z}/{x}/{y}.pbf?state=eyJlbnYiOiJwcm9kIn0` |
-| Vector tile style | `https://rinf-atlas.matdata.eu/api/style.json?env=prod` (TileJSON: `/api/tiles.json?env=prod`) |
+| OGC API – Features | `https://rinf-atlas.matdata.eu/tt/prod/ogc` |
+| One class as GeoJSON | `https://rinf-atlas.matdata.eu/tt/prod/ogc/collections/tunnel/items?limit=1000` |
+| Vector tiles | `https://rinf-atlas.matdata.eu/tt/prod/tiles/all/{z}/{x}/{y}.mvt?collection=tunnel` |
+| Vector tile style | `https://rinf-atlas.matdata.eu/tt/prod/tiles/style.json` |
 
 - **Features:** Layer › Add Layer › Add WFS / OGC API – Features Layer ›
   New, paste the URL, Connect, pick the classes. QGIS fetches what is in view,
   page by page. ArcGIS Pro: Insert › Connections › Server › New OGC API
-  Server. GDAL: `ogrinfo OAPIF:https://rinf-atlas.matdata.eu/api/ogc`.
-- **Filtered:** in the app, choose classes and filters, open Results and
-  click **Open in GIS**; it copies an `/api/ogc/filtered/...` URL that serves
-  only what matches. Items also take the facets as query parameters, e.g.
-  `.../prod.tunnel/items?lengthOfTunnel=1000..&country=http://publications.europa.eu/resource/authority/country/BEL`.
+  Server. GDAL: `ogrinfo OAPIF:https://rinf-atlas.matdata.eu/tt/prod/ogc`.
+  Uncached pages take a few seconds each for now (tripletrail#732), so the
+  vector tiles are the faster way to look at a whole country.
+- **Filtered:** in the app, choose one class and filters, open Results and
+  click **Open in GIS**: it gives that class's GeoJSON with the filters as a
+  CQL2 filter, and a vector tile URL that keeps the classes, filters, search and
+  datasets.
 - **Vector tiles:** Layer › Add Layer › Add Vector Tile Layer › New Generic
-  Connection, the tiles URL as URL (max zoom 14) and the style URL as Style
-  URL for the map's class colours. Fast for a whole country, but tiles carry
-  only `id, iri, class, label, qa` (and below zoom 8 only `id, class, qa`;
-  `qa` is the worst data quality severity).
+  Connection, the tiles URL as URL (max zoom 16) and the style URL as Style
+  URL for TripleTrail's class colours. `collection=` repeats for more classes;
+  each class is its own source layer.
 
-Details and limits: [docs/api.md](docs/api.md#gis-access-ogc-api--features-vector-tiles).
+Details: [docs/api.md](docs/api.md#gis-access-ogc-api--features-vector-tiles).
 
 ## Commands
 
 Run inside the worker container (`docker compose exec worker atlas ...`).
-While the poll loop runs it owns the mirror, so these are queued and picked
-up by the loop (`--now` runs `sync`, `reindex`, `generate-shapes` or
-`validate` in the calling process instead):
+While the poll loop runs it owns TripleTrail's datasets, so most commands queue
+a job for the loop (`--now` runs `sync` or `validate` in the calling process
+instead):
 
 | Command | What it does |
 |---|---|
-| `atlas sync [--env prod] [--force]` | poll now; `--force` re-downloads everything |
-| `atlas tripletrail-sync [--env prod] [--force]` | copy the mirror and the facet shapes to TripleTrail now (`ATLAS_TRIPLETRAIL_URL`; the worker also does it after every sync); `--force` copies everything again, for a TripleTrail server that lost its data |
-| `atlas reindex [--env prod]` | re-extract from the mirror (also automatic on shape changes) |
-| `atlas validate [--env prod] [--graph G] [--force]` | data quality: validate graphs against ERA's SHACL shapes (automatic after a sync) |
-| `atlas shapes-tags [--env prod]` | list the ERA ontology tags `quality.shapes_tag` can pin the shapes to |
-| `atlas generate-shapes [--force] [--no-data]` | regenerate starter shapes into `shapes/` (keeps existing files unless `--force`) |
-| `atlas check-shapes [-v]` | parse `shapes/` and print the compiled facets |
-| `atlas load-file --env prod --graph IRI file.nt` | index a local file (testing; stop the worker first) |
-| `atlas export --env prod --format ttl\|nt\|jsonld\|csv\|xlsx\|geojson\|gpkg [--class K] [--graph IRI] [--profile full] [--shape long] [--parts] [--gzip] [--out F]` | write a full export from the mirror ([docs/export.md](docs/export.md)) |
-| `atlas export-jobs [--once]` | run the exports queued by the API (`atlas run` does this too) |
-| `atlas generate-export-profile [--force]` | regenerate `shapes/export/full.ttl` from ERA's shapes on the mirror |
-| `atlas eratv fetch\|sync\|full\|import\|reconvert\|convert\|status` | ERATV vehicle types: harvest, import XML exports, convert to RDF with the ERA ontology ([docs/eratv.md](docs/eratv.md)) |
+| `atlas sync [--env prod] [--force] [--now]` | poll now; `--force` loads every graph again |
+| `atlas validate [--env prod] [--force] [--now]` | data quality: validate the graphs not checked with the current shapes (every graph with `--force`) |
+| `atlas shapes [--env prod] [--force]` | install the facet shapes in TripleTrail now when they changed |
+| `atlas status [--env prod]` | datasets, last runs and queued jobs |
+| `atlas exports` | run the queued exports in this process (`atlas run` does this too, [docs/export.md](docs/export.md)) |
+| `atlas eratv import FILE.xml\|DIR...` | store ERATV XML exports for the vehicle check ([docs/eratv.md](docs/eratv.md)) |
+| `atlas eratv vocab\|status` | read the ERATV vocabulary from the ontology now; what is stored |
+| `atlas load-file --env prod --graph IRI [--vocab] [--no-validate] file.nt` | load a local N-Triples file as a graph (testing; the end-to-end tests use it) |
 
 ## Configuration
 
@@ -221,33 +251,26 @@ default).
 
 | Variable | Default | |
 |---|---|---|
+| `ATLAS_TRIPLETRAIL_TOKEN` | required | token for TripleTrail's writes and admin requests (the worker and api send it) |
 | `ATLAS_PORT` | `8080` | host port of the web UI |
-| `POSTGRES_PASSWORD` | `atlas` | database password; change it |
-| `PG_SHARED_BUFFERS` | `1GB` | PostgreSQL `shared_buffers` |
-| `ATLAS_ENVS` | all | environments to index and serve (`prod,uat`) |
-| `ATLAS_ONLY_GRAPHS` | all | graphs to index (IM codes like `0088,0084` or graph IRIs) |
+| `ATLAS_TRIPLETRAIL_PORT`, `ATLAS_API_PORT` | `7878`, `8079` | host ports, on `127.0.0.1` only, of TripleTrail (its own UI, SPARQL, map and OGC API) and the api |
+| `ATLAS_ENVS` | all | environments to load and serve (`prod,uat`) |
+| `ATLAS_ONLY_GRAPHS` | all | graphs to load (IM codes like `0088,0084` or graph IRIs) |
 | `ATLAS_POLL_MINUTES` | `30` | how often the worker checks for new datasets |
-| `ATLAS_PUBLIC_URL` | from the request | public address behind a TLS proxy (e.g. `https://rinf-atlas.example.org`), used in the OGC API and TileJSON links |
+| `ATLAS_PUBLIC_URL` | from the request | public address behind a TLS proxy (e.g. `https://rinf-atlas.example.org`), used in absolute links and for search engines |
 | `ATLAS_EXPORT_WORKERS`, `ATLAS_EXPORT_RETENTION_HOURS` | `2`, `24` | export jobs run in parallel by the worker, and how long their files are kept ([docs/export.md](docs/export.md)) |
 | `ATLAS_EXPORT_MAX_ENTITIES`, `ATLAS_EXPORT_QUEUE` | no cap, `20` | most entities in one export, and most queued plus running jobs |
 | `ATLAS_QUALITY` | `1` | `0` turns data quality validation off |
-| `ATLAS_QUALITY_ENGINE`, `ATLAS_TRIPLETRAIL_BIN` | `auto`, `tripletrail` | SHACL validator: `builtin`, `tripletrail` (TripleTrail's `tripletrail validate`, many times faster) or `auto` (TripleTrail when installed, as in the worker image) ([docs/datasets.md](docs/datasets.md#which-validator)) |
-| `ATLAS_TRIPLETRAIL_URL`, `ATLAS_TRIPLETRAIL_TOKEN`, `ATLAS_TRIPLETRAIL_PORT` | empty, empty, `7878` | keep a TripleTrail server (compose profile `tripletrail`, URL `http://tripletrail:7878`) in step with the mirror, with this write token, its own UI on `127.0.0.1:7878`; the atlas still serves from PostGIS ([docs/tripletrail-migration.md](docs/tripletrail-migration.md)) |
-| `ATLAS_ERATV_LOOKUP`, `ATLAS_ERATV_LOOKUPS_PER_HOUR` | `1`, `30` | users can load one vehicle type from ERATV in the vehicle check; the worker fetches it (two requests), at most this many per hour across all users ([docs/eratv.md](docs/eratv.md)) |
-| `ATLAS_ERATV`, `ATLAS_ERATV_CONTACT` | `0`, empty | `1` lets the worker harvest ERATV's vehicle types, only with ERA's agreement; the contact goes in the User-Agent ([docs/eratv.md](docs/eratv.md)) |
 | `ATLAS_QUALITY_MAX_TRIPLES`, `ATLAS_QUALITY_MINUTES`, `ATLAS_QUALITY_SHAPES_TAG` | `environments.yaml` | size limit, time budget per dataset and pinned shapes tag; one value or `prod=…,uat=…` ([docs/datasets.md](docs/datasets.md#data-quality)) |
+| `ATLAS_ERATV_LOOKUP`, `ATLAS_ERATV_LOOKUPS_PER_HOUR` | `1`, `30` | users can load one vehicle type from ERATV in the vehicle check; the worker fetches it (two requests), at most this many per hour across all users ([docs/eratv.md](docs/eratv.md)) |
+| `ATLAS_ERATV_CONTACT` | empty | an e-mail or URL for the User-Agent of those requests |
 | `ATLAS_SHACL_REPORT_URL` | `https://shacl-report.matdata.eu/` | shacl-report instance the UI links to (empty = no link) |
-| `ATLAS_DESCRIBE_URL` | empty | "Full describe" link template, e.g. `https://describe.example.org/describe?uri={iri}&env={env}` for [RINF Describe](https://github.com/Matdata-eu/rinf-describe) (empty = no link; `describe_url` in `environments.yaml` overrides it per environment, [docs/urls.md](docs/urls.md#outgoing-links)) |
+| `ATLAS_DESCRIBE_URL` | TripleTrail's describe | "Full describe" link template, e.g. `https://describe.example.org/describe?uri={iri}&env={env}` for [RINF Describe](https://github.com/Matdata-eu/rinf-describe); `none` hides the link; `describe_url` in `environments.yaml` overrides it per environment ([docs/urls.md](docs/urls.md#outgoing-links)) |
 | `ATLAS_LAYER_*` | | keys of the extra map layers ([docs/layers.md](docs/layers.md)) |
 | `ATLAS_IMAGE`, `ATLAS_VERSION` | `ghcr.io/matdata-eu/rinf-atlas`, `latest` | published images to run |
 
-The `api` container also reads `.env` itself, so these API tuning knobs can
-be set there too: `ATLAS_TERMS_LIMIT` (200 values per terms facet),
-`ATLAS_TILE_CACHE_SECONDS` (300), `ATLAS_TILE_MAXZOOM` (14),
-`ATLAS_LOW_DETAIL_ZOOM` (8), `ATLAS_PROFILE_MAX_SECTIONS` (3000),
-`ATLAS_DB_POOL` (10), `ATLAS_FACET_THREADS` (4) and the OGC API limits
-`ATLAS_OGC_DEFAULT_LIMIT`, `ATLAS_OGC_MAX_LIMIT`, `ATLAS_OGC_MAX_OFFSET`,
-`ATLAS_OGC_TIMEOUT_MS` ([docs/api.md](docs/api.md#gis-access-ogc-api--features-vector-tiles)).
+The `api` container also reads `.env` itself, so `ATLAS_PROFILE_MAX_SECTIONS`
+(3000 sections per line profile) can be set there too.
 
 To publish a privacy statement for your instance, put a page at
 `site/privacy.html` (start from `site/privacy.example.html`); the app then
@@ -269,13 +292,12 @@ that remain for a public instance (domain, redirects, Search Console).
 
 | Path | |
 |---|---|
-| `worker/` | ingest worker (`atlas` CLI): discovery, Oxigraph mirror, SHACL-driven extraction, shape generator |
-| `api/` | FastAPI app: facets, search, extent, vector tiles (`ST_AsMVT`), feature, quick export and export jobs, OGC API – Features, live describe |
-| `web/` | TypeScript + MapLibre + vis-network frontend (built into the nginx image) |
-| `shapes/` | facet shapes (edit these); `shapes/export/` the export profiles |
+| `worker/` | the worker (`atlas` CLI): discovery, loading graphs into TripleTrail, data quality, exports, ERATV lookups |
+| `api/` | FastAPI app (`app2/`, with helpers in `app/`): datasets, data quality, shapes, features and describe, line profile, vehicle check, views' scorecard, exports, extra map layers |
+| `web/` | TypeScript + MapLibre + vis-network frontend (built into the nginx image, which also proxies TripleTrail's map and OGC API read only) |
+| `shapes/` | facet shapes (edit these); `shapes/export/` the export profiles; `shapes/views/` the views |
 | `config/` | `environments.yaml` (environments, data quality), `layers.example.yaml` (extra map layers) |
 | `site/` | optional pages for your instance, such as `privacy.html` |
-| `db/init.sql` | PostGIS schema |
 | `tests/` | `smoke.sh` end-to-end test and its sample data in `fixtures/` |
 | `scripts/` | `check-commits.sh` (Conventional Commits check) |
 | `third_party/` | licences of third-party material (ERA ontology and shapes) |
@@ -283,9 +305,10 @@ that remain for a public instance (domain, redirects, Search Console).
 | `docs/urls.md` | shareable links: the URL scheme of the web app |
 | `docs/datasets.md` | how datasets are updated |
 | `docs/export.md` | exporting data: full exports, formats, export profiles |
-| `docs/eratv.md` | ERATV vehicle types: harvesting, conversion to RDF, mapping |
+| `docs/eratv.md` | ERATV vehicle types: lookups, conversion to RDF, mapping |
 | `docs/architecture.md` | architecture overview |
 | `docs/DESIGN.md` | design notes |
+| `docs/tripletrail-migration.md` | how 2.0 moved from PostGIS to TripleTrail, with the measurements |
 | `docs/privacy.md` | adding a privacy statement; what the app processes |
 | `docs/layers.md` | adding your own map layers, with API keys |
 | `docs/seo.md` | search engines and link previews; steps for a public instance |
@@ -315,12 +338,11 @@ Get in touch through [matdata.eu](https://matdata.eu).
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md): the frontend runs against a bundled
-mock API, and `tests/smoke.sh` indexes a small Luxembourg sample
-(`tests/fixtures/`) into a running stack and checks every endpoint, after which
-the Playwright tests in `web/e2e/` drive the UI in a browser at desktop and
-phone sizes. CI runs lint, tests, the frontend build and both end-to-end
-suites; pushes to `main` and version tags publish the images.
+See [CONTRIBUTING.md](CONTRIBUTING.md): `tests/smoke.sh` loads a small
+Luxembourg sample (`tests/fixtures/`) into a running stack and checks the
+endpoints, after which the Playwright tests in `web/e2e/` drive the UI in a
+browser at desktop and phone sizes. CI runs lint, tests, the frontend build and
+the end-to-end suite; pushes to `main` and version tags publish the images.
 
 ## Licence and data
 
@@ -359,13 +381,11 @@ the data the app shows or the services it loads at runtime:
   and `THIRD_PARTY_NOTICES.md` (the licences of the libraries compiled into it
   and embedded in its HTML reports, all permissive) ship with it in the image
   under `/usr/share/licenses/shacl-report/`.
-- **TripleTrail**: the worker image includes the
-  [TripleTrail](https://github.com/Matdata-eu/tripletrail) 0.2.0 binary
-  (Apache-2.0) to validate the datasets and convert the facet shapes; the optional
-  `tripletrail` service runs its published image unmodified; its `LICENSE`, `NOTICE` and
+- **TripleTrail**: the `tripletrail` service runs its published 0.3.2 image
+  ([TripleTrail](https://github.com/Matdata-eu/tripletrail), Apache-2.0)
+  unmodified, and the worker image includes the same binary to validate the
+  datasets and convert the facet shapes; its `LICENSE`, `NOTICE` and
   `THIRD_PARTY_LICENSES.md` ship with it in the image under
   `/usr/share/licenses/tripletrail/`.
 - **Dependencies** are under permissive licences (MIT, BSD, ISC, Apache-2.0)
-  or weak copyleft used unmodified: psycopg (LGPL-3.0) and, at build time only,
-  lightningcss (MPL-2.0). The PostGIS image (GPL-2.0) runs as an unmodified,
-  separate container.
+  or weak copyleft used unmodified at build time only: lightningcss (MPL-2.0).

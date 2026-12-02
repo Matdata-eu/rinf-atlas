@@ -212,7 +212,7 @@ function renderProperties(body: HTMLElement) {
       ...(f.classes.includes('section-of-line') ? (f.facets['nationalLine.lineId'] ?? []).map((v) => h('button', {
         class: 'btn', title: 'Parameters along this national line', onclick: () => showLineProfile(String(v.value), f.graph_iri),
       }, `Line profile ${v.label ?? v.value}`)) : []),
-      h('button', { class: 'btn', onclick: () => store.set({ detailTab: 'describe' }) }, 'Describe live'),
+      h('button', { class: 'btn', onclick: () => store.set({ detailTab: 'describe' }) }, 'Describe'),
       fullDescribeLink(f.iri, 'btn')),
   );
   if (f.position) body.append(positionSection(f));

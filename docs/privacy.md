@@ -70,18 +70,18 @@ backups, hosting provider).
   logs requests as well, with the IP address of the nginx container. Both go
   to the Docker log driver; retention is whatever you configure there
   (`docker compose logs` keeps them until the containers are removed).
-- Searches, filters and exports are answered from the local PostGIS database
-  and are not stored apart from those logs.
+- Searches, filters and exports are answered from the local TripleTrail
+  server and are not stored apart from those logs. An export job is kept as a
+  record (its selection and format, no visitor data) until its file expires.
 
 **Requests your server makes to ERA**
 
 - The `worker` polls ERA's dataset explorer and SPARQL endpoint to keep the
-  index current.
-- "Describe live" and the graph view ask the `api` to query ERA's SPARQL
-  endpoint for the selected element. The request comes from your server and
-  carries only the element's IRI, not the visitor's IP address.
-- A **Turtle** export of the results does the same for the IRIs of the
-  matching elements.
+  local copy current.
+- Describe and the graph view read that local copy, not ERA.
+- When a visitor loads a vehicle type from ERATV in the vehicle check, the
+  `worker` fetches that type from ERATV. The request comes from your server and
+  carries only the Type ID, not the visitor's IP address.
 
 The RINF data itself describes railway infrastructure published by the
 infrastructure managers through ERA.

@@ -21,7 +21,8 @@ export { expect };
 
 /** Open the app (optionally with a link hash) and wait until the classes and the first results are in. */
 export async function openApp(page: Page, hash = '') {
-  const results = page.waitForResponse((r) => r.url().includes('/api/search') && r.ok());
+  // The results come from TripleTrail's feature list.
+  const results = page.waitForResponse((r) => r.url().includes('/tiles/features') && r.ok());
   await page.goto(`/${hash ? `#${hash}` : ''}`);
   await results;
   await expect(page.locator('#class-list input[type=checkbox]').first()).toBeAttached();

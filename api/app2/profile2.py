@@ -1,0 +1,488 @@
+"""Line profile and national lines for 2.0, over SPARQL on TripleTrail (1.x read PostGIS).
+
+  GET  /api/lines?env&q     national lines whose id contains q, per dataset
+  POST /api/profile         sections of a line, a list of sections, or a route between
+                            operational points, in order, with the parameters of their tracks
+
+The answers are 1.x's (web/src/api.ts ProfileResponse). What 1.x kept in `feature.facets`
+and `feature_link` is read from the data with the facet paths of the published shapes
+(`defs`): a section's ends (opStart / opEnd), its length and line id, the tracks that are part
+of it (their class's `geometry_from` rule) and positions (the class's `geometry_path`).
+The ordering and the strip cells are 1.x's own code (app/profile.py).
+"""
+from __future__ import annotations
+
+import math
+import os
+import re
+from collections import defaultdict
+
+from app import profile as pf
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import main as m
+
+router = APIRouter()
+
+SECTION_CLASS = "section-of-line"
+TRACK_CLASSES = ["running-track", "track"]
+OP_CLASS = "operational-point"
+LINE_KEY = "nationalLine.lineId"
+LENGTH_KEY = "lengthOfSectionOfLine"
+DIRECTION_KEY = "trackDirection"
+DEFAULT_PROFILE_PARAMS = [
+    "maximumPermittedSpeed", "contactLineSystem.contactLineSystemType", "contactLineSystem.energySupplySystem",
+    "wheelSetGauge", "etcs.etcsLevelType", "gaugingProfile", "lineCategory",
+]
+MAX_PROFILE_SECTIONS = int(os.environ.get("ATLAS_PROFILE_MAX_SECTIONS", "3000"))
+CHUNK = 300  # IRIs per VALUES block
+PREFIXES = {
+    "era": "http://data.europa.eu/949/", "gsp": "http://www.opengis.net/ont/geosparql#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#", "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+}
+PREFIX_SPARQL = "".join(f"PREFIX {p}: <{u}>\n" for p, u in PREFIXES.items())
+
+
+# ---------- reading facet values over SPARQL ----------
+def _facet(d: dict, key: str, classes: list[str]) -> dict | None:
+    """The facet `key` of one of `classes` (or of every class), with a path."""
+    for f in d["facets"]:
+        if f["key"] == key and f.get("path") and (f["class"] in classes or f["class"] == "*"):
+            return f
+    return None
+
+
+def _class(d: dict, key: str) -> dict | None:
+    return next((c for c in d["classes"] if c["class"] == key), None)
+
+
+def _chunks(xs: list, n: int = CHUNK):
+    for i in range(0, len(xs), n):
+        yield xs[i:i + n]
+
+
+def _values_block(var: str, iris: list[str]) -> str:
+    return f"VALUES ?{var} {{ {' '.join(f'<{m.iri_ok(i)}>' for i in iris)} }}"
+
+
+def facet_values(env: str, iris: list[str], facets: list[dict]) -> dict[str, dict[str, list]]:
+    """{feature IRI: {facet key: [typed values]}} for the given features and facets."""
+    out: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+    facets = [f for f in facets if f and f.get("path")]
+    if not iris or not facets:
+        return out
+    seen: dict[str, dict] = {}
+    for f in facets:
+        seen.setdefault(f["key"], f)
+    parts = " UNION ".join(f"{{ BIND({m.lit(k)} AS ?k) ?f {f['path']} ?v }}" for k, f in seen.items())
+    for chunk in _chunks(list(dict.fromkeys(iris))):
+        for r in m.select(env, f"SELECT DISTINCT ?f ?k ?v WHERE {{ {_values_block('f', chunk)} {parts} }}"):
+            out[r["f"]["value"]][r["k"]["value"]].append(m._typed(r["v"]))
+    return out
+
+
+def labels(env: str, iris: set[str]) -> dict[str, str]:
+    iris = {i for i in iris if isinstance(i, str) and i.startswith("http")}
+    out: dict[str, str] = {}
+    for chunk in _chunks(sorted(iris)):
+        q = f"""SELECT ?s ?l WHERE {{ {_values_block('s', chunk)} ?s <{m.RDFS_LABEL}>|<{m.SKOS_PREF}> ?l
+  FILTER(lang(?l) = 'en' || lang(?l) = '') }}"""
+        for r in m.select(env, q):
+            out.setdefault(r["s"]["value"], r["l"]["value"])
+    return out
+
+
+def _value_label(v, lab: dict[str, str]) -> str:
+    if isinstance(v, bool):
+        return "Yes" if v else "No"
+    if isinstance(v, str):
+        return lab.get(v, m._local(v) if v.startswith("http") else v)
+    return str(v)
+
+
+# ---------- positions (WKT from the class's geometry_path) ----------
+_NUM = r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"
+
+
+def _coords(text: str) -> list[list[float]]:
+    out = []
+    for pair in text.split(","):
+        nums = re.findall(_NUM, pair)
+        if len(nums) >= 2:
+            out.append([round(float(nums[0]), 6), round(float(nums[1]), 6)])
+    return out
+
+
+def wkt_geojson(wkt: str) -> dict | None:
+    """POINT, LINESTRING and MULTILINESTRING (with or without a CRS IRI first) as GeoJSON."""
+    s = re.sub(r"^\s*<[^>]*>\s*", "", wkt).strip()
+    head = s.split("(", 1)[0].strip().upper()
+    body = s[len(s.split("(", 1)[0]):]
+    if head.startswith("POINT"):
+        c = _coords(body.strip("() "))
+        return {"type": "Point", "coordinates": c[0]} if c else None
+    if head.startswith("LINESTRING"):
+        c = _coords(body.strip("() "))
+        return {"type": "LineString", "coordinates": c} if len(c) > 1 else None
+    if head.startswith("MULTILINESTRING"):
+        parts = [_coords(p) for p in re.findall(r"\(([^()]*)\)", body)]
+        parts = [p for p in parts if len(p) > 1]
+        return {"type": "MultiLineString", "coordinates": parts} if parts else None
+    return None
+
+
+def _simplify(pts: list[list[float]], tol: float = 0.00005) -> list[list[float]]:
+    """Douglas-Peucker, like 1.x's ST_SimplifyPreserveTopology(geom, 0.00005)."""
+    if len(pts) < 3:
+        return pts
+    keep = [False] * len(pts)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(pts) - 1)]
+    while stack:
+        a, b = stack.pop()
+        (x1, y1), (x2, y2) = pts[a], pts[b]
+        dx, dy = x2 - x1, y2 - y1
+        norm = math.hypot(dx, dy) or 1e-12
+        best, idx = 0.0, -1
+        for i in range(a + 1, b):
+            d = abs(dy * pts[i][0] - dx * pts[i][1] + x2 * y1 - y2 * x1) / norm
+            if d > best:
+                best, idx = d, i
+        if best > tol and idx > 0:
+            keep[idx] = True
+            stack += [(a, idx), (idx, b)]
+    return [p for p, k in zip(pts, keep) if k]
+
+
+def simplify(g: dict | None) -> dict | None:
+    if not g:
+        return g
+    if g["type"] == "LineString":
+        return {**g, "coordinates": _simplify(g["coordinates"])}
+    if g["type"] == "MultiLineString":
+        return {**g, "coordinates": [_simplify(p) for p in g["coordinates"]]}
+    return g
+
+
+def geo_length_km(g: dict | None) -> float | None:
+    if not g:
+        return None
+    lines = [g["coordinates"]] if g["type"] == "LineString" else g["coordinates"] if g["type"] == "MultiLineString" else []
+    km = sum(pf.haversine_km(tuple(p), tuple(q)) for line in lines for p, q in zip(line, line[1:]))
+    return km or None
+
+
+def _path(p: str) -> str:
+    """A compact path from the shapes (era:a/gsp:b) is valid SPARQL with PREFIX_SPARQL."""
+    if not re.fullmatch(r"[\w:/|^<>#.\-() ]+", p):
+        raise HTTPException(500, f"unexpected position path {p!r}")
+    return p
+
+
+def positions(env: str, d: dict, cls: str, iris: list[str]) -> dict[str, dict]:
+    """{IRI: GeoJSON} from the class's own coordinates (its geometry_path rules, in order)."""
+    c = _class(d, cls)
+    rules = ((c or {}).get("position_rules") or {}).get("geometry_path") or []
+    if not rules or not iris:
+        return {}
+    alts = " UNION ".join(f"{{ BIND({i} AS ?r) ?f {_path(p)} ?w }}" for i, p in enumerate(rules))
+    out: dict[str, tuple[int, dict]] = {}
+    for chunk in _chunks(list(dict.fromkeys(iris))):
+        for r in m.select(env, f"{PREFIX_SPARQL}SELECT ?f ?r ?w WHERE {{ {_values_block('f', chunk)} {alts} }}"):
+            g = wkt_geojson(r["w"]["value"])
+            rank = int(r["r"]["value"])
+            if g and (r["f"]["value"] not in out or rank < out[r["f"]["value"]][0]):
+                out[r["f"]["value"]] = (rank, g)
+    return {k: v[1] for k, v in out.items()}
+
+
+def op_points(env: str, d: dict, iris: set[str]) -> dict[str, dict]:
+    """Operational points: {IRI: {iri, id, label, lon, lat}} (id: the IRI; 2.0 has no numeric ids)."""
+    iris = {i for i in iris if i and not i.startswith("?")}
+    pos = positions(env, d, OP_CLASS, sorted(iris))
+    lab = labels(env, iris)
+    out = {}
+    for i in iris:
+        g = pos.get(i)
+        pt = g["coordinates"] if g and g["type"] == "Point" else None
+        out[i] = {"iri": i, "id": i, "label": lab.get(i), "lon": pt[0] if pt else None, "lat": pt[1] if pt else None}
+    return out
+
+
+# ---------- sections ----------
+def _section_facets(d: dict) -> list[dict]:
+    return [_facet(d, k, [SECTION_CLASS]) for k in ("opStart", "opEnd", LENGTH_KEY, LINE_KEY)]
+
+
+def _first(vals: dict, k: str):
+    v = vals.get(k) or []
+    return v[0] if v else None
+
+
+def _num(v) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+
+def sections(env: str, d: dict, iris: list[str]) -> dict[str, dict]:
+    """{IRI: {iri, label, graph_iri, a, b, len, geometry}} for sections of line."""
+    if not iris:
+        return {}
+    vals = facet_values(env, iris, _section_facets(d))
+    geo = positions(env, d, SECTION_CLASS, iris)
+    lab = labels(env, set(iris))
+    graphs: dict[str, str] = {}
+    for chunk in _chunks(list(dict.fromkeys(iris))):
+        for r in m.select(env, f"SELECT ?f ?g WHERE {{ {_values_block('f', chunk)} GRAPH ?g {{ ?f a ?c }} {m.NOT_REPORTS} }}"):
+            graphs.setdefault(r["f"]["value"], r["g"]["value"])
+    out = {}
+    for i in iris:
+        if i not in graphs:
+            continue
+        v = vals.get(i, {})
+        out[i] = {"iri": i, "id": i, "label": lab.get(i) or m._local(i), "graph_iri": graphs[i],
+                  "a": _first(v, "opStart"), "b": _first(v, "opEnd"), "len": _num(_first(v, LENGTH_KEY)),
+                  "geometry": geo.get(i)}
+    return out
+
+
+def _edge(r: dict) -> pf.Edge:
+    length = r["len"] or geo_length_km(r.get("geometry"))
+    return pf.Edge(r["iri"], r["a"], r["b"], length or 0.0)
+
+
+def _class_iri(d: dict, cls: str) -> str:
+    c = _class(d, cls)
+    if not c:
+        raise HTTPException(404, f"no class {cls} in this environment")
+    return c["class_iri"]
+
+
+def sections_of_line(env: str, d: dict, line: str) -> list[str]:
+    f = _facet(d, LINE_KEY, [SECTION_CLASS])
+    if not f:
+        return []
+    q = f"SELECT DISTINCT ?f WHERE {{ ?f a <{_class_iri(d, SECTION_CLASS)}> ; {f['path']} {m.lit(line)} }}"
+    return [r["f"]["value"] for r in m.select(env, q)]
+
+
+def route_edges(env: str, d: dict) -> list[pf.Edge]:
+    """Every section of the environment as a graph edge, cached until the data changes."""
+    def load():
+        fs, fe, fl = (_facet(d, k, [SECTION_CLASS]) for k in ("opStart", "opEnd", LENGTH_KEY))
+        if not fs or not fe:
+            return []
+        length = f"OPTIONAL {{ ?f {fl['path']} ?len }}" if fl else ""
+        rows = m.select(env, f"""SELECT ?f (SAMPLE(?a) AS ?sa) (SAMPLE(?b) AS ?sb) (MAX(?len) AS ?l) WHERE {{
+  ?f a <{_class_iri(d, SECTION_CLASS)}> ; {fs['path']} ?a ; {fe['path']} ?b . {length} }} GROUP BY ?f""")
+        edges = []
+        for r in rows:
+            ln = _num(m._typed(r["l"])) if r.get("l") else None
+            edges.append(pf.Edge(r["f"]["value"], r["sa"]["value"], r["sb"]["value"], ln or 1.0))
+        return edges
+    return m.cached(("route-edges", env, data_version(env)), 3600, load)
+
+
+def tracks_of(env: str, d: dict, section_iris: list[str], keys: list[str]) -> dict[str, list[dict]]:
+    """{section IRI: [{iri, label, facets}]}: the tracks positioned from the section (their
+    class's geometry_from rule, e.g. era:isPartOf|^era:hasPart), with their facet values."""
+    track_classes = [c for c in TRACK_CLASSES if _class(d, c)]
+    out: dict[str, list[dict]] = defaultdict(list)
+    found: dict[str, set[str]] = defaultdict(set)
+    for cls in track_classes:
+        c = _class(d, cls)
+        rules = (c.get("position_rules") or {}).get("geometry_from") or []
+        if not rules:
+            continue
+        path = "|".join(f"({_path(p)})" for p in rules)
+        for chunk in _chunks(section_iris):
+            q = f"""{PREFIX_SPARQL}SELECT DISTINCT ?s ?t WHERE {{ {_values_block('s', chunk)}
+  ?t a <{c['class_iri']}> ; {path} ?s }}"""
+            for r in m.select(env, q):
+                found[r["s"]["value"]].add(r["t"]["value"])
+    all_tracks = sorted({t for ts in found.values() for t in ts})
+    facets = [_facet(d, k, track_classes) for k in keys + [DIRECTION_KEY]]
+    vals = facet_values(env, all_tracks, facets)
+    lab = labels(env, set(all_tracks))
+    for s, ts in found.items():
+        rows = [{"iri": t, "label": lab.get(t) or m._local(t), "facets": vals.get(t, {})} for t in ts]
+        out[s] = sorted(rows, key=lambda r: (r["label"], r["iri"]))
+    return out
+
+
+# ---------- endpoints ----------
+def data_version(env: str) -> str:
+    """The loaded data of an environment: its datasets' fingerprints (a cache key)."""
+    return m.cached(("data-version", env), 10, lambda: "|".join(
+        sorted(f"{x['graph']}={x.get('fingerprint')}" for x in m.datasets_of(env))))
+
+
+def all_lines(env: str, d: dict) -> list[dict]:
+    """Every national line of the environment, per dataset, cached until the data changes."""
+    f = _facet(d, LINE_KEY, [SECTION_CLASS])
+    if not f:
+        return []
+
+    def load():
+        fl = _facet(d, LENGTH_KEY, [SECTION_CLASS])
+        length = f"OPTIONAL {{ ?f {fl['path']} ?len }}" if fl else ""
+        rows = m.select(env, f"""SELECT ?v ?g (COUNT(DISTINCT ?f) AS ?n) (SUM(?len) AS ?km) WHERE {{
+  GRAPH ?g {{ ?f a <{_class_iri(d, SECTION_CLASS)}> ; {f['path']} ?v }} {m.NOT_REPORTS} {length}
+}} GROUP BY ?v ?g""")
+        providers = {x["graph"]: x.get("provider") for x in m.datasets_of(env)}
+        return [{"line": r["v"]["value"], "graph_iri": r["g"]["value"], "provider": providers.get(r["g"]["value"]),
+                 "sections": int(r["n"]["value"]),
+                 "length_km": round(float(r["km"]["value"]), 3) if r.get("km") else None} for r in rows]
+    return m.cached(("lines", env, data_version(env), f["path"]), 3600, load)
+
+
+@router.get("/api/lines")
+def lines(env: str, q: str = "", limit: int = Query(20, ge=1, le=100)):
+    """National lines whose id contains q, with the dataset they belong to (from all_lines,
+    so a keystroke does not scan every section again)."""
+    m._env(env)
+    ql = q.strip().lower()
+    out = [x for x in all_lines(env, m.defs(env)) if ql in x["line"].lower()]
+    out.sort(key=lambda x: (x["line"].lower() != ql, not x["line"].lower().startswith(ql), len(x["line"]),
+                            x["line"], x["provider"] or ""))
+    return out[:limit]
+
+
+class ProfileRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    env: str
+    line: str | None = None
+    graph: str | None = None
+    sections: list[str] = Field(default_factory=list)
+    from_: str | None = Field(None, alias="from")
+    to: str | None = None
+    via: list[str] = Field(default_factory=list)
+    params: list[str] | None = None
+    reverse: bool = False
+
+
+@router.post("/api/profile")
+def profile(req: ProfileRequest):
+    """Sections of a national line, a list of sections, or a route between operational points,
+    ordered along the line with the parameters of their tracks (1.x's answer)."""
+    m._env(req.env)
+    env = req.env
+    d = m.defs(env)
+    line_info = None
+    missing: list[str] = []
+    if req.line:
+        rows = sections(env, d, sections_of_line(env, d, req.line))
+        per_graph: dict[str, int] = defaultdict(int)
+        for r in rows.values():
+            per_graph[r["graph_iri"]] += 1
+        providers = {x["graph"]: x.get("provider") for x in m.datasets_of(env)}
+        graph = req.graph if req.graph in per_graph else max(sorted(per_graph), key=lambda g: per_graph[g], default=None)
+        rows = {k: r for k, r in rows.items() if r["graph_iri"] == graph}
+        line_info = {"id": req.line, "graph_iri": graph, "provider": providers.get(graph),
+                     "alternatives": [{"graph_iri": g, "provider": providers.get(g), "sections": n}
+                                      for g, n in sorted(per_graph.items(), key=lambda x: -x[1])]}
+        mode = "line"
+    elif req.sections:
+        rows = sections(env, d, list(dict.fromkeys(req.sections)))
+        missing = [s for s in req.sections if s not in rows]
+        mode = "sections"
+    elif req.from_ and req.to:
+        steps = pf.route(route_edges(env, d), [req.from_, *req.via, req.to])
+        if steps is None:
+            raise HTTPException(404, "no connected sections of line between these operational points")
+        rows = sections(env, d, [s.edge.key for s in steps])
+        mode = "route"
+    else:
+        raise HTTPException(400, "give a line, a list of sections, or from and to")
+
+    truncated = False
+    if mode == "route":
+        steps = [pf.Step(_edge(rows[s.edge.key]), s.reversed) for s in steps if s.edge.key in rows]
+    else:
+        edges = [_edge(r) for r in rows.values()]
+        ops = op_points(env, d, {n for e in edges for n in (e.a, e.b) if n})
+        coords = {k: (v["lon"], v["lat"]) for k, v in ops.items() if v["lon"] is not None}
+        steps = pf.default_orientation(pf.order_sections(edges, coords), coords)
+    if req.reverse:
+        steps = pf.reverse_steps(steps)
+    if len(steps) > MAX_PROFILE_SECTIONS:
+        steps, truncated = steps[:MAX_PROFILE_SECTIONS], True
+    ops = op_points(env, d, {n for s in steps for n in (s.edge.a, s.edge.b) if n})
+    coords = {k: (v["lon"], v["lat"]) for k, v in ops.items() if v["lon"] is not None}
+
+    track_classes = [c for c in TRACK_CLASSES if _class(d, c)]
+    kinds = {f["key"]: f["kind"] for f in d["facets"]}
+    wanted = DEFAULT_PROFILE_PARAMS if req.params is None else req.params
+    params = []
+    for k in dict.fromkeys(wanted):
+        if kinds.get(k) not in ("terms", "range", "boolean"):
+            continue
+        fd = next((f for f in d["facets"] if f["key"] == k and f["class"] in track_classes),
+                  next(f for f in d["facets"] if f["key"] == k))
+        params.append({"key": k, "label": fd["label"], "kind": fd["kind"], "unit": fd.get("unit")})
+    keys = [p["key"] for p in params]
+
+    iris = [s.edge.key for s in steps]
+    sec_vals = facet_values(env, iris, [_facet(d, k, [SECTION_CLASS]) for k in keys])
+    tracks = tracks_of(env, d, iris, keys)
+
+    label_iris: set[str] = set()
+    for s in steps:
+        for src in [sec_vals.get(s.edge.key, {})] + [t["facets"] for t in tracks[s.edge.key]]:
+            for k in keys + [DIRECTION_KEY]:
+                label_iris |= {v for v in src.get(k, []) if isinstance(v, str)}
+    lab = labels(env, label_iris)
+
+    def vals(src: dict, k: str) -> list[dict]:
+        return [{"value": v, "label": _value_label(v, lab)} for v in src.get(k, [])]
+
+    sections_out, points = [], []
+    km = 0.0
+    gaps = 0
+
+    def point(iri: str, at: float):
+        o = ops.get(iri) or {}
+        points.append({"iri": None if iri.startswith("?") else iri, "id": o.get("id"),
+                       "label": o.get("label") or (None if iri.startswith("?") else m._local(iri)),
+                       "km": round(at, 3), "lon": o.get("lon"), "lat": o.get("lat")})
+
+    for i, s in enumerate(steps):
+        r = rows[s.edge.key]
+        gap_km = None
+        if i and s.gap_before:
+            gaps += 1
+            p, q = steps[i - 1].end, s.start
+            gap_km = round(pf.haversine_km(coords[p], coords[q]), 3) if p in coords and q in coords else None
+        if i == 0 or s.gap_before:
+            point(s.start, km)
+        length = s.edge.length
+        sec = sec_vals.get(s.edge.key, {})
+        cells = {}
+        for p in params:
+            k = p["key"]
+            raw = list(sec.get(k, []))
+            for t in tracks[s.edge.key]:
+                raw += t["facets"].get(k, [])
+            cell = pf.summarize(p["kind"], raw)
+            if "values" in cell:
+                for v in cell["values"]:
+                    v["label"] = _value_label(v["value"], lab)
+            cells[k] = cell
+        sections_out.append({
+            "id": r["id"], "iri": r["iri"], "label": r["label"], "graph_iri": r["graph_iri"],
+            "from": None if s.start.startswith("?") else s.start, "to": None if s.end.startswith("?") else s.end,
+            "reversed": s.reversed, "start_km": round(km, 3), "end_km": round(km + length, 3),
+            "length_km": round(length, 3), "length_estimated": not r["len"],
+            "gap_before": bool(i and s.gap_before), "gap_km": gap_km,
+            "geometry": simplify(r.get("geometry")),
+            "cells": cells,
+            "tracks": [{"iri": t["iri"], "label": t["label"],
+                        "direction": (vals(t["facets"], DIRECTION_KEY) or [{"label": None}])[0]["label"],
+                        "values": {k: vals(t["facets"], k) for k in keys if t["facets"].get(k)}}
+                       for t in tracks[s.edge.key]],
+        })
+        km += length
+        point(s.end, km)
+    return {"env": env, "mode": mode, "line": line_info, "params": params, "length_km": round(km, 3),
+            "gaps": gaps, "sections": sections_out, "points": points, "missing": missing, "truncated": truncated}

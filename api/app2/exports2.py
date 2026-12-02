@@ -1,11 +1,12 @@
-"""Export jobs (docs/export.md): queue, follow and download exports the worker produces.
+"""Export jobs for 2.0 (docs/export.md): queue, follow and download exports the worker writes.
 
-The API never touches the mirror. It turns the query state into the selection SQL
-(the same `Where` as search and tiles), stores the request in `export`, and the
-worker, which owns the mirror, resolves every matching element and writes the
-file to the shared exports volume. Downloads are served from that volume.
+As 1.x's api/app/exports.py, with the jobs as `atlas:Export` records in the `atlas` dataset
+(worker/atlas/state.py) instead of the `export` table. The selection is stored as TripleTrail
+map API parameters (the query state as web/src/tt.ts sends it); the worker (atlas.exporter2)
+pages TripleTrail's features with them, resolves every element over SPARQL and writes the file
+to the exports volume, which this service mounts read only.
 
-  POST   /api/exports                   queue an export        -> the export row
+  POST   /api/exports                   queue an export        -> the export
   GET    /api/exports/profiles?env=     export profiles, formats, limits
   GET    /api/exports/{id}              status and progress
   GET    /api/exports/{id}/download     the file (when done)
@@ -16,15 +17,19 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
+from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
+from app.query import QueryState
 from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import main as core
-from .query import QueryState, Where
+from . import main as m
+from .views2 import tt_params
 
 router = APIRouter()
 
@@ -32,6 +37,8 @@ EXPORT_DIR = Path(os.environ.get("ATLAS_EXPORTS", "/data/exports"))
 # 0 = no limit on the number of elements per export.
 MAX_ENTITIES = int(os.environ.get("ATLAS_EXPORT_MAX_ENTITIES") or 0)
 QUEUE_LIMIT = int(os.environ.get("ATLAS_EXPORT_QUEUE") or 20)
+PROFILES_KEY = "export-profiles"
+HAS_PART = "http://data.europa.eu/949/hasPart"
 
 FORMATS = [
     {"key": "ttl", "label": "Turtle", "kind": "rdf", "ext": "ttl",
@@ -45,7 +52,7 @@ FORMATS = [
     {"key": "xlsx", "label": "Excel", "kind": "table", "ext": "xlsx",
      "description": "One sheet per class with the profile's columns, plus an Export sheet describing the query."},
     {"key": "geojson", "label": "GeoJSON", "kind": "gis", "ext": "geojson",
-     "description": "FeatureCollection with the indexed geometry and the profile's columns as properties."},
+     "description": "FeatureCollection with the map's geometry and the profile's columns as properties."},
     {"key": "gpkg", "label": "GeoPackage", "kind": "gis", "ext": "gpkg",
      "description": "One layer per class for QGIS or ArcGIS, with the profile's columns."},
 ]
@@ -54,7 +61,16 @@ MEDIA = {"ttl": "text/turtle; charset=utf-8", "nt": "application/n-triples; char
          "jsonld": "application/ld+json", "csv": "text/csv; charset=utf-8",
          "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
          "geojson": "application/geo+json", "gpkg": "application/geopackage+sqlite3"}
-HAS_PART = "http://data.europa.eu/949/hasPart"
+
+# The atlas:Export record (worker/atlas/state.py RECORDS["atlas:Export"]): field -> (property, kind).
+FIELDS = {
+    "env": ("env", "str"), "request": ("request", "str"), "status": ("status", "str"),
+    "total": ("total", "int"), "done": ("done", "int"), "bytes": ("bytes", "int"),
+    "filename": ("filename", "str"), "path": ("path", "str"), "warning": ("warning", "str"),
+    "error": ("error", "str"), "datasets": ("datasets", "str"), "created_at": ("createdAt", "dt"),
+    "started_at": ("startedAt", "dt"), "finished_at": ("finishedAt", "dt"), "expires_at": ("expiresAt", "dt"),
+}
+_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 
 class ExportRequest(BaseModel):
@@ -69,21 +85,55 @@ class ExportRequest(BaseModel):
     gzip: bool = False
 
 
-def _profiles() -> list[dict]:
-    return [r["def"] for r in core._q("SELECT def FROM export_def ORDER BY (def->>'order')::int, key")]
+def _iri(eid: str) -> str:
+    if not _ID.match(eid):
+        raise HTTPException(404, "unknown export")
+    return f"urn:atlas:export:{eid}"
+
+
+def _lit(v, kind: str) -> str:
+    if kind == "int":
+        return f'"{int(v)}"^^<{m.XSD}integer>'
+    if kind == "dt":
+        return f'"{v.isoformat()}"^^<{m.XSD}dateTime>'
+    return m.lit(str(v))
+
+
+def _set(eid: str, **fields) -> None:
+    """Replace these fields of the record (as State._set in the worker)."""
+    iri, a = _iri(eid), m.ATLAS
+    old = " ".join(f"<{iri}> <{a}{FIELDS[f][0]}> ?o{i} ." for i, f in enumerate(fields))
+    where = " ".join(f"OPTIONAL {{ <{iri}> <{a}{FIELDS[f][0]}> ?o{i} }}" for i, f in enumerate(fields))
+    new = " ".join(f"<{iri}> <{a}{FIELDS[f][0]}> {_lit(v, FIELDS[f][1])} ." for f, v in fields.items() if v is not None)
+    m.update(m.STATE, f"DELETE {{ {old} }} INSERT {{ <{iri}> a <{a}Export> . {new} }} WHERE {{ {where} }}")
+
+
+def _records(where: str) -> list[dict]:
+    a = m.ATLAS
+    opt = " ".join(f"OPTIONAL {{ ?r <{a}{p}> ?{f} }}" for f, (p, _) in FIELDS.items())
+    rows = m.select(m.STATE, f"SELECT ?r {' '.join('?' + f for f in FIELDS)} WHERE {{ ?r a <{a}Export> . {where} {opt} }}")
+    return [{"id": r["r"]["value"].rsplit(":", 1)[-1], **{f: m.value(r.get(f)) for f in FIELDS}} for r in rows]
 
 
 def _row(eid: str) -> dict:
-    rows = core._q("""SELECT id, env, request, status, total, done, bytes, filename, warning, error, datasets,
-                             created_at, started_at, finished_at, expires_at FROM export WHERE id=%s""", [eid])
+    rows = _records(f"FILTER(?r = <{_iri(eid)}>)")
     if not rows:
         raise HTTPException(404, "unknown export")
-    return rows[0]
+    r = rows[0]
+    r["request"] = json.loads(r["request"] or "{}")
+    r["datasets"] = json.loads(r["datasets"]) if r["datasets"] else None
+    return r
+
+
+def _iso(t):
+    if isinstance(t, str):
+        return t
+    return t.isoformat() if t else None
 
 
 def _public(r: dict) -> dict:
     req = r["request"]
-    status = "queued" if r["status"] == "claimed" else r["status"]
+    status = r["status"]
     return {
         "id": r["id"], "env": r["env"], "status": status,
         "format": req.get("format"), "profile": req.get("profile"), "shape": req.get("shape"),
@@ -98,19 +148,35 @@ def _public(r: dict) -> dict:
     }
 
 
-def _iso(t):
-    return t.isoformat() if t else None
+def _profiles(env: str) -> list[dict]:
+    text = m.setting(env, PROFILES_KEY)
+    return json.loads(text) if text else []
+
+
+def selection(st: QueryState, d: dict) -> list[tuple[str, str]]:
+    """TripleTrail's map API parameters for the query state (every class when none is chosen)."""
+    classes = st.classes or [c["class"] for c in d["classes"]]
+    return [p for p in tt_params(st, classes) if p[0] != "measure"]
+
+
+def count(env: str, params: list[tuple[str, str]]) -> int:
+    try:
+        r = m._http.get(f"{m.TT_URL}/{env}/tiles/features", params=[*params, ("limit", "1")])
+        r.raise_for_status()
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"TripleTrail: {e}")
+    return int(r.json().get("total") or 0)
 
 
 @router.get("/api/exports/profiles", tags=["Exports"])
 def profiles(env: str):
-    """Export profiles (from shapes/export/*.ttl, compiled by the worker), with the column tree per
-    indexed class, plus the formats and limits of this instance."""
-    core._env(env)
-    d = core._defs()
+    """Export profiles (shapes/export/*.ttl, which the worker publishes), with the column tree per
+    class, plus the formats and limits of this instance."""
+    m._env(env)
+    d = m.defs(env)
     by_iri = {c["class_iri"]: c["class"] for c in d["classes"]}
     out = []
-    for p in _profiles():
+    for p in _profiles(env):
         classes = {}
         for iri, cp in (p.get("classes") or {}).items():
             key = by_iri.get(iri)
@@ -127,36 +193,36 @@ def create(req: ExportRequest):
     """Queues an export of every feature matching the query state. The worker runs it; poll
     GET /api/exports/{id} until `status` is `done`, then fetch `download`."""
     st = req.state
-    core._env(st.env)
-    d = core._defs()
-    sql, params = Where(st, d["owners"]).build()
-    n = core._q(f"SELECT count(*) AS n FROM feature f WHERE {sql}", params)[0]["n"]
+    m._env(st.env)
+    d = m.defs(st.env)
+    params = selection(st, d)
+    n = count(st.env, params)
     if n == 0:
         raise HTTPException(400, "nothing matches this selection")
     if MAX_ENTITIES and n > MAX_ENTITIES:
         raise HTTPException(413, f"this instance limits exports to {MAX_ENTITIES} elements ({n} selected); narrow the selection")
     needs_profile = req.format in ("geojson", "gpkg") or (req.format in ("csv", "xlsx") and req.shape == "wide")
     if needs_profile:
-        profiles = {p["key"] for p in _profiles()}
-        if not profiles:
-            raise HTTPException(503, "no export profile is defined on this instance (shapes/export/*.ttl)")
-        if req.profile and req.profile not in profiles:
+        keys = {p["key"] for p in _profiles(st.env)}
+        if not keys:
+            raise HTTPException(503, "no export profile is published on this instance yet (shapes/export/*.ttl)")
+        if req.profile and req.profile not in keys:
             raise HTTPException(400, f"unknown export profile {req.profile!r}")
-    pending = core._q("SELECT count(*) AS n FROM export WHERE status IN ('queued','claimed','running')")[0]["n"]
-    if pending >= QUEUE_LIMIT:
+    pending = m.select(m.STATE, f"""SELECT (COUNT(?r) AS ?n) WHERE {{ ?r a <{m.ATLAS}Export> ;
+  <{m.ATLAS}status> ?s FILTER(?s IN ("queued", "running")) }}""")
+    if pending and int(m.value(pending[0].get("n")) or 0) >= QUEUE_LIMIT:
         raise HTTPException(429, "too many exports are queued right now; try again in a few minutes")
     state = {k: v for k, v in json.loads(st.model_dump_json()).items() if v not in (None, [], {})}
     request = {
-        "env": st.env, "format": req.format, "sql": sql, "params": params, "state": state,
+        "env": st.env, "format": req.format, "sql": "", "params": params, "state": state,
         "profile": req.profile if req.format not in RDF else None,
         "include": req.include if req.format not in RDF and req.shape == "wide" else None,
         "values": req.values, "headers": req.headers, "shape": req.shape if req.format in ("csv", "xlsx") else "wide",
         "follow": [HAS_PART] if req.parts else [], "gzip": bool(req.gzip and req.format not in ("xlsx", "gpkg")),
     }
     eid = secrets.token_urlsafe(12)
-    with core.pool.connection() as c:
-        c.execute("INSERT INTO export (id, env, request, total) VALUES (%s, %s, %s, %s)",
-                  [eid, st.env, json.dumps(request, default=str), n])
+    _set(eid, env=st.env, request=json.dumps(request), status="queued", total=n, done=0,
+         created_at=datetime.now(UTC))
     return _public(_row(eid))
 
 
@@ -170,9 +236,8 @@ def download(eid: str):
     r = _row(eid)
     if r["status"] != "done":
         raise HTTPException(409, f"export is {r['status']}")
-    rows = core._q("SELECT path FROM export WHERE id=%s", [eid])
-    path = EXPORT_DIR / (rows[0]["path"] or "")
-    if not rows[0]["path"] or not path.is_file():
+    path = EXPORT_DIR / (r["path"] or "")
+    if not r["path"] or "/" in r["path"] or not path.is_file():
         raise HTTPException(410, "the file is no longer available")
     fmt = r["request"].get("format")
     media = "application/gzip" if r["request"].get("gzip") else MEDIA.get(fmt, "application/octet-stream")
@@ -185,18 +250,20 @@ def recipe(eid: str):
     """How the export was made, so anyone can reproduce or verify it against ERA's endpoint."""
     r = _row(eid)
     req = r["request"]
-    env = core._env(r["env"])
+    env = m._env(r["env"])
     lines = [
         "RINF Atlas export recipe", "=" * 24, "",
         f"Export:       {r['id']}  ({r['status']})",
         f"Created:      {_iso(r['created_at'])}",
-        f"Environment:  {r['env']}  (ERA SPARQL endpoint: {env['sparql']})",
+        f"Environment:  {r['env']}  (ERA SPARQL endpoint: {env.get('sparql')})",
         f"Format:       {req.get('format')}" + (f", profile {req.get('profile')!r}" if req.get("profile") else "")
         + (f", {req.get('shape')} table" if req.get("format") in ("csv", "xlsx") else ""),
         f"Options:      values={req.get('values')}, headers={req.get('headers')}, parts={'yes' if req.get('follow') else 'no'}",
         f"Elements:     {r['total'] if r['total'] is not None else '?'}",
         "", "Selection (RINF Atlas query state; classes, facet filters, search, datasets, map view):",
         "  " + json.dumps(req.get("state"), ensure_ascii=False),
+        "", "As TripleTrail map API parameters (GET /" + r["env"] + "/tiles/features):",
+        "  " + "&".join(f"{k}={v}" for k, v in req.get("params") or []),
         "",
     ]
     if r["datasets"]:
@@ -210,9 +277,9 @@ def recipe(eid: str):
     lines += [
         "Method",
         "------",
-        "1. The index (PostGIS) selects the IRIs of the elements matching the selection; each belongs to one provider graph G.",
-        "2. For each graph, the elements are read from the local mirror of G (an exact copy of ERA's named graph) in",
-        "   batches, hop by hop:",
+        "1. TripleTrail (RINF Atlas's copy of ERA's named graphs) selects the elements matching the selection",
+        "   with the parameters above; each belongs to one provider graph G.",
+        "2. Each element is read from G in batches, hop by hop:",
         "     SELECT ?s ?p ?o WHERE { GRAPH <G> { VALUES ?s { <iri> ... } ?s ?p ?o } }",
         "   Every IRI object is classified with",
         "     SELECT ?o ?t WHERE { GRAPH <G> { VALUES ?o { <iri> ... } ?o a ?t } }",
@@ -221,13 +288,12 @@ def recipe(eid: str):
         "   - anything else with triples in G (net references, geometries, validity periods, contact line systems,",
         "     ETCS, load capabilities, documents...): resolved the same way, up to 8 hops;",
         "   - without triples in G (concepts, countries, organisations, external documents): a reference.",
-        "3. References get a label: skos:prefLabel or rdfs:label from the vocabulary graphs",
+        "3. References get a label: skos:prefLabel or rdfs:label from any graph",
         "     SELECT ?i ?l WHERE { VALUES ?i { <iri> ... } ?i skos:prefLabel|rdfs:label ?l }",
-        "   and, for elements, the label indexed by RINF Atlas.",
-        "4. Blank nodes are written as blank nodes again (the mirror stores them under urn:atlas:bnode:... IRIs).",
     ]
     if req.get("format") not in RDF:
         lines += [
+            "4. Geometry: the map's (TripleTrail's OGC API items of the element's class).",
             f"5. Table columns come from the export profile {req.get('profile') or 'full'!r} (shapes/export/*.ttl): each column is a",
             "   SHACL property path read from the resolved description; several values are joined with '; '."
             if req.get("shape") != "long" else
@@ -242,11 +308,11 @@ def recipe(eid: str):
 @router.delete("/api/exports/{eid}", status_code=204, tags=["Exports"])
 def cancel(eid: str):
     """Cancels a queued or running export (the worker stops at its next batch), or expires a finished
-    one; the worker deletes the file (this service mounts the exports folder read-only)."""
+    one; the worker deletes the file (this service mounts the exports folder read only)."""
     r = _row(eid)
-    with core.pool.connection() as c:
-        if r["status"] in ("queued", "claimed", "running"):
-            c.execute("UPDATE export SET status='cancelled', finished_at=now() WHERE id=%s AND status IN ('queued','claimed','running')", [eid])
-        else:
-            c.execute("UPDATE export SET status='expired', expires_at=now() WHERE id=%s", [eid])
+    now = datetime.now(UTC)
+    if r["status"] in ("queued", "running"):
+        _set(eid, status="cancelled", finished_at=now)
+    else:
+        _set(eid, status="expired", expires_at=now)
     return Response(status_code=204)

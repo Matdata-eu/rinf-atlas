@@ -1,9 +1,12 @@
 // Typed client for the RINF Atlas HTTP API (docs/api.md).
+import * as tt from './tt';
 
 export interface Env {
   key: string; label: string; sparql: string; default: boolean;
   /** "Full describe" link template with {iri} and {env} placeholders; null = no link. */
   describe_url?: string | null;
+  /** 2.0: TripleTrail's map API for this environment (tt.ts answers facets, search, tiles and the legend). */
+  tripletrail?: string | null;
 }
 
 export interface ClassMeta {
@@ -117,12 +120,13 @@ export interface ViewMeta {
 
 export type CheckResult = 'meets' | 'no_data' | 'fails';
 
-export interface ScorecardCell { count: number; km: number }
+/** km: null when the API cannot measure lengths (2.0 until TripleTrail's facets carry them). */
+export interface ScorecardCell { count: number; km: number | null }
 export interface ScorecardRow {
   value: TermValue | null;
   label: string | null;
   count: number;
-  km: number;
+  km: number | null;
   checks: Record<string, Record<CheckResult | 'not_applicable', ScorecardCell>>;
 }
 export interface Scorecard {
@@ -240,6 +244,9 @@ interface ThemeBase {
   classes: string[];
   /** Line classes coloured by the values of their parts (sections of line from their tracks). */
   rollup: string[];
+  /** A terms facet's rolled-up colour when the parts differ: "mixed", or the least of their
+   *  values (TripleTrail before 0.3.1). */
+  rollupDiffer?: 'mixed' | 'least';
   /** Coloured features matching the query state, and how many of them have no value. */
   total: number;
   nodata: number;
@@ -253,6 +260,8 @@ export interface TermsTheme extends ThemeBase {
   /** Features whose value has no slot colour, and features with several different values. */
   other: number;
   mixed: number;
+  /** Features with several values may be drawn ("Mixed") but are not counted (TripleTrail). */
+  mixedUncounted?: boolean;
 }
 /** min / max are null at the open ends of fixed classes (`upper`); label: the class name from the shapes. */
 export interface RangeBin { min: number | null; max: number | null; count: number; label?: string | null }
@@ -528,25 +537,26 @@ export function fullDescribeUrl(env: string, iri: string): string | null {
 }
 
 export const api = {
-  envs: () => request<Env[]>('/envs').then((r) => (envList = r)),
+  envs: () => request<Env[]>('/envs').then((r) => { for (const e of r) tt.setBase(e.key, e.tripletrail); return (envList = r); }),
   layers: () => request<MapLayer[]>('/layers'),
   /** Absolute tile URL of a proxied layer (MapLibre needs absolute URLs in workers). */
   layerTilesUrl: (id: string) => `${new URL(BASE, location.href).href.replace(/\/$/, '')}/layers/${encodeURIComponent(id)}/{z}/{x}/{y}`,
-  meta: (env: string) => request<Meta>(`/meta?${qs({ env })}`),
-  facets: (st: QueryState, signal?: AbortSignal) => post<FacetsResponse>('/facets', st, signal),
+  meta: (env: string) => request<Meta>(`/meta?${qs({ env })}`).then((m) => { tt.setMeta(env, m); return m; }),
+  facets: (st: QueryState, signal?: AbortSignal) => tt.facets(st, signal),
   scorecard: (st: QueryState, view: string, signal?: AbortSignal) => {
     const { facets: _facets, bbox: _bbox, ...rest } = st;
     return post<Scorecard>('/scorecard', { ...rest, view }, signal);
   },
-  search: (st: QueryState, limit: number, offset: number, signal?: AbortSignal, color?: string | null) =>
-    post<SearchResponse>('/search', { ...st, limit, offset, ...(color ? { color } : {}) }, signal),
+  search: (st: QueryState, limit: number, offset: number, signal?: AbortSignal) => tt.search(st, limit, offset, signal),
   /** Legend of the map coloured by facet `key` (palette slots or classes, counts for the state). */
-  theme: (st: QueryState, key: string, signal?: AbortSignal) => post<Theme>('/theme', { ...st, key }, signal),
-  extent: (st: QueryState, signal?: AbortSignal) => post<{ bbox: [number, number, number, number] | null }>('/extent', st, signal),
+  theme: (st: QueryState, key: string, signal?: AbortSignal) => tt.theme(st, key, signal),
+  extent: (st: QueryState, signal?: AbortSignal) => tt.extent(st, signal),
   feature: (env: string, iri: string, signal?: AbortSignal) => request<Feature>(`/feature?${qs({ env, iri })}`, { signal }),
-  /** Low-zoom tiles carry only a numeric id; this resolves it. */
-  featureById: (env: string, id: number | string, signal?: AbortSignal) =>
-    request<Feature>(`/feature?${qs({ env, id: String(id) })}`, { signal }),
+  /** Low-zoom tiles carry only a numeric id (per class on TripleTrail); this resolves it. */
+  featureById: (env: string, id: number | string, signal?: AbortSignal, cls?: string) =>
+    request<Feature>(`/feature?${qs({ env, id: String(id), ...(cls ? { class: cls } : {}) })}`, { signal }),
+  /** The map's tiles come from TripleTrail: a layer per class, colour values in `value`. */
+  isTripleTrail: (env: string) => tt.isTT(env),
   describe: (env: string, iri: string, direction: 'out' | 'in', signal?: AbortSignal) =>
     request<DescribeResponse>(`/describe?${qs({ env, iri, direction })}`, { signal }),
   datasets: (env: string) => request<Dataset[]>(`/datasets?${qs({ env })}`),
@@ -584,28 +594,16 @@ export const api = {
   },
   exportStatus: (id: string) => request<ExportJob>(`/exports/${encodeURIComponent(id)}`),
   cancelExport: (id: string) => fetch(`${BASE}/exports/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => { if (!r.ok) throw new ApiError(r.status, r.statusText); }),
-  /** Absolute URLs for desktop GIS (docs/api.md, "GIS access") for a state; bbox is left out. */
-  gisUrls: (st: QueryState) => {
-    const { bbox: _bbox, facets: _facets, ...rest } = st;
-    const abs = new URL(BASE, location.href).href.replace(/\/$/, '');
-    const filtered = rest.classes.length > 0 || Object.keys(rest.filters).length > 0 || !!rest.q || !!rest.graphs?.length;
-    const enc = base64url(JSON.stringify(rest));
-    const ogc = filtered ? `${abs}/ogc/filtered/${enc}` : `${abs}/ogc`;
-    /** Collection id of the one selected class; a class mixing geometry types is served as
-     *  `{id}.point`, `{id}.line`, `{id}.polygon` collections instead (see /collections). */
-    const collection = rest.classes.length === 1 ? `${rest.env}.${rest.classes[0]}` : null;
-    return { ogc, collection, tilejson: `${abs}/tiles.json?state=${enc}`, style: `${abs}/style.json?state=${enc}` };
-  },
-  /** Tile URL template; `state` is base64url(JSON query state without bbox); `color` adds that facet's value `v`. */
-  tilesUrl: (st: QueryState, color?: string | null) => {
-    const { bbox: _bbox, ...rest } = st;
-    const abs = new URL(BASE, location.href).href.replace(/\/$/, '');
-    const c = color ? `&${qs({ color })}` : '';
-    return `${abs}/tiles/{z}/{x}/{y}.pbf?state=${base64url(JSON.stringify(rest))}${c}`;
-  },
+  /** 2.0: labels of the features in a small box, by IRI (TripleTrail's tiles carry none). */
+  labelsIn: (env: string, collections: string[], bbox: [number, number, number, number], signal?: AbortSignal) =>
+    tt.labelsIn(env, collections, bbox, signal),
+  /** 2.0: TripleTrail's OGC API, items of the one selected class (filters as CQL2) and style. */
+  ttGis: async (st: QueryState) => tt.gisUrls(st, st.classes.length === 1 ? await tt.queryablesOf(st.env, st.classes[0]) : null),
+  /** TripleTrail's tile URL template for a state; `color` adds that facet's value. */
+  tilesUrl: (st: QueryState, color?: string | null) => tt.tilesUrl(st, color),
 };
 
-// ---------- ERATV vehicle types (api/app/eratv.py) ----------
+// ---------- ERATV vehicle types (api/app/eratv.py; 2.0: api/app2/eratv2.py) ----------
 export interface EratvInfo { lookup: boolean; stored: number; ready: boolean; source: string }
 export interface EratvListItem { typeId: string; name: string | null; category: string | null; manufacturer: string | null; fetchedAt: string }
 export interface EratvAuthorisation {
@@ -623,7 +621,8 @@ export interface EratvType {
   coverage: number | null; ttl: string; fetchedAt: string; url: string; source?: 'eratv' | 'import' | 'upload';
 }
 export interface EratvRequest {
-  id: number | null; typeId: string | null; status: 'queued' | 'running' | 'done' | 'failed';
+  /** A number on 1.x, a string on 2.0. */
+  id: number | string | null; typeId: string | null; status: 'queued' | 'running' | 'done' | 'failed';
   reason: string | null; message: string | null;
 }
 
@@ -635,7 +634,7 @@ export const eratvApi = {
     request<EratvRequest>(`/eratv/types/${encodeURIComponent(typeId)}/fetch${refresh ? '?refresh=true' : ''}`, { method: 'POST' }),
   upload: (file: File) =>
     request<EratvRequest>(`/eratv/upload?${qs({ filename: file.name })}`, { method: 'POST', headers: { 'content-type': 'application/xml' }, body: file }),
-  request: (id: number) => request<EratvRequest>(`/eratv/requests/${id}`),
+  request: (id: number | string) => request<EratvRequest>(`/eratv/requests/${encodeURIComponent(String(id))}`),
 };
 
 export function base64url(s: string): string {

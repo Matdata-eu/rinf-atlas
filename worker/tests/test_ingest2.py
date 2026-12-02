@@ -1,0 +1,350 @@
+"""RINF Atlas 2.0: the state in the `atlas` dataset (atlas.state) and the ingest straight into
+TripleTrail (atlas.ingest), against a real in-memory TripleTrail server. Skipped when the
+`tripletrail` command is not installed (CI installs it from the release image)."""
+import gzip
+import json
+import shutil
+import socket
+import subprocess
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+import httpx
+import pyoxigraph as ox
+import pytest
+from atlas import era, ingest
+from atlas import state as state_mod
+from atlas.state import State, now
+from atlas.tt_store import TripleTrail
+
+BIN = shutil.which("tripletrail")
+needs_tt = pytest.mark.skipif(BIN is None, reason="the tripletrail command is not installed")
+G1 = "http://data.europa.eu/949/graph/0082"
+G2 = "http://data.europa.eu/949/graph/0076"
+ONT = "http://data.europa.eu/949/graph/rinf/ontology"
+SHAPES_G = "http://data.europa.eu/949/graph/rinf/shacl"
+RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+SHP = "http://www.w3.org/ns/shacl#"
+REPO = Path(__file__).resolve().parents[2]
+
+
+def test_state_shapes_parse_and_cover_every_record():
+    g = ox.Store()
+    g.load(state_mod.SHAPES.encode(), ox.RdfFormat.TURTLE)
+    keys = {r[0].value for r in g.query('SELECT ?k WHERE { ?s a <http://www.w3.org/ns/shacl#NodeShape> ; '
+                                        '<http://w3id.org/tripletrail/shapes#key> ?k }')}
+    assert keys == {"datasets", "ingest-runs", "jobs", "exports", "eratv-types", "eratv-requests", "settings"}
+
+
+def test_literals_are_escaped():
+    assert state_mod.lit('a "b"\n\\', "str") == '"a \\"b\\"\\n\\\\"'
+    assert state_mod.lit(3, "int") == '"3"^^xsd:integer'
+    assert state_mod.lit(datetime(2026, 1, 2, 3, 4, 5), "dt") == '"2026-01-02T03:04:05+00:00"^^xsd:dateTime'
+
+
+def test_fingerprint_keeps_the_dataset_part_when_the_explorer_is_down():
+    pub = era.Published("d1", "0082", "CFL", "LU", "f.ttl", datetime(2026, 1, 1, tzinfo=timezone.utc), "", "")
+    fp = ingest.fingerprint(pub, 10)
+    assert fp == "d1|2026-01-01T00:00:00+00:00|10"
+    assert ingest.fingerprint(None, 12, previous=fp) == "d1|2026-01-01T00:00:00+00:00|12"
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    p = subprocess.Popen([BIN, "serve", "--bind", f"127.0.0.1:{port}", "--location", str(tmp_path_factory.mktemp("tt")),
+                          "--dataset", "prod", "--dataset", "atlas",
+                          "--union-default-graph", "prod"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(100):
+        try:
+            if httpx.get(f"{base}/$/ready").json().get("ready"):
+                break
+        except httpx.HTTPError:
+            pass
+        time.sleep(0.1)
+    yield base
+    p.terminate()
+    p.wait(10)
+
+
+@pytest.fixture
+def st(server):
+    tt = TripleTrail(server, "atlas")
+    tt.update("DROP ALL")
+    return State(tt)
+
+
+@needs_tt
+def test_dataset_records_round_trip(st):
+    st.set_dataset("prod", G1, kind="provider", title="LU", triples=5, status="loading")
+    st.set_dataset("prod", G1, status="loaded", fingerprint="a|b|5", error=None)
+    st.set_dataset("uat", G1, kind="provider", status="failed", error='bad "file"')
+    rec = st.datasets("prod")[G1]
+    assert (rec["kind"], rec["title"], rec["triples"], rec["status"], rec["fingerprint"]) == \
+        ("provider", "LU", 5, "loaded", "a|b|5")
+    assert st.datasets("uat")[G1]["error"] == 'bad "file"'
+    st.set_dataset("prod", G1, title=None)
+    assert st.datasets("prod")[G1]["title"] is None
+
+
+@needs_tt
+def test_jobs_are_claimed_once_oldest_first(st):
+    a = st.enqueue("sync", "prod")
+    b = st.enqueue("resync")
+    first, second = st.claim("w1"), st.claim("w2")
+    assert (first["iri"], first["kind"], first["env"]) == (a, "sync", "prod")
+    assert (second["iri"], second["env"]) == (b, None)
+    assert st.claim("w3") is None
+    st.finish_job(a, "failed", "boom")
+    assert {(j["iri"], j["status"], j["error"]) for j in st.jobs()} == {(a, "failed", "boom"), (b, "running", None)}
+
+
+@needs_tt
+def test_settings(st):
+    assert st.setting("prod", "k") is None
+    st.set_setting("prod", "k", "v1")
+    st.set_setting("prod", "k", "v2")
+    assert st.setting("prod", "k") == "v2"
+    assert st.setting("uat", "k") is None
+
+
+@needs_tt
+def test_rest_api_serves_the_records(st):
+    st.install_shapes()
+    st.set_dataset("prod", G1, kind="provider", status="loaded", triples=5)
+    r = httpx.get(f"{st.tt.base}/atlas/api/v1/datasets", params={"f": "json"}).json()
+    assert [(x["graph"], x["status"], x["triples"]) for x in r["records"]] == [(G1, "loaded", 5)]
+
+
+# --- ingest ------------------------------------------------------------------------------------
+@dataclass
+class Q:
+    enabled: bool = False
+    shapes_graph: str = ""
+    tripletrail_bin: str = "tripletrail"
+
+
+@dataclass
+class Env:
+    key: str = "prod"
+    vocab_graphs: list = field(default_factory=lambda: [ONT])
+    quality: Q = field(default_factory=Q)
+
+
+@dataclass
+class Cfg:
+    tmp_dir: Path
+    shapes_dir: Path = REPO / "shapes"
+    quality: Q = field(default_factory=Q)
+    report_dir: Path | None = None
+
+    def __post_init__(self):
+        if self.report_dir is None:
+            self.report_dir = self.tmp_dir / "reports"
+
+    def is_provider_graph(self, env, g):
+        return "/graph/0" in g
+
+
+class Era:
+    """ERA as the ingest sees it: graphs with their triples, and the explorer."""
+
+    def __init__(self):
+        self.graphs = {ONT: 1, G1: 2, G2: 3}
+        self.explorer_down = False
+        self.downloads = []
+
+    def install(self, monkeypatch):
+        monkeypatch.setattr(era, "list_graphs", lambda env: list(self.graphs))
+        monkeypatch.setattr(era, "graph_size", lambda env, g: self.graphs[g])
+        monkeypatch.setattr(era, "published_datasets", self.published)
+        monkeypatch.setattr(era, "download_graph", self.download)
+
+    def published(self, env):
+        if self.explorer_down:
+            raise httpx.ConnectError("down")
+        return {g.rsplit("/", 1)[-1]: era.Published(f"id-{g[-4:]}", g[-4:], f"IM {g[-4:]}", "LU", f"{g[-4:]}.ttl",
+                                                    datetime(2026, 11, 1, tzinfo=timezone.utc), "", "")
+                for g in self.graphs if "/graph/0" in g}
+
+    def download(self, env, g, dest):
+        self.downloads.append(g)
+        if g == SHAPES_G:  # every value of ex:p must be an integer: each string is a violation
+            dest.write_text(
+                f"<http://ex/S> <{RDF}type> <{SHP}NodeShape> .\n<http://ex/S> <{SHP}targetSubjectsOf> <http://ex/p> .\n"
+                f"<http://ex/S> <{SHP}property> _:p .\n_:p <{SHP}path> <http://ex/p> .\n"
+                f"_:p <{SHP}datatype> <http://www.w3.org/2001/XMLSchema#integer> .\n")
+            return dest.stat().st_size
+        dest.write_text("".join(f"<http://ex/{g[-4:]}/{i}> <http://ex/p> \"{i}\" .\n" for i in range(self.graphs[g])))
+        return dest.stat().st_size
+
+
+def _count(base, graph):
+    rows = TripleTrail(base, "prod").select(f"SELECT (COUNT(*) AS ?n) WHERE {{ GRAPH <{graph}> {{ ?s ?p ?o }} }}")
+    return int(rows[0]["n"]["value"])
+
+
+@needs_tt
+def test_sync_writes_new_graphs_once(server, st, tmp_path, monkeypatch):
+    TripleTrail(server, "prod").update("DROP ALL")
+    fake = Era()
+    fake.install(monkeypatch)
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
+
+    assert ing.sync(Env()) == {"new": 2, "changed": 0, "removed": 0, "failed": 0, "shapes": True,
+                                 "validated": 0}
+    assert (_count(server, G1), _count(server, G2), _count(server, ONT)) == (2, 3, 1)
+    compiled = json.loads(st.setting("prod", ingest.DEFS_KEY))  # for the api (atlas.defs)
+    assert "operational-point" in {c["class"] for c in compiled["classes"]}
+    rec = st.datasets("prod")[G1]
+    assert (rec["status"], rec["provider"], rec["fingerprint"]) == ("loaded", "IM 0082", "id-0082|2026-11-01T00:00:00+00:00|2")
+
+    fake.downloads.clear()  # nothing changed: nothing downloaded, shapes not installed again
+    assert ing.sync(Env()) == {"new": 0, "changed": 0, "removed": 0, "failed": 0, "shapes": False,
+                                 "validated": 0}
+    assert fake.downloads == []
+
+    st.set_setting("prod", ingest.DEFS_KEY, None)  # shapes installed by a worker from before defs
+    assert ing.sync(Env())["shapes"] is False
+    assert st.setting("prod", ingest.DEFS_KEY) is not None
+
+
+@needs_tt
+def test_sync_change_removal_and_explorer_down(server, st, tmp_path, monkeypatch):
+    TripleTrail(server, "prod").update("DROP ALL")
+    fake = Era()
+    fake.install(monkeypatch)
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
+    ing.sync(Env())
+
+    fake.graphs[G1] = 4
+    del fake.graphs[G2]
+    fake.explorer_down = True
+    fake.downloads.clear()
+    res = ing.sync(Env())
+    assert (res["new"], res["changed"], res["removed"], res["failed"]) == (0, 1, 1, 0)
+    assert fake.downloads == [G1]
+    assert (_count(server, G1), _count(server, G2)) == (4, 0)
+    ds = st.datasets("prod")
+    assert ds[G2]["status"] == "removed"
+    # the explorer's metadata is kept, only the size part of the fingerprint moves
+    assert (ds[G1]["provider"], ds[G1]["fingerprint"]) == ("IM 0082", "id-0082|2026-11-01T00:00:00+00:00|4")
+
+
+@needs_tt
+def test_a_failed_graph_is_marked_and_retried(server, st, tmp_path, monkeypatch):
+    TripleTrail(server, "prod").update("DROP ALL")
+    fake = Era()
+    fake.install(monkeypatch)
+    ok = fake.download
+
+    def broken(env, g, dest):
+        if g == G2:
+            raise httpx.ReadTimeout("slow")
+        return ok(env, g, dest)
+    monkeypatch.setattr(era, "download_graph", broken)
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
+    assert ing.sync(Env())["failed"] == 1
+    assert (st.datasets("prod")[G2]["status"], st.datasets("prod")[G2]["error"]) == ("failed", "slow")
+    monkeypatch.setattr(era, "download_graph", ok)
+    assert ing.sync(Env())["new"] == 1
+    assert st.datasets("prod")[G2]["status"] == "loaded"
+
+
+@needs_tt
+def test_jobs_left_running_by_a_killed_worker_are_queued_again(st):
+    a = st.enqueue("sync", "prod")
+    b = st.enqueue("sync", "uat")
+    assert st.claim("host1:11")["iri"] == a
+    assert st.claim("host2:12")["iri"] == b
+    assert st.requeue("host1:") == 1
+    again = st.claim("host1:13")
+    assert (again["iri"], again["claimed_by"].startswith("host1:13:")) == (a, True)
+    assert {j["iri"]: j["status"] for j in st.jobs()} == {a: "running", b: "running"}
+
+
+@needs_tt
+def test_a_run_is_closed_when_eras_graph_list_fails(server, st, tmp_path, monkeypatch):
+    def down(env):
+        raise httpx.ConnectError("ERA down")
+    monkeypatch.setattr(era, "list_graphs", down)
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
+    with pytest.raises(httpx.ConnectError):
+        ing.sync(Env())
+    run = st.runs("prod", limit=1)[0]
+    assert (run["finished_at"] is not None, run["failed"], run["message"]) == (True, 1, "failed: ERA down")
+
+
+@needs_tt
+def test_sync_validates_new_graphs_and_feeds_the_quality_facet(server, st, tmp_path, monkeypatch):
+    from atlas import quality2
+    from atlas.config import Quality
+    prod = TripleTrail(server, "prod")
+    prod.update("DROP ALL")
+    fake = Era()
+    fake.graphs[SHAPES_G] = 5
+    fake.install(monkeypatch)
+    q = Quality(shapes_graph=SHAPES_G, exclude_shapes=[])
+    env = Env(quality=q)
+    cfg = Cfg(tmp_dir=tmp_path, quality=q)
+    ing = ingest.Ingest(cfg, st, client_for=lambda env: TripleTrail(server, env.key))
+    # shacl-report's viewer, without the CLI: one page per report, gzipped beside the api
+    monkeypatch.setattr(quality2, "build_html", lambda cfg, env, turtle, shapes: b"<html>" + turtle[:20])
+    html = quality2.html_path(cfg.report_dir, "prod", G2)
+
+    assert ing.sync(env)["validated"] == 2
+    assert gzip.decompress(html.read_bytes()).startswith(b"<html>")
+    assert not list(html.parent.glob("*.part"))
+    rec = st.datasets("prod")[G1]
+    assert (rec["qa_status"], rec["qa_violations"], rec["qa_warnings"], rec["qa_data"]) == \
+        ("violations", 2, 0, rec["fingerprint"])
+    assert _count(server, quality2.report_graph(G2)) > 0
+    rows = prod.select(f"SELECT (COUNT(DISTINCT ?f) AS ?n) WHERE {{ GRAPH <{quality2.COMBINED}> {{ ?r <{SHP}focusNode> ?f }} }}")
+    assert rows[0]["n"]["value"] == "5"  # 2 + 3 features with a violation
+
+    assert ing.sync(env)["validated"] == 0  # nothing changed: nothing checked again
+    del fake.graphs[G2]
+    assert ing.sync(env)["removed"] == 1
+    assert _count(server, quality2.report_graph(G2)) == 0
+    assert not html.exists() and quality2.html_path(cfg.report_dir, "prod", G1).exists()
+    rows = prod.select(f"SELECT (COUNT(DISTINCT ?f) AS ?n) WHERE {{ GRAPH <{quality2.COMBINED}> {{ ?r <{SHP}focusNode> ?f }} }}")
+    assert rows[0]["n"]["value"] == "2"
+
+
+@needs_tt
+def test_load_file_writes_records_and_validates(server, st, tmp_path, monkeypatch):
+    from atlas.config import Quality
+    TripleTrail(server, "prod").update("DROP ALL")
+    q = Quality(shapes_graph=SHAPES_G, exclude_shapes=[])
+    env = Env(quality=q)
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path, quality=q), st, client_for=lambda env: TripleTrail(server, env.key))
+    shapes, data = tmp_path / "shapes.nt", tmp_path / "data.nt"
+    Era().download(env, SHAPES_G, shapes)
+    data.write_text("".join(f"<http://ex/f/{i}> <http://ex/p> \"{i}\" .\n" for i in range(3)))
+
+    assert ing.load_file(env, SHAPES_G, shapes, vocab=True, validate=False)["triples"] == 5
+    out = ing.load_file(env, G1, data)
+    assert (out["triples"], out["validated"]) == (3, 1)
+    rec = st.datasets("prod")[G1]
+    assert (rec["kind"], rec["status"], rec["triples"], rec["qa_violations"]) == ("provider", "loaded", 3, 3)
+    assert st.datasets("prod")[SHAPES_G]["kind"] == "vocab"
+    assert _count(server, G1) == 3
+
+
+@needs_tt
+def test_export_records_are_claimed_once(st):
+    st.set_export("a1", env="prod", request='{"format": "ttl"}', status="queued", created_at=now())
+    st.set_export("b2", env="prod", request='{"format": "csv"}', status="queued", created_at=now())
+    first, second = st.claim_export("w1"), st.claim_export("w2")
+    assert first["iri"] == State.export_iri("a1") and second["iri"] == State.export_iri("b2")
+    assert st.claim_export("w3") is None
+    st.set_export("a1", done=5, total=10)
+    rec = st.export("a1")
+    assert (rec["status"], rec["done"], rec["total"], rec["claimed_by"].startswith("w1:")) == ("running", 5, 10, True)
+    st.forget_export("a1")
+    assert st.export("a1") is None and [r["iri"] for r in st.exports()] == [State.export_iri("b2")]

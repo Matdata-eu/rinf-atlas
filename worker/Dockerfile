@@ -14,9 +14,8 @@ COPY --from=ghcr.io/matdata-eu/shacl-report:1.1.0 /usr/share/doc/shacl-report/ /
 # `tripletrail validate` and turns the facet shapes into its shape set (`shapes import-atlas`);
 # quality.engine auto picks it when the command is on the PATH.
 # Its licence and notices (Apache-2.0) ship with the binary, as the image provides them.
-COPY --from=ghcr.io/matdata-eu/tripletrail:0.2.0 /usr/local/bin/tripletrail /usr/local/bin/tripletrail
-COPY --from=ghcr.io/matdata-eu/tripletrail:0.2.0 /usr/share/doc/tripletrail/ /usr/share/licenses/tripletrail/
-COPY db/init.sql /app/db/init.sql
+COPY --from=ghcr.io/matdata-eu/tripletrail:0.3.2 /usr/local/bin/tripletrail /usr/local/bin/tripletrail
+COPY --from=ghcr.io/matdata-eu/tripletrail:0.3.2 /usr/share/doc/tripletrail/ /usr/share/licenses/tripletrail/
 COPY config /app/config
 COPY shapes /app/shapes
 VOLUME ["/data"]

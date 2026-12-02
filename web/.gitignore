@@ -2,5 +2,5 @@ node_modules
 dist
 *.local
 .env
-test-results
-playwright-report
+test-results*
+playwright-report*

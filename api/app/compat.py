@@ -1,5 +1,6 @@
-"""Vehicle compatibility: compile the rules of shapes/compatibility.ttl (as published by
-the worker in compat_def) and a vehicle profile to SQL over the indexed facets.
+"""Vehicle compatibility: compile the rules of shapes/compatibility.ttl and a vehicle profile
+into checks, which app2.compat2 evaluates over TripleTrail's values. The checks still carry
+1.x's SQL of each comparison (`Check.sql`), unused since 2.0.
 
 Every rule plugs the vehicle's value(s) into a SHACL constraint component that is
 applied to the infrastructure values of one or more facets. Per track (or section)
@@ -423,83 +424,6 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Ch
             params = head_p + own_p + [[json.dumps(x) for x in vals]]
         add(sql, params)
     return checks, ignored
-
-
-
-def _worst(checks: list[Check]) -> tuple[str, list]:
-    if not checks:
-        return str(OK), []
-    parts = [c.status for c in checks]
-    if len(parts) == 1:
-        return parts[0]
-    return "GREATEST(" + ", ".join(s for s, _ in parts) + ")", [p for _, ps in parts for p in ps]
-
-
-def status_sql(cdef: dict, checks: list[Check], env: str, sol_iri: str | None = None) -> tuple[str, list]:
-    """SELECT id, iri, status for every section of line of env (or one)."""
-    track = [c for c in checks if c.applies_to == "track"]
-    section = [c for c in checks if c.applies_to == "section"]
-    t_sql, t_p = _worst(track)
-    s_sql, s_p = _worst(section)
-    one = " AND s.iri = %s" if sol_iri else ""
-    one_t = " AND l.target = %s" if sol_iri else ""
-    if track:
-        sql = f"""
-            WITH t AS (
-                SELECT l.target AS sol, min({t_sql}) AS st
-                FROM feature_link l
-                JOIN feature f ON f.env = l.env AND f.iri = l.iri AND f.class = l.class
-                JOIN feature s ON s.env = l.env AND s.iri = l.target AND s.class = %s
-                WHERE l.env = %s AND l.rule = 'from' AND l.class = ANY(%s){one_t}
-                GROUP BY l.target)
-            SELECT s.id, s.iri, GREATEST(coalesce(t.st, {UNKNOWN}), {s_sql}) AS status
-            FROM feature s LEFT JOIN t ON t.sol = s.iri
-            WHERE s.env = %s AND s.class = %s{one}"""
-        params = (t_p + [cdef["section_class"], env, cdef["track_classes"]] + ([sol_iri] if sol_iri else [])
-                  + s_p + [env, cdef["section_class"]])
-    else:
-        sql = f"SELECT s.id, s.iri, {s_sql} AS status FROM feature s WHERE s.env = %s AND s.class = %s{one}"
-        params = s_p + [env, cdef["section_class"]]
-    if sol_iri:
-        params.append(sol_iri)
-    return sql, params
-
-
-def _detail_cols(checks: list[Check]) -> tuple[str, list]:
-    """Per check its result (c<i>) and, where the rule reads other values than its facets,
-    those values (v<i>)."""
-    cols, params = [], []
-    for i, c in enumerate(checks):
-        cols.append(f"{c.sql} AS c{i}")
-        params += c.params
-        if c.values_sql:
-            cols.append(f"{c.values_sql} AS v{i}")
-            params += c.values_params
-    return ", ".join(cols) or "NULL AS c0", params
-
-
-def track_detail_sql(cdef: dict, checks: list[Check], env: str, sol_iri: str) -> tuple[str, list]:
-    """Per track of one section: each characteristic's result of the comparison (before
-    Check.bypass; see effective())."""
-    track = [c for c in checks if c.applies_to == "track"]
-    cols, params = _detail_cols(track)
-    # DISTINCT: a track linked by both era:isPartOf and era:hasPart has two link rows.
-    sql = f"""SELECT DISTINCT ON (f.label, f.iri, f.class) f.id, f.iri, f.label, f.class, f.facets,
-                     s.facets AS section_facets, {cols}
-              FROM feature_link l
-              JOIN feature f ON f.env = l.env AND f.iri = l.iri AND f.class = l.class
-              JOIN feature s ON s.env = l.env AND s.iri = l.target AND s.class = %s
-              WHERE l.env = %s AND l.rule = 'from' AND l.class = ANY(%s) AND l.target = %s
-              ORDER BY f.label, f.iri, f.class"""
-    return sql, params + [cdef["section_class"], env, cdef["track_classes"], sol_iri]
-
-
-def section_detail_sql(cdef: dict, checks: list[Check], env: str, sol_iri: str) -> tuple[str, list]:
-    section = [c for c in checks if c.applies_to == "section"]
-    cols, params = _detail_cols(section)
-    sql = f"""SELECT s.id, s.iri, s.label, s.facets, {cols} FROM feature s
-              WHERE s.env = %s AND s.class = %s AND s.iri = %s"""
-    return sql, params + [env, cdef["section_class"], sol_iri]
 
 
 # --- explaining a rule in words, generated from its annotations ----------------

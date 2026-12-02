@@ -6,10 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:mock": "VITE_TILE_MODE=geojson vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "mock": "node mock/server.mjs",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test"
   },
