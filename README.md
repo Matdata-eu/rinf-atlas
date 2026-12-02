@@ -77,8 +77,8 @@ docker compose logs -f worker
 ```
 
 Or build from source with `docker compose up -d --build`. Set `ATLAS_VERSION`
-in `.env` to pin a release (for example `1.3.1`, or `1.3` for its latest
-patch) instead of `latest`.
+in `.env` to pin a release (for example `1.6.1`); the default `1.6` follows the latest
+1.6 patch. Do not use `latest`, which is 2.0.
 
 Open `http://<host>:8080`. The first sync downloads every provider graph of
 PROD and UAT (about 40 M and 27 M triples; the largest are DB InfraGO and
