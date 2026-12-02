@@ -58,6 +58,9 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ steps.name.outputs.image }}
+          # 1.x branch: a v1.x.y tag must not move `latest`, which is RINF Atlas 2.0.
+          flavor: |
+            latest=false
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha
