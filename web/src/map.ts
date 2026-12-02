@@ -1,4 +1,4 @@
-// MapLibre map: basemap, data layer (vector tiles or GeoJSON in mock mode), hover, selection.
+// MapLibre map: basemap, data layer (TripleTrail's vector tiles), hover, selection.
 import * as maplibregl from 'maplibre-gl';
 import type { ExpressionSpecification, GeoJSONSource, MapGeoJSONFeature } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -6,15 +6,12 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 
 maplibregl.setWorkerUrl(workerUrl);
-import { api, isAbort, type ClassMeta } from './api';
+import { api, type ClassMeta } from './api';
 import { changed, debounce, queryState, store, type AppState, type MapView } from './state';
 import { hasPrivacy, PRIVACY_URL } from './privacy';
 import { isDark, onThemeChange } from './theme';
 import { casingColor, describeValue, onThemeStyleChange, themeStyle } from './thematic';
 
-/** 'vector' = /api/tiles MVT (default); 'geojson' = points from POST /api/search (mock / no tile server). */
-export const TILE_MODE: 'vector' | 'geojson' =
-  new URLSearchParams(location.search).has('mock') || import.meta.env.VITE_TILE_MODE === 'geojson' ? 'geojson' : 'vector';
 
 const SRC = 'rinf';
 const SOURCE_LAYER = 'features';
@@ -204,7 +201,6 @@ function tileState(s: AppState = store.get()) {
 }
 
 function sourceSpec(): maplibregl.SourceSpecification {
-  if (TILE_MODE === 'geojson') return { type: 'geojson', data: EMPTY };
   return { type: 'vector', tiles: [api.tilesUrl(tileState(), store.get().colorBy)], minzoom: 0, maxzoom: 14 };
 }
 
@@ -218,7 +214,7 @@ function basemapPaint(): Partial<Record<RasterPaintKey, number>> {
 
 export function initMap(container: HTMLElement) {
   const s = store.get();
-  const sl = TILE_MODE === 'vector' ? { 'source-layer': SOURCE_LAYER } : {};
+  const sl = { 'source-layer': SOURCE_LAYER };
   map = new maplibregl.Map({
     container,
     center: [s.view.lng, s.view.lat],
@@ -363,30 +359,12 @@ export function initMap(container: HTMLElement) {
   return map;
 }
 
-let geojsonCtl: AbortController | null = null;
-
 /** Point the data source at the current query state. */
 function refreshData() {
   const s = store.get();
   if (!s.env) return;
-  const src = map.getSource(SRC);
-  if (TILE_MODE === 'vector') {
-    // As soon as the source exists (before 'load'), so no tiles are fetched without an environment.
-    (src as maplibregl.VectorTileSource | undefined)?.setTiles([api.tilesUrl(tileState(s), s.colorBy)]);
-    return;
-  }
-  if (!loaded) return;
-  geojsonCtl?.abort();
-  geojsonCtl = new AbortController();
-  api.search(queryState(s, false), 5000, 0, geojsonCtl.signal, s.colorBy).then((r) => {
-    (src as GeoJSONSource).setData({
-      type: 'FeatureCollection',
-      features: r.items.filter((it) => it.lon != null && it.lat != null).map((it) => ({
-        type: 'Feature', geometry: { type: 'Point', coordinates: [it.lon!, it.lat!] },
-        properties: { id: it.id, iri: it.iri, class: it.class, label: it.label, qa: it.qa ?? null, ...(it.v != null ? { v: it.v } : {}) },
-      })),
-    });
-  }).catch((e) => { if (!isAbort(e)) console.warn('geojson refresh failed', e); });
+  // As soon as the source exists (before 'load'), so no tiles are fetched without an environment.
+  (map.getSource(SRC) as maplibregl.VectorTileSource | undefined)?.setTiles([api.tilesUrl(tileState(s), s.colorBy)]);
 }
 
 function wireInteraction(container: HTMLElement) {

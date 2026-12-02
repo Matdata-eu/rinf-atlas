@@ -5,30 +5,11 @@ import pyoxigraph as ox
 import pytest
 from atlas import mirror
 from atlas.era import Published
-from atlas.extract import normalize_wkt
+from atlas.ingest import fingerprint as _fingerprint
 from atlas.mirror import skolemize
 from atlas.shapes import ShapeError, load_shapes, position_rules
-from atlas.sync import _fingerprint
 
 SHAPES = Path(__file__).resolve().parents[2] / "shapes"
-
-
-def test_wkt_lonlat_kept():
-    assert normalize_wkt("POINT(4.33 50.83)") == "POINT(4.33 50.83)"
-
-
-def test_wkt_crs_prefix_and_latlon_flipped():
-    w = normalize_wkt("<http://www.opengis.net/def/crs/EPSG/0/4326> POINT(50.83 4.33)")
-    assert w == "POINT(4.33 50.83)"
-
-
-def test_wkt_linestring_flipped_when_latlon():
-    assert normalize_wkt("LINESTRING (50.1 4.1, 50.2 4.2)") == "LINESTRING (4.1 50.1, 4.2 50.2)"
-
-
-def test_wkt_plus_signs_stripped():
-    assert normalize_wkt("POINT (+23.135931 54.710154)") == "POINT (23.135931 54.710154)"
-    assert normalize_wkt("POINT (+5.4710154E+1 +2.3135931E+1)") == "POINT (2.3135931E+1 5.4710154E+1)"
 
 
 def test_repo_shapes_compile():
@@ -141,12 +122,6 @@ def test_link_facets_for_the_line_profile():
         assert "partOf" not in by[cls]
         shape = next(c for c in s.classes if c.key == cls)
         assert shape.geometry_from == ["(<http://data.europa.eu/949/isPartOf>|^<http://data.europa.eu/949/hasPart>)"]
-
-
-def test_link_values_are_iris_only():
-    from atlas.extract import _val
-    assert _val(ox.NamedNode("http://ex/op"), "link") == "http://ex/op"
-    assert _val(ox.Literal("x"), "link") is None
 
 
 def test_shape_files_and_position_rules_for_the_app():

@@ -1,20 +1,19 @@
 [project]
 name = "rinf-atlas-worker"
 version = "0.1.0"
-description = "RINF Atlas ingest worker: mirrors ERA RINF named graphs and indexes them into PostGIS"
+description = "RINF Atlas worker: fills TripleTrail with ERA's RINF graphs, validates them and runs exports"
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
     "pyoxigraph==0.5.13",
-    "psycopg[binary]==3.3.6",
     "httpx==0.28.1",
     "PyYAML==6.0.3",
     "XlsxWriter==3.3.0",
 ]
 
 [project.scripts]
-atlas = "atlas.cli:main"
-atlas2 = "atlas.cli2:main"
+atlas = "atlas.cli2:main"
+atlas2 = "atlas.cli2:main"  # the 2.0 betas' name
 
 [build-system]
 requires = ["setuptools>=68"]

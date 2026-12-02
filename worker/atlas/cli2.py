@@ -1,23 +1,23 @@
-"""atlas2: the RINF Atlas 2.0 worker, on TripleTrail alone (docs/tripletrail-migration.md).
+"""atlas: the RINF Atlas worker, on TripleTrail (docs/architecture.md). `atlas2` is the same command.
 
-  atlas2 run                     poll loop (the 2.0 worker container's command): syncs every
+  atlas run                     poll loop (the worker container's command): syncs every
                                  environment every ATLAS_POLL_MINUTES and runs queued jobs
-  atlas2 sync [--env E] [--force] [--now]
+  atlas sync [--env E] [--force] [--now]
                                  queue a sync (a resync with --force: every graph again), or
                                  run it in this process with --now
-  atlas2 validate [--env E] [--force] [--now]
+  atlas validate [--env E] [--force] [--now]
                                  queue a data quality pass over the graphs not checked with
                                  the current shapes (every graph with --force), or run it now
-  atlas2 shapes [--env E] [--force]
+  atlas shapes [--env E] [--force]
                                  install the facet shapes now when they changed
-  atlas2 status [--env E]        datasets, last runs and queued jobs, from the `atlas` dataset
-  atlas2 exports                 run the queued exports in this process (the poll loop runs them
+  atlas status [--env E]        datasets, last runs and queued jobs, from the `atlas` dataset
+  atlas exports                 run the queued exports in this process (the poll loop runs them
                                  in the background as well)
-  atlas2 eratv import FILE.xml|DIR...
+  atlas eratv import FILE.xml|DIR...
                                  store ERATV XML exports (no request to ERATV)
-  atlas2 eratv vocab|status      read the ERATV vocabulary from the ontology now; what is stored
+  atlas eratv vocab|status      read the ERATV vocabulary from the ontology now; what is stored
                                  (the poll loop looks types up when users ask, docs/eratv.md)
-  atlas2 load-file --env E --graph IRI [--vocab] [--no-validate] file.nt
+  atlas load-file --env E --graph IRI [--vocab] [--no-validate] file.nt
                                  offline testing: write one N-Triples file as a graph, then
                                  install the shapes and validate (the browser tests use it)
 
@@ -103,7 +103,7 @@ def cmd_run(a) -> None:
     if not wait_ready([state.tt] + [ingest.tt(e) for e in cfg.envs.values()]):
         return
     state.install_shapes()
-    host = socket.gethostname()  # fixed in docker-compose.2.yml, so it survives a new container
+    host = socket.gethostname()  # fixed in docker-compose.yml, so it survives a new container
     if n := state.requeue(f"{host}:"):
         log.info("queued %d job(s) again that an earlier run of this worker left running", n)
     worker = f"{host}:{os.getpid()}"
@@ -228,7 +228,7 @@ def cmd_exports(a) -> None:
 def main(argv=None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    ap = argparse.ArgumentParser(prog="atlas2", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="atlas", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run").set_defaults(fn=cmd_run)
     s = sub.add_parser("sync")

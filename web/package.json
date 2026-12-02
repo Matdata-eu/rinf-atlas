@@ -6,13 +6,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:mock": "VITE_TILE_MODE=geojson vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "mock": "node mock/server.mjs",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test",
-    "test:e2e2": "playwright test -c playwright.2.config.ts"
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "maplibre-gl": "^6.16.0",

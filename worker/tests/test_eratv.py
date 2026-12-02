@@ -6,7 +6,6 @@ manufacturer and the authorisation holder replaced by "(removed)". vocab.ttl is 
 of ERA's ontology and SKOS (rinf-plus, graph rinf/ontology and rinf/skos) the
 conversion uses."""
 import json
-import os
 from pathlib import Path
 
 import httpx
@@ -275,127 +274,14 @@ def test_lookup_client_gives_up_quickly():
 
 
 def test_store_refuses_a_type_id_that_is_not_one(vocab):
-    from atlas.eratv import harvest
+    from atlas.eratv import store2
     xml = (DATA / f"{IORE}.xml").read_bytes()
     for bad in (b"EVIL", IORE.encode() + b"/../x"):
         with pytest.raises(ValueError, match="not an ERATV Type ID"):
-            harvest.store(None, vocab, xml.replace(IORE.encode(), bad))
+            store2.store(None, vocab, xml.replace(IORE.encode(), bad))
 
 
-# -- database (optional) -------------------------------------------------------------
-DB = os.environ.get("ATLAS_TEST_DATABASE_URL")
-
-
-@pytest.mark.skipif(not DB, reason="set ATLAS_TEST_DATABASE_URL to a database with the eratv_* tables")
-def test_store_import_and_reconvert(vocab, tmp_path):
-    import psycopg
-    from atlas.eratv import harvest
-    conn = psycopg.connect(DB)
-    with conn.cursor() as cur:
-        cur.execute("DELETE FROM eratv_type")
-    conn.commit()
-    (tmp_path / f"VehicleType_{ETR}_DRAFT.xml").write_bytes(b"<VehicleType/>")
-    for tid in (IORE, WAGON):
-        (tmp_path / f"VehicleType_{tid}_PUBLISHED.xml").write_bytes((DATA / f"{tid}.xml").read_bytes())
-    assert harvest.import_files(conn, vocab, [tmp_path]) == (2, 1)
-    tid, changed = harvest.store(conn, vocab, (DATA / f"{IORE}.xml").read_bytes(), 12558, "2026-11-10")
-    assert (tid, changed) == (IORE, False)
-    with conn.cursor() as cur:
-        cur.execute("SELECT internal_id, last_update::text, name, coverage, summary->>'typeNumber' "
-                    "FROM eratv_type WHERE type_id=%s", (IORE,))
-        assert cur.fetchone() == (12558, "2026-11-10", "IORE M", 1.0, "11-256-0001-3")
-    assert harvest.reconvert(conn, vocab) == 2
-    harvest.withdraw(conn, WAGON, "NOT_PUBLIC")
-    with conn.cursor() as cur:
-        cur.execute("SELECT count(*) FROM eratv_type")
-        assert cur.fetchone()[0] == 1
-    conn.close()
-
-
-@pytest.mark.skipif(not DB, reason="set ATLAS_TEST_DATABASE_URL to a database with the eratv_* tables")
-def test_lookups_fetch_upload_and_stop_at_captcha(vocab):
-    import json
-
-    import psycopg
-    from atlas.config import Eratv
-    from atlas.eratv import vocab as vocab_mod
-    from atlas.eratv.lookup import Lookups
-
-    conn = psycopg.connect(DB)
-    with conn.cursor() as cur:
-        cur.execute("DELETE FROM eratv_type; DELETE FROM eratv_request; DELETE FROM eratv_vocab")
-        cur.execute("INSERT INTO eratv_vocab (id, env, vocab) VALUES (1, 'test', %s)",
-                    (json.dumps(vocab_mod.to_json(vocab)),))
-    conn.commit()
-    xml = (DATA / f"{IORE}.xml").read_bytes()
-    seen, captcha = [], [False]
-
-    def handler(req: httpx.Request) -> httpx.Response:
-        seen.append(req.url.path)
-        if captcha[0]:
-            return httpx.Response(200, text="<label>Enter the CAPTCHA:</label> /Eratv/Captcha/ValidateCaptcha")
-        if req.url.path == f"/Eratv/Home/View/{IORE}":
-            return httpx.Response(200, text='<a href="/Eratv/Home/ExportVehicleType/12558?exportTo=XML">x</a>')
-        if req.url.path == "/Eratv/Home/ExportVehicleType/12558":
-            return httpx.Response(200, content=xml, headers={
-                "content-type": "application/XML",
-                "content-disposition": f"attachment; filename=VehicleType_{IORE}_PUBLISHED.xml"})
-        return httpx.Response(302, headers={"location": "/Eratv/Error/NotFound"})
-
-    class Cfg:
-        eratv = Eratv(lookups_per_hour=3)
-
-    lk = Lookups(Cfg(), client_factory=lambda: _client(handler))
-
-    def ask(type_id=None, refresh=False, upload=None, filename=None):
-        with conn.cursor() as cur:
-            cur.execute("INSERT INTO eratv_request (type_id, refresh, xml, filename) VALUES (%s,%s,%s,%s) RETURNING id",
-                        (type_id, refresh, upload, filename))
-            rid = cur.fetchone()[0]
-        conn.commit()
-        assert lk.step(conn)
-        with conn.cursor() as cur:
-            cur.execute("SELECT status, reason, type_id, xml IS NULL FROM eratv_request WHERE id=%s", (rid,))
-            return cur.fetchone()
-
-    assert ask(IORE) == ("done", None, IORE, True)
-    assert seen == [f"/Eratv/Home/View/{IORE}", "/Eratv/Home/ExportVehicleType/12558"]
-    assert ask(IORE) == ("done", None, IORE, True) and len(seen) == 2          # stored: no request
-    assert ask(IORE, refresh=True)[0] == "done" and len(seen) == 2             # fetched less than an hour ago
-    assert ask("11-999-0000-0-001-001")[:2] == ("failed", "not_found")
-    assert ask("not a type")[:2] == ("failed", "invalid")
-    captcha[0] = True
-    assert ask(ETR)[:2] == ("failed", "captcha")
-    n = len(seen)
-    assert ask(ETR)[:2] == ("failed", "captcha") and len(seen) == n            # paused: ERATV is left alone
-    lk.paused_until = 0
-    assert ask(ETR)[:2] == ("failed", "limit") and len(seen) == n              # 3 fetches in the last hour
-    # an upload needs no request to ERATV; drafts are refused
-    wagon = (DATA / f"{WAGON}.xml").read_bytes()
-    assert ask(upload=wagon, filename=f"VehicleType_{WAGON}_PUBLISHED.xml") == ("done", None, WAGON, True)
-    assert ask(upload=wagon, filename=f"VehicleType_{WAGON}_DRAFT.xml")[:2] == ("failed", "not_public")
-    assert ask(upload=b"<html/>", filename="x.xml")[:2] == ("failed", "invalid")
-    assert ask(upload=wagon.replace(WAGON.encode(), b"EVIL"), filename="x.xml")[:2] == ("failed", "invalid")
-
-    def stored(tid):
-        with conn.cursor() as cur:
-            cur.execute("SELECT source, name FROM eratv_type WHERE type_id=%s", (tid,))
-            return cur.fetchone()
-
-    # an upload is not trusted: it does not replace a fetched type ...
-    assert stored(IORE) == ("eratv", "IORE M")
-    forged = xml.replace(b"IORE M", b"FORGED")
-    assert ask(upload=forged, filename=f"VehicleType_{IORE}_PUBLISHED.xml")[:3] == ("done", None, IORE)
-    assert stored(IORE) == ("eratv", "IORE M")
-    # ... and an uploaded type does not answer a lookup: that goes to ERATV (here: the CAPTCHA)
-    assert stored(WAGON)[0] == "upload"
-    lk.fetches.clear()
-    assert ask(WAGON)[:2] == ("failed", "captcha")
-    assert not lk.step(conn)
-    conn.close()
-
-
-# --- 2.0: the same lookups over TripleTrail's `atlas` dataset (atlas.eratv.store2) ---------------
+# --- lookups over TripleTrail's `atlas` dataset (atlas.eratv.store2) ---------------------------
 TT_BIN = __import__("shutil").which("tripletrail")
 
 

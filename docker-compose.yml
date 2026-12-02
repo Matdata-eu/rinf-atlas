@@ -1,39 +1,51 @@
-# RINF Atlas: `docker compose up -d --build` (build from source) or
-# `docker compose pull && docker compose up -d` (published images), then open
-# http://<host>:${ATLAS_PORT:-8080}
-# Copy .env.example to .env to change ports, passwords or the indexed environments.
-name: rinf-atlas
+# RINF Atlas 2.0 on TripleTrail: TripleTrail, the worker that fills it from ERA, the api and the
+# web app on http://<host>:${ATLAS_PORT:-8080}.
+#
+#   docker compose pull && docker compose up -d     # published images
+#   docker compose up -d --build                    # or build from source
+#
+# Copy .env.example to .env and set ATLAS_TRIPLETRAIL_TOKEN (a long random string) first:
+# TripleTrail refuses to listen beyond loopback without one, and every write and admin request
+# has to send it. TripleTrail's own map, OGC API and SPARQL are then also on
+# 127.0.0.1:${ATLAS_TRIPLETRAIL_PORT:-7878}. ATLAS_VERSION pins a release (2.0.0, or 2.0 for
+# its latest patch). The project name differs from 1.x (`rinf-atlas`), so the two never share
+# volumes; README.md "Upgrading from 1.x" has the switch.
+name: rinf-atlas-2
 
 services:
-  db:
-    image: postgis/postgis:16-3.4
+  # One dataset per environment (prod, uat) with a named graph per ERA graph and the facet shapes
+  # as its shape set, and the dataset `atlas` with the app's own state (worker/atlas/state.py).
+  tripletrail:
+    image: ghcr.io/matdata-eu/tripletrail:0.3.2
     restart: unless-stopped
-    environment:
-      POSTGRES_DB: atlas
-      POSTGRES_USER: atlas
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atlas}
     command: >
-      postgres -c shared_buffers=${PG_SHARED_BUFFERS:-1GB} -c work_mem=64MB
-               -c maintenance_work_mem=512MB -c max_connections=60 -c jit=off
+      serve --bind 0.0.0.0:7878 --location /data
+            --dataset prod --dataset uat --dataset atlas
+            --union-default-graph prod --union-default-graph uat
+            --allowed-host tripletrail --timeout 120
+            --base-path /tt
+    environment:
+      TRIPLETRAIL_ADMIN_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
+      TRIPLETRAIL_UPDATE_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
+    ports:
+      - "127.0.0.1:${ATLAS_TRIPLETRAIL_PORT:-7878}:7878"
     volumes:
-      - pgdata:/var/lib/postgresql/data
-      - ./db/init.sql:/docker-entrypoint-initdb.d/10-atlas.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U atlas -d atlas"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+      - tripletrail:/data
 
-  # Polls ERA (dataset explorer + GraphDB) for new/changed named graphs, mirrors
-  # them in an embedded Oxigraph store and indexes them into PostGIS.
+  # Polls ERA (dataset explorer + GraphDB) and writes each new or changed graph to TripleTrail
+  # with one Graph Store PUT; no mirror, no PostGIS.
   worker:
     image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-worker:${ATLAS_VERSION:-latest}
     build:
       context: .
       dockerfile: worker/Dockerfile
     restart: unless-stopped
+    # A fixed host name: the worker queues again the jobs that an earlier worker of this name left
+    # running, also after `up` made a new container (which would otherwise get a new name).
+    hostname: atlas-worker
     environment:
-      DATABASE_URL: postgresql://atlas:${POSTGRES_PASSWORD:-atlas}@db:5432/atlas
+      ATLAS_TRIPLETRAIL_URL: http://tripletrail:7878
+      ATLAS_TRIPLETRAIL_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
       ATLAS_ENVS: ${ATLAS_ENVS:-}
       ATLAS_ONLY_GRAPHS: ${ATLAS_ONLY_GRAPHS:-}
       ATLAS_POLL_MINUTES: ${ATLAS_POLL_MINUTES:-30}
@@ -41,62 +53,55 @@ services:
       ATLAS_QUALITY_MAX_TRIPLES: ${ATLAS_QUALITY_MAX_TRIPLES:-}
       ATLAS_QUALITY_MINUTES: ${ATLAS_QUALITY_MINUTES:-}
       ATLAS_QUALITY_SHAPES_TAG: ${ATLAS_QUALITY_SHAPES_TAG:-}
-      ATLAS_QUALITY_ENGINE: ${ATLAS_QUALITY_ENGINE:-}
-      ATLAS_TRIPLETRAIL_BIN: ${ATLAS_TRIPLETRAIL_BIN:-}
-      # Keep the tripletrail service below in step with the mirror (docs/tripletrail-migration.md):
-      # http://tripletrail:7878 with `docker compose --profile tripletrail up -d`; empty = off.
-      ATLAS_TRIPLETRAIL_URL: ${ATLAS_TRIPLETRAIL_URL:-}
-      ATLAS_TRIPLETRAIL_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:-}
-      # Export jobs (docs/export.md): parallel jobs and how long files are kept.
-      ATLAS_EXPORTS: /data/exports
       ATLAS_EXPORT_WORKERS: ${ATLAS_EXPORT_WORKERS:-2}
       ATLAS_EXPORT_RETENTION_HOURS: ${ATLAS_EXPORT_RETENTION_HOURS:-24}
-      ATLAS_EXPORT_BATCH: ${ATLAS_EXPORT_BATCH:-}
-      # ERATV vehicle types (docs/eratv.md): off unless ERA agreed to the harvesting.
-      ATLAS_ERATV: ${ATLAS_ERATV:-0}
+      ATLAS_TMP: /data/tmp
+      # ERATV lookups a user asks for in the vehicle check (docs/eratv.md); no bulk harvest in 2.0.
       ATLAS_ERATV_CONTACT: ${ATLAS_ERATV_CONTACT:-}
-      ATLAS_ERATV_DELAY: ${ATLAS_ERATV_DELAY:-}
-      ATLAS_ERATV_SYNC_HOURS: ${ATLAS_ERATV_SYNC_HOURS:-}
-      ATLAS_ERATV_FULL_DAYS: ${ATLAS_ERATV_FULL_DAYS:-}
       ATLAS_ERATV_LOOKUP: ${ATLAS_ERATV_LOOKUP:-1}
       ATLAS_ERATV_LOOKUPS_PER_HOUR: ${ATLAS_ERATV_LOOKUPS_PER_HOUR:-30}
     volumes:
-      - mirror:/data
-      - exports:/data/exports         # export files; the api serves them read-only
-      - ./shapes:/app/shapes          # edit shapes on the host; the worker reindexes on change
+      - worker:/data
+      - exports:/data/exports         # export files (the api serves them, read only)
+      - reports:/data/reports         # shacl-report's HTML viewers of the validation reports
+      - ./shapes:/app/shapes:ro       # edit shapes on the host; the worker installs them on the next poll
       - ./config:/app/config:ro
     depends_on:
-      db:
-        condition: service_healthy
+      - tripletrail
 
+  # What TripleTrail does not answer (api/app2): datasets and data quality, the compiled shapes,
+  # describe, extra map layers, national lines, the line profile, the vehicle check, the views'
+  # scorecard, exports (the worker writes the files) and ERATV lookups (the worker does them).
   api:
     image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-api:${ATLAS_VERSION:-latest}
     build:
       context: .
       dockerfile: api/Dockerfile
+    command: ["uvicorn", "app2.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--proxy-headers"]
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://atlas:${POSTGRES_PASSWORD:-atlas}@db:5432/atlas
+      ATLAS_TRIPLETRAIL_URL: http://tripletrail:7878
+      # The api writes export records and ERATV lookups in the `atlas` dataset, and nothing else.
+      ATLAS_TRIPLETRAIL_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
       ATLAS_ENVS: ${ATLAS_ENVS:-}
-      ATLAS_PUBLIC_URL: ${ATLAS_PUBLIC_URL:-}
-      ATLAS_EXPORTS: /data/exports
-      ATLAS_EXPORT_MAX_ENTITIES: ${ATLAS_EXPORT_MAX_ENTITIES:-}
-      ATLAS_EXPORT_QUEUE: ${ATLAS_EXPORT_QUEUE:-20}
-      ATLAS_SHACL_REPORT_URL: ${ATLAS_SHACL_REPORT_URL-https://shacl-report.matdata.eu/}
-      ATLAS_DESCRIBE_URL: ${ATLAS_DESCRIBE_URL:-}
       ATLAS_ERATV_LOOKUP: ${ATLAS_ERATV_LOOKUP:-1}
+      ATLAS_SHACL_REPORT_URL: ${ATLAS_SHACL_REPORT_URL:-https://shacl-report.matdata.eu/}
     # Keys of the extra map layers in config/layers.yaml (ATLAS_LAYER_* in .env, docs/layers.md).
-    # Only the api container gets them; it proxies those layers' tiles.
     env_file:
       - path: .env
         required: false
     volumes:
-      - ./config:/app/config:ro         # also config/layers.yaml: extra map layers (docs/layers.md)
       - exports:/data/exports:ro
+      - reports:/data/reports:ro
+      - ./shapes:/app/shapes:ro
+      - ./config:/app/config:ro         # also config/layers.yaml: extra map layers (docs/layers.md)
+    ports:
+      - "127.0.0.1:${ATLAS_API_PORT:-8079}:8000"
     depends_on:
-      db:
-        condition: service_healthy
+      - tripletrail
 
+  # The web app. Its nginx serves the api under /api/ and TripleTrail's map API, OGC API and
+  # describe pages under /tt/{env}/, read only (web/nginx.conf).
   web:
     image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-web:${ATLAS_VERSION:-latest}
     build:
@@ -105,37 +110,16 @@ services:
     ports:
       - "${ATLAS_PORT:-8080}:80"
     environment:
-      # Search engines index the instance only when it has a public address (docs/seo.md).
       ATLAS_PUBLIC_URL: ${ATLAS_PUBLIC_URL:-}
       ATLAS_INDEXING: ${ATLAS_INDEXING:-}
     volumes:
-      # Optional pages for this instance; site/privacy.html adds a "Privacy" link (docs/privacy.md).
       - ./site:/usr/share/nginx/html/site:ro
     depends_on:
       - api
-
-  # TripleTrail (docs/tripletrail-migration.md: for comparing while 2.0 is built): the same data as PostGIS, one dataset
-  # per environment and a named graph per ERA graph, filled by the worker. Its map, OGC API and
-  # SPARQL are on 127.0.0.1:${ATLAS_TRIPLETRAIL_PORT:-7878} for comparing; the atlas UI still
-  # uses PostGIS. Opt-in: docker compose --profile tripletrail up -d
-  tripletrail:
-    image: ghcr.io/matdata-eu/tripletrail:0.2.0
-    profiles: ["tripletrail"]
-    restart: unless-stopped
-    command: >
-      serve --bind 0.0.0.0:7878 --location /data
-            --dataset prod --dataset uat --union-default-graph '*'
-            --allowed-host tripletrail --timeout 120
-    environment:
-      # Writes and admin requests need this token (the worker sends ATLAS_TRIPLETRAIL_TOKEN).
-      TRIPLETRAIL_ADMIN_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:-}
-    ports:
-      - "127.0.0.1:${ATLAS_TRIPLETRAIL_PORT:-7878}:7878"
-    volumes:
-      - tripletrail:/data
+      - tripletrail
 
 volumes:
   tripletrail:
-  pgdata:
-  mirror:
+  worker:
   exports:
+  reports:

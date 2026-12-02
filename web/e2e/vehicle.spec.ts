@@ -1,6 +1,6 @@
 // RINF Atlas 2.0: the vehicle check, evaluated by the api over values read from TripleTrail.
 import type { Page } from '@playwright/test';
-import { classes, expect, test } from '../e2e/fixtures';
+import { classes, expect, test } from './fixtures';
 
 async function openApp(page: Page, hash = '') {
   const results = page.waitForResponse((r) => r.url().includes('/tt/prod/tiles/features') && r.ok());

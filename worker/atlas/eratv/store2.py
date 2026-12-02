@@ -1,11 +1,11 @@
-"""ERATV vehicle types and lookups for 2.0, in TripleTrail's `atlas` dataset (docs/eratv.md).
+"""ERATV vehicle types and lookups, in TripleTrail's `atlas` dataset (docs/eratv.md).
 
-1.x keeps them in the eratv_* tables; here they are `atlas:EratvType` and `atlas:EratvRequest`
-records (atlas.state), and the vocabulary (ERATV parameter numbers -> ontology properties) is a
-setting read from an environment's dataset over SPARQL. `TTBackend` has the methods of
-atlas.eratv.lookup.PgBackend, so the same `Lookups` does the requests.
+Types and requests are `atlas:EratvType` and `atlas:EratvRequest` records (atlas.state), and the
+vocabulary (ERATV parameter numbers -> ontology properties) is a setting read from an
+environment's dataset over SPARQL. `TTBackend` is the storage `Lookups` does the requests with.
 
-The bulk harvest (list sync, full pass) stays 1.x only: ERATV answers it with a CAPTCHA.
+There is no bulk harvest (list sync, full pass): ERATV answers it with a CAPTCHA. It was in 1.x
+only.
 """
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def _one(state: State, iri: str, fields: list[str]) -> dict | None:
 
 def store(state: State, vocab: vocab_mod.Vocab, xml: bytes, internal_id: int | None = None,
           last_update: str | None = None, typestate: str = "PUBLISHED", source: str = "eratv") -> tuple[str, bool]:
-    """Converts and writes one published record (as atlas.eratv.harvest.store). Returns (Type ID, changed).
+    """Converts and writes one published record (an ERATV XML export as RDF). Returns (Type ID, changed).
     An upload never replaces a type that was fetched or imported."""
     sha = hashlib.sha256(xml).hexdigest()
     rec = parse(xml)
@@ -111,7 +111,7 @@ def import_files(state: State, vocab: vocab_mod.Vocab, paths: list[Path]) -> tup
 
 
 class TTBackend:
-    """atlas.eratv.lookup.PgBackend's methods over the `atlas` dataset."""
+    """Where lookups and types are kept: the `atlas` dataset (used by atlas.eratv.lookup.Lookups)."""
 
     def __init__(self, state: State, worker: str = "worker"):
         self.state = state

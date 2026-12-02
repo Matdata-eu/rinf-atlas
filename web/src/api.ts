@@ -542,18 +542,15 @@ export const api = {
   /** Absolute tile URL of a proxied layer (MapLibre needs absolute URLs in workers). */
   layerTilesUrl: (id: string) => `${new URL(BASE, location.href).href.replace(/\/$/, '')}/layers/${encodeURIComponent(id)}/{z}/{x}/{y}`,
   meta: (env: string) => request<Meta>(`/meta?${qs({ env })}`).then((m) => { tt.setMeta(env, m); return m; }),
-  facets: (st: QueryState, signal?: AbortSignal) =>
-    tt.isTT(st.env) ? tt.facets(st, signal) : post<FacetsResponse>('/facets', st, signal),
+  facets: (st: QueryState, signal?: AbortSignal) => tt.facets(st, signal),
   scorecard: (st: QueryState, view: string, signal?: AbortSignal) => {
     const { facets: _facets, bbox: _bbox, ...rest } = st;
     return post<Scorecard>('/scorecard', { ...rest, view }, signal);
   },
-  search: (st: QueryState, limit: number, offset: number, signal?: AbortSignal, color?: string | null) =>
-    tt.isTT(st.env) ? tt.search(st, limit, offset, signal) : post<SearchResponse>('/search', { ...st, limit, offset, ...(color ? { color } : {}) }, signal),
+  search: (st: QueryState, limit: number, offset: number, signal?: AbortSignal) => tt.search(st, limit, offset, signal),
   /** Legend of the map coloured by facet `key` (palette slots or classes, counts for the state). */
-  theme: (st: QueryState, key: string, signal?: AbortSignal) =>
-    tt.isTT(st.env) ? tt.theme(st, key, signal) : post<Theme>('/theme', { ...st, key }, signal),
-  extent: (st: QueryState, signal?: AbortSignal) => tt.isTT(st.env) ? tt.extent(st, signal) : post<{ bbox: [number, number, number, number] | null }>('/extent', st, signal),
+  theme: (st: QueryState, key: string, signal?: AbortSignal) => tt.theme(st, key, signal),
+  extent: (st: QueryState, signal?: AbortSignal) => tt.extent(st, signal),
   feature: (env: string, iri: string, signal?: AbortSignal) => request<Feature>(`/feature?${qs({ env, iri })}`, { signal }),
   /** Low-zoom tiles carry only a numeric id (per class on TripleTrail); this resolves it. */
   featureById: (env: string, id: number | string, signal?: AbortSignal, cls?: string) =>
@@ -602,26 +599,8 @@ export const api = {
     tt.labelsIn(env, collections, bbox, signal),
   /** 2.0: TripleTrail's OGC API, items of the one selected class (filters as CQL2) and style. */
   ttGis: async (st: QueryState) => tt.gisUrls(st, st.classes.length === 1 ? await tt.queryablesOf(st.env, st.classes[0]) : null),
-  /** Absolute URLs for desktop GIS (docs/api.md, "GIS access") for a state; bbox is left out. */
-  gisUrls: (st: QueryState) => {
-    const { bbox: _bbox, facets: _facets, ...rest } = st;
-    const abs = new URL(BASE, location.href).href.replace(/\/$/, '');
-    const filtered = rest.classes.length > 0 || Object.keys(rest.filters).length > 0 || !!rest.q || !!rest.graphs?.length;
-    const enc = base64url(JSON.stringify(rest));
-    const ogc = filtered ? `${abs}/ogc/filtered/${enc}` : `${abs}/ogc`;
-    /** Collection id of the one selected class; a class mixing geometry types is served as
-     *  `{id}.point`, `{id}.line`, `{id}.polygon` collections instead (see /collections). */
-    const collection = rest.classes.length === 1 ? `${rest.env}.${rest.classes[0]}` : null;
-    return { ogc, collection, tilejson: `${abs}/tiles.json?state=${enc}`, style: `${abs}/style.json?state=${enc}` };
-  },
-  /** Tile URL template; `state` is base64url(JSON query state without bbox); `color` adds that facet's value `v`. */
-  tilesUrl: (st: QueryState, color?: string | null) => {
-    if (tt.isTT(st.env)) return tt.tilesUrl(st, color);
-    const { bbox: _bbox, ...rest } = st;
-    const abs = new URL(BASE, location.href).href.replace(/\/$/, '');
-    const c = color ? `&${qs({ color })}` : '';
-    return `${abs}/tiles/{z}/{x}/{y}.pbf?state=${base64url(JSON.stringify(rest))}${c}`;
-  },
+  /** TripleTrail's tile URL template for a state; `color` adds that facet's value. */
+  tilesUrl: (st: QueryState, color?: string | null) => tt.tilesUrl(st, color),
 };
 
 // ---------- ERATV vehicle types (api/app/eratv.py; 2.0: api/app2/eratv2.py) ----------
