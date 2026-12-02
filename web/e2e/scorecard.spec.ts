@@ -1,6 +1,6 @@
 // RINF Atlas 2.0: a view's requirements table, counted from TripleTrail's computed check facets.
 import type { Page } from '@playwright/test';
-import { expect, test } from '../e2e/fixtures';
+import { expect, test } from './fixtures';
 
 async function openApp(page: Page, hash = '') {
   const results = page.waitForResponse((r) => r.url().includes('/tt/prod/tiles/features') && r.ok());

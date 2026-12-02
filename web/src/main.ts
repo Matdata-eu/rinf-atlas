@@ -9,7 +9,7 @@ import { initDetail } from './detail';
 import { initExtraLayers } from './extra-layers';
 import { initProfile } from './profile';
 import { initFacets } from './facets';
-import { fitBbox, initMap, jumpToView, resizeMap, TILE_MODE } from './map';
+import { fitBbox, initMap, jumpToView, resizeMap } from './map';
 import { initResults } from './results';
 import { initThematic } from './thematic';
 import { initViews } from './views';
@@ -320,7 +320,6 @@ async function main() {
   };
   window.addEventListener('popstate', onUrl);
   window.addEventListener('hashchange', onUrl);
-  if (TILE_MODE === 'geojson') document.body.classList.add('geojson-mode');
   maybeOpenTour();
 }
 

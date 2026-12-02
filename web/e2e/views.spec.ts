@@ -24,7 +24,7 @@ test('opening a view sets its classes, filters and colours, and the link keeps i
   // the picker sits in the header; the block above the filters shows only with a view open
   await expect(page.locator('header #view-select')).toHaveValue('');
   await expect(page.locator('#view-bar')).toBeHidden();
-  const search = page.waitForResponse((r) => r.url().includes('/api/search') && r.ok());
+  const search = page.waitForResponse((r) => r.url().includes('/tiles/features') && r.ok());
   await page.locator('#view-select').selectOption('corridors');
   await search;
   await expect(page).toHaveURL(/vw=corridors/);
@@ -71,7 +71,7 @@ test('picking a corridor filters the map to it', async ({ page, errors: _ }) => 
   await openApp(page, 'vw=corridors');
   const group = page.locator('#view-group');
   await expect(group.locator('option')).not.toHaveCount(1);
-  const search = page.waitForResponse((r) => r.url().includes('/api/search') && r.ok());
+  const search = page.waitForResponse((r) => r.url().includes('/tiles/features') && r.ok());
   await group.selectOption({ index: 1 });
   await search;
   await expect(page).toHaveURL(/corridor/);

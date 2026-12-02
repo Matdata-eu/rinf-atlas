@@ -159,12 +159,7 @@ test('speed colours use the fixed speed bands from the shapes', async ({ page, e
     '121 – 160 km/h · Conventional main line', '161 – 200 km/h · Enhanced conventional', '201 – 250 km/h · Fast line',
     '251 – 300 km/h · High-speed rail', '> 300 km/h · Very high-speed rail',
   ]);
-  // The upper bound is inclusive: the sample's 80 km/h tracks are counted with 41 – 80.
-  const theme = await (await page.request.post('/api/theme', {
-    data: { env: 'prod', classes: ['running-track'], filters: {}, key: 'running-track/maximumPermittedSpeed' },
-  })).json();
-  const counts = legend.locator('.lg-list .lg-row[data-key^="bin:"] .count');
-  await expect(counts).toHaveText((theme.bins as { count: number }[]).map((b) => b.count.toLocaleString('en')));
+  // (Their counts against TripleTrail's own: tripletrail.spec.ts.)
   const swatches = await legend.locator('.lg-list .lg-row[data-key^="bin:"] .lg-swatch').evaluateAll(
     (els) => els.map((e) => getComputedStyle(e).getPropertyValue('--sw').trim()));
   expect(new Set(swatches).size).toBe(8);

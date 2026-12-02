@@ -41,7 +41,10 @@ SHACL_REPORT_URL = os.environ.get("ATLAS_SHACL_REPORT_URL", "https://shacl-repor
 # "Full describe" links: by default TripleTrail's own describe page of the IRI (through the web app's /tt/).
 # Where browsers reach TripleTrail's read-only map API (the web's nginx proxies /tt/ to it).
 TT_PUBLIC = os.environ.get("ATLAS_TRIPLETRAIL_PUBLIC_URL", "/tt").rstrip("/")
-DESCRIBE_URL = os.environ.get("ATLAS_DESCRIBE_URL", TT_PUBLIC + "/{env}/describe?iri={iri}").strip() or None
+# "Full describe": TripleTrail's describe pages unless ATLAS_DESCRIBE_URL names another template.
+# Empty (as in 1.x's .env.example) keeps TripleTrail's; `none` hides the link.
+_describe = os.environ.get("ATLAS_DESCRIBE_URL", "").strip() or TT_PUBLIC + "/{env}/describe?iri={iri}"
+DESCRIBE_URL = None if _describe.lower() == "none" else _describe
 
 ATLAS = "https://rinf-atlas.matdata.eu/ns#"
 SH = "http://www.w3.org/ns/shacl#"

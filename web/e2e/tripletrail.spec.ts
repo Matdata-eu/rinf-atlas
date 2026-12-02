@@ -1,6 +1,6 @@
 // RINF Atlas 2.0: the map, facets, search, colours and details answered by TripleTrail.
 import type { Page } from '@playwright/test';
-import { classBox, classes, expect, resultCount, test } from '../e2e/fixtures';
+import { classBox, classes, expect, resultCount, test } from './fixtures';
 
 const TT = '/tt/prod';
 

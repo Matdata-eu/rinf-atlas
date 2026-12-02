@@ -13,24 +13,6 @@ test('loads with every indexed class and its count', async ({ page, errors: _ })
   await expect(page.locator('#status')).toContainText(/\d+\/\d+ datasets processed/);
 });
 
-test('draws data tiles for the environment', async ({ page, errors: _ }) => {
-  // Tiles of the selected environment (its key is in the base64url state) answer, and
-  // the ones over Luxembourg carry data. The map is made before the environment is known
-  // and asks for a few tiles without one (the API answers 404); those are left out here.
-  const state = (url: string) => Buffer.from(new URL(url).searchParams.get('state') ?? '', 'base64url').toString();
-  const sizes: number[] = [];
-  const bad: string[] = [];
-  page.on('response', async (r) => {
-    if (!/\/api\/tiles\/\d+\/\d+\/\d+\.pbf/.test(r.url()) || state(r.url()).includes('"env":""')) return;
-    if (!state(r.url()).includes('"env":"prod"') || r.status() >= 300) bad.push(`${r.status()} ${state(r.url())}`);
-    else sizes.push((await r.body().catch(() => Buffer.alloc(0))).length);
-  });
-  await openApp(page, 'map=9/49.6/6.1');
-  await expect(page.locator('#map canvas')).toBeVisible();
-  await expect.poll(() => Math.max(0, ...sizes)).toBeGreaterThan(0);
-  expect(bad).toEqual([]);
-});
-
 test('theme button cycles light, dark and system', async ({ page, errors: _ }) => {
   await openApp(page);
   const html = page.locator('html');
@@ -99,11 +81,10 @@ test('the zoom eye sits next to the filter button, rows line up, and the side pa
 test('a class without locations says so in a tooltip on its count, on one line', async ({ page, errors: _ }) => {
   // Say half the operational points have no location. The sample's own kilometric post
   // without geometry is gone once tests/smoke.sh has loaded the sample again without it.
-  await page.route('**/api/facets', async (route) => {
+  await page.route('**/tiles/facets?*', async (route) => {
     const res = await route.fetch();
     const body = await res.json();
-    const n = body.by_class['operational-point'] ?? 0;
-    body.unlocated_by_class = { ...body.unlocated_by_class, 'operational-point': Math.ceil(n / 2) };
+    for (const c of body.collections ?? []) if (c.collection === 'operational-point') c.unlocated = Math.ceil(c.features / 2);
     await route.fulfill({ response: res, json: body });
   });
   await openApp(page);

@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // Browser regression tests against a running stack with the Luxembourg sample loaded
-// (`docker compose up -d --build db api web && bash tests/smoke.sh`, as in CI).
+// (`docker compose up -d --build tripletrail api web && bash tests/smoke.sh`, as in CI).
 // ATLAS_URL points them at another instance; the default is the compose port.
 export default defineConfig({
   testDir: 'e2e',

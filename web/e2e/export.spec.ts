@@ -1,8 +1,8 @@
 // RINF Atlas 2.0: the Export dialog. Quick exports come straight from TripleTrail; full exports
-// are jobs the worker runs (tests/smoke2.sh runs one through to the download).
+// are jobs the worker runs (tests/smoke.sh runs one through to the download).
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { expect, test } from '../e2e/fixtures';
+import { expect, test } from './fixtures';
 
 async function openApp(page: Page, hash = '') {
   const results = page.waitForResponse((r) => r.url().includes('/tt/prod/tiles/features') && r.ok());

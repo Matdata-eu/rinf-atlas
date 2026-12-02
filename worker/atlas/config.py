@@ -87,27 +87,24 @@ class Settings:
     envs: dict[str, Env]
     provider_graph_pattern: str
     poll_interval_minutes: float
-    database_url: str
     shapes_dir: Path
-    mirror_dir: Path
     tmp_dir: Path
     quality: Quality = field(default_factory=Quality)
     shapes_cache: Path = Path("/data/shapes-cache")
     # Export jobs (docs/export.md): where the files go (a volume shared with the api
     # container), how many run at once, how long a finished file is kept.
     export_dir: Path = Path("/data/exports")
-    # 2.0: shacl-report's HTML viewer of each validation report, gzipped (a volume the api reads).
+    # shacl-report's HTML viewer of each validation report, gzipped (a volume the api reads).
     report_dir: Path = Path("/data/reports")
     export_workers: int = 2
     export_retention_hours: float = 24
     # Features per batch an export reads from the index (small values are for tests).
     export_batch: int = 500
     eratv: "Eratv" = field(default_factory=lambda: Eratv())
-    # TripleTrail server kept in step with the mirror (docs/tripletrail-migration.md: for comparing while 2.0 is built):
-    # empty = off. Each environment is the dataset of its key on that server.
+    # The TripleTrail server (ATLAS_TRIPLETRAIL_URL). Each environment is the dataset of its key on it.
     tripletrail_url: str = ""
     tripletrail_token: str = ""
-    # 2.0 (atlas2): the TripleTrail dataset that holds the app's own state (atlas.state).
+    # The TripleTrail dataset that holds the app's own state (atlas.state).
     state_dataset: str = "atlas"
 
     def env(self, key: str) -> Env:
@@ -164,9 +161,7 @@ def settings() -> Settings:
         envs=envs,
         provider_graph_pattern=raw.get("provider_graph_pattern", r"^http://data\.europa\.eu/949/graph/[A-Z0-9]{4}$"),
         poll_interval_minutes=float(os.environ.get("ATLAS_POLL_MINUTES", raw.get("poll_interval_minutes", 30))),
-        database_url=os.environ.get("DATABASE_URL", "postgresql://atlas:atlas@db:5432/atlas"),
         shapes_dir=Path(os.environ.get("ATLAS_SHAPES", "/app/shapes")),
-        mirror_dir=Path(os.environ.get("ATLAS_MIRROR", "/data/mirror")),
         tmp_dir=Path(os.environ.get("ATLAS_TMP", "/data/tmp")),
         quality=quality,
         shapes_cache=Path(os.environ.get("ATLAS_SHAPES_CACHE", "/data/shapes-cache")),
