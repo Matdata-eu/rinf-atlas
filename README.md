@@ -99,17 +99,21 @@ and 0.05 s cached.
 2.0 has no PostGIS, no mirror and no migration path: it loads everything from ERA again. It
 is a Compose project of its own (`rinf-atlas-2`), so it never touches 1.x's volumes, and the
 two can run side by side on different ports while you compare. 1.x is kept on the
-[`1.x` branch](https://github.com/Matdata-eu/rinf-atlas/tree/1.x) and its images stay
-published (`ATLAS_VERSION=1.6`).
+[`1.x` branch](https://github.com/Matdata-eu/rinf-atlas/tree/1.x), whose own
+`docker-compose.yml` runs the 1.x images, which stay published (`ATLAS_VERSION=1.6`).
 
 ```sh
+docker compose stop                        # 1.x, while its docker-compose.yml is still there
 git pull                                   # docker-compose.yml is now 2.0
 # in .env: set ATLAS_TRIPLETRAIL_TOKEN; drop POSTGRES_PASSWORD and PG_SHARED_BUFFERS
-docker compose -p rinf-atlas stop          # 1.x (or use another ATLAS_PORT to run both)
 docker compose pull && docker compose up -d
-# once 2.0 is ready and you no longer need 1.x:
-docker compose -p rinf-atlas down -v       # removes 1.x's containers and volumes
+# once 2.0 is ready and you no longer need 1.x, remove its containers and volumes
+# with 1.x's own compose file:
+git worktree add ../rinf-atlas-1.x 1.x && (cd ../rinf-atlas-1.x && docker compose down -v)
 ```
+
+To compare the two first, leave 1.x running (start it from that `1.x` worktree) and set
+another `ATLAS_PORT` for 2.0.
 
 What changed for users is listed in the release notes and the app's What's new. For
 deployers: the OGC API and the vector tiles moved from `/api/ogc` and `/api/tiles` to
