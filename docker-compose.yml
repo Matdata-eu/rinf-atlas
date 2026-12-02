@@ -27,7 +27,7 @@ services:
   # Polls ERA (dataset explorer + GraphDB) for new/changed named graphs, mirrors
   # them in an embedded Oxigraph store and indexes them into PostGIS.
   worker:
-    image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-worker:${ATLAS_VERSION:-latest}
+    image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-worker:${ATLAS_VERSION:-1.6}
     build:
       context: .
       dockerfile: worker/Dockerfile
@@ -70,7 +70,7 @@ services:
         condition: service_healthy
 
   api:
-    image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-api:${ATLAS_VERSION:-latest}
+    image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-api:${ATLAS_VERSION:-1.6}
     build:
       context: .
       dockerfile: api/Dockerfile
@@ -98,7 +98,7 @@ services:
         condition: service_healthy
 
   web:
-    image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-web:${ATLAS_VERSION:-latest}
+    image: ${ATLAS_IMAGE:-ghcr.io/matdata-eu/rinf-atlas}-web:${ATLAS_VERSION:-1.6}
     build:
       context: ./web
     restart: unless-stopped

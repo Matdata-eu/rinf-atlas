@@ -4,6 +4,12 @@
 [![Images](https://github.com/Matdata-eu/rinf-atlas/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/Matdata-eu/rinf-atlas/pkgs/container/rinf-atlas-web)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+
+> **This is the 1.x branch** (PostGIS and an Oxigraph mirror), kept for existing
+> installations. RINF Atlas 2.0 runs on TripleTrail and lives on
+> [`main`](https://github.com/Matdata-eu/rinf-atlas); its README explains how to upgrade.
+> The images here default to the 1.6 tag: `latest` is 2.0.
+
 A fast map + faceted search over ERA's Register of Infrastructure (RINF), for
 every subclass of `era:InfrastructureElement` (operational points, sections of
 line, tracks, sidings, tunnels, platforms, kilometric posts, ...), with PROD
@@ -239,7 +245,7 @@ default).
 | `ATLAS_SHACL_REPORT_URL` | `https://shacl-report.matdata.eu/` | shacl-report instance the UI links to (empty = no link) |
 | `ATLAS_DESCRIBE_URL` | empty | "Full describe" link template, e.g. `https://describe.example.org/describe?uri={iri}&env={env}` for [RINF Describe](https://github.com/Matdata-eu/rinf-describe) (empty = no link; `describe_url` in `environments.yaml` overrides it per environment, [docs/urls.md](docs/urls.md#outgoing-links)) |
 | `ATLAS_LAYER_*` | | keys of the extra map layers ([docs/layers.md](docs/layers.md)) |
-| `ATLAS_IMAGE`, `ATLAS_VERSION` | `ghcr.io/matdata-eu/rinf-atlas`, `latest` | published images to run |
+| `ATLAS_IMAGE`, `ATLAS_VERSION` | `ghcr.io/matdata-eu/rinf-atlas`, `1.6` | published images to run |
 
 The `api` container also reads `.env` itself, so these API tuning knobs can
 be set there too: `ATLAS_TERMS_LIMIT` (200 values per terms facet),
