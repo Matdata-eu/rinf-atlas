@@ -7,8 +7,8 @@ license = "MIT"
 dependencies = [
     "pyoxigraph==0.5.13",
     "httpx==0.28.1",
-    "PyYAML==6.0.3",
-    "XlsxWriter==3.3.0",
+    "PyYAML==6.0.4",
+    "XlsxWriter==3.3.4",
 ]
 
 [project.scripts]
