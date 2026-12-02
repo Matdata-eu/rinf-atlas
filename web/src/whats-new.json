@@ -1,7 +1,7 @@
 [
   {
     "version": "2.0.0",
-    "date": "2026-12-01",
+    "date": "2026-12-02",
     "new": [
       "RINF Atlas now runs on TripleTrail: one server for the map, filters, search, colours, exports and describe pages.",
       "Load one ERATV vehicle type by its number into the vehicle check.",
