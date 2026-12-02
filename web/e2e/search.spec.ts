@@ -173,7 +173,7 @@ test('Full describe links follow the selected feature and the Describe breadcrum
   await expect(link).toHaveAttribute('rel', 'noopener');
 
   // The Describe tab links the IRI at the end of the breadcrumb.
-  await detail.getByRole('button', { name: 'Describe live' }).click();
+  await detail.getByRole('button', { name: 'Describe', exact: true }).click();
   await expect(link).toHaveAttribute('href', `https://describe.example/describe?uri=${encodeURIComponent(iri!)}&env=prod`);
   await detail.locator('.describe-table .iri-btn').first().click();
   await expect(detail.locator('.crumb.current')).toHaveAttribute('title', odd);

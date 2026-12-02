@@ -1,8 +1,9 @@
 # How datasets are updated
 
 RINF Atlas never answers a search, facet count or map tile from ERA directly.
-A background **worker** keeps a local copy of ERA's RINF data and an index
-built from it, and refreshes both when ERA publishes something new.
+A background **worker** keeps a copy of ERA's RINF data in
+[TripleTrail](https://github.com/Matdata-eu/tripletrail), which draws the map
+and counts the facets from it, and refreshes it when ERA publishes something new.
 
 ## Where the data comes from
 
@@ -46,35 +47,31 @@ the worker runs one cycle per enabled environment:
    is compared, so an outage does not re-download every graph.
 4. **Download changed graphs** as one streaming N-Triples export
    (`GET {repo}/statements?context=…`), to a temporary file.
-5. **Replace the graph in the local mirror**, an embedded Oxigraph store per
-   environment on the `mirror` volume. The old graph is deleted in batches of
-   small transactions: one transaction for a 1 GB graph needs several GB of
-   memory and write-ahead log, enough to OOM the worker (issue #58). Blank nodes are rewritten to stable
-   IRIs first, and triples above 1 MB (seen: schematic overviews embedded as
-   huge WKT literals) are dropped if the parser cannot handle them.
-6. **Re-index that graph**: for every class in `shapes/`, SPARQL on the mirror
-   extracts each instance's label, geometry and facet values, which replace
-   that graph's rows in PostGIS.
-7. **Derive missing geometry**: tracks, sidings and platforms usually have no
-   coordinates of their own and take them from the operational point or
-   section of line they belong to; sections of line without a geometry get a
-   line between their start and end points.
-8. **Remove graphs that disappeared** from the repository, from both the
-   mirror and the index.
-9. **Validate the data quality** of each changed graph against the SHACL
+5. **Write each one to TripleTrail** with one Graph Store `PUT`, as the named
+   graph of the same IRI in the environment's dataset (`prod`, `uat`), so
+   TripleTrail swaps it in one step. Vocabulary graphs and ERA's SHACL shapes
+   graph are written again when their size changed.
+6. **Remove graphs that disappeared** from the repository, or that
+   `ATLAS_ONLY_GRAPHS` now leaves out (Graph Store `DELETE`).
+7. **Install the facet shapes** when they changed (`tripletrail shapes
+   import-atlas`). TripleTrail derives the map, the facets and missing
+   geometry from them itself: tracks, sidings and platforms take their position
+   from the operational point or section of line they belong to, sections of
+   line without a geometry a line between their ends.
+8. **Validate the data quality** of each changed graph against the SHACL
    shapes ERA publishes (see below).
-10. **Refresh the cached facet counts** used for the unfiltered view.
 
 A graph that fails (network error, unparsable data) is marked *failed* with
-the error and retried on the next cycle; the others carry on.
+the error and retried on the next cycle; the others carry on. What was written,
+each graph's fingerprint and status, and every run are kept in TripleTrail's
+`atlas` dataset.
 
 ## Shape changes
 
-Editing a file in `shapes/` changes what is extracted, not what is
-downloaded. The worker notices the new shape set within a minute and
-re-indexes every graph from the local mirror, without contacting ERA. For all
-of PROD this takes about 20 minutes; the app stays usable meanwhile, with
-each graph switching to the new facets as it is re-indexed.
+Editing a file in `shapes/` changes what TripleTrail indexes, not what is
+downloaded. The worker notices the new shape set within a minute and installs
+it; TripleTrail rebuilds its indexes from the graphs it holds, without
+contacting ERA.
 
 ## Manual runs
 
@@ -83,13 +80,13 @@ Inside the worker container (`docker compose exec worker atlas …`):
 | Command | Effect |
 |---|---|
 | `atlas sync` | run a cycle now (`--env prod` for one environment) |
-| `atlas sync --force` | download and re-index everything, ignoring fingerprints |
-| `atlas reindex` | re-index from the mirror (what a shape change triggers) |
-| `atlas validate` | validate the graphs not yet validated with the current SHACL shapes (`--graph G` for one, `--force` for all) |
-| `atlas shapes-tags` | list the tags of ERA's ontology repository that `quality.shapes_tag` can pin the shapes to (GitLab API) |
+| `atlas sync --force` | download and write everything again, ignoring fingerprints |
+| `atlas shapes` | install the facet shapes now when they changed (`--force`: always) |
+| `atlas validate` | validate the graphs not yet validated with the current SHACL shapes (`--force` for all) |
+| `atlas status` | datasets, last runs and queued jobs |
 
-While the poll loop runs it owns the mirror, so these commands are queued and
-picked up by the loop within a minute.
+While the poll loop runs, these commands are queued and picked up by the loop
+within a minute; `--now` runs `sync` or `validate` in the calling process.
 
 ## Seeing what was processed
 
@@ -102,20 +99,23 @@ and when the worker last checked for new datasets.
 ## Data quality
 
 ERA publishes SHACL shapes for RINF data in the repository
-(`http://data.europa.eu/949/graph/rinf/shacl`). The worker mirrors them with
-the vocabularies and, after indexing a graph, validates it against them on
-the local mirror. The results land in PostGIS: per dataset the number of
-violations, warnings and info results (the **Data quality** column of the
-Datasets dialog, which unfolds into the most frequent problems), per feature
-its results (the feature's detail panel) and a `quality` filter plus a "Data
-issues" map layer.
+(`http://data.europa.eu/949/graph/rinf/shacl`). The worker loads them with the
+vocabularies and, after writing a graph, validates it against them with
+`tripletrail validate`: the graph and the vocabularies are read back from
+TripleTrail into a scratch store that the pass removes afterwards. The results
+go back to TripleTrail: per dataset the number of violations, warnings and info
+results (the **Data quality** column of the Datasets dialog, which unfolds into
+the most frequent problems), per feature its results (the feature's detail
+panel), each report as the named graph `urn:atlas:quality:{graph}`, and the
+results about features in `urn:atlas:quality`, from which TripleTrail gives
+every class a `quality` facet and the map its "Data issues" halo. The facet
+holds each feature's worst severity (violation, warning, info, ok).
 
 Each dataset's report can be downloaded as a standard `sh:ValidationReport`
 (Turtle) and opened, together with the shapes, in
-[shacl-report](https://github.com/Matdata-eu/shacl-report); when the worker
-image includes the `shacl-report` binary (the default Dockerfile does), the
-report is also rendered as shacl-report's HTML viewer, opened with
-**Report**.
+[shacl-report](https://github.com/Matdata-eu/shacl-report); when the report is
+small enough (`html_max_results`), the worker also renders shacl-report's HTML
+viewer (the binary is in the worker image), opened with **Report**.
 
 ### Which shapes
 
@@ -126,12 +126,11 @@ follows ERA's updates. To validate against a fixed release instead, set
 (`gitlab.com/era-europa-eu/public/interoperable-data-programme/era-ontology/era-ontology`),
 for every environment in the `quality:` block or for one environment in its
 own `quality:` block, or with `ATLAS_QUALITY_SHAPES_TAG` (`v3.3.4`, or
-`prod=v3.3.4,uat=v4.0.0`). `atlas shapes-tags` lists the tags, newest first.
+`prod=v3.3.4,uat=v4.0.0`).
 The worker downloads the tag's `era-shacl/ERA-RINF-shapes.ttl` (from v3.1.8;
 older tags fall back to `era-shapes.ttl`, which covers all of ERA's registers)
-once into `ATLAS_SHAPES_CACHE` (the mirror volume, `/data/shapes-cache`), and
-validates every dataset again from the local mirror: no data is downloaded
-again. The Datasets dialog, each report and the shapes download name the
+once into its cache on the `worker` volume, and validates every dataset
+again from TripleTrail: no data is downloaded again. The Datasets dialog, each report and the shapes download name the
 source and version used. If a tag cannot be fetched, the error shows in the
 Datasets dialog and the previous results stay.
 
@@ -156,30 +155,19 @@ are left out (see [DESIGN.md](DESIGN.md#data-quality)); set
 `exclude_shapes: []` to check them too. `ATLAS_QUALITY=0` turns validation off;
 `ATLAS_QUALITY_MAX_TRIPLES` and `ATLAS_QUALITY_MINUTES` override the limits.
 
-### Which validator
+### Validator and memory
 
-`quality.engine` (or `ATLAS_QUALITY_ENGINE`) picks the SHACL validator:
+2.0 always validates with TripleTrail (`tripletrail validate`, complete SHACL
+Core and SHACL-SPARQL; the binary is in the worker image). On all of PROD, 82
+graphs took 46 minutes and the machine peaked at 10.6 GB. Germany's dataset
+(11.7 million triples) needs more than 8.6 GB on its own: set
+`ATLAS_QUALITY_MAX_TRIPLES` below it to skip it on a smaller machine, or give
+the worker more memory. TripleTrail fills in the variables of an ERA rule's
+message (such as `{?trackLabel}`) itself; the worker still fills in the element
+and the value where a message keeps a placeholder.
 
-- `builtin`: `atlas.shacl`, in Python on the mirror. It checks SHACL Core and
-  runs ERA's SPARQL constraints one by one, and reports what it cannot check.
-- `tripletrail`: the `tripletrail validate` command of
-  [TripleTrail](https://github.com/Matdata-eu/tripletrail), complete SHACL Core
-  and SHACL-SPARQL. Infrabel's dataset (676k triples, ERA shapes v3.3.4) takes
-  17 seconds instead of 6 minutes, with the same counts per shape; DB InfraGO's
-  (12 million triples) about 7 minutes. The two slow rules `exclude_shapes`
-  leaves out add 2 seconds, so with it you can set `exclude_shapes: []`.
-  `ATLAS_TRIPLETRAIL_BIN` names the command if it is not on the `PATH`.
-- `auto` (default): `tripletrail` when the command is installed, else `builtin`.
-  The worker image ships TripleTrail 0.1.0 (from `ghcr.io/matdata-eu/tripletrail`,
-  its licence and notices in `/usr/share/licenses/tripletrail/`), so `auto` uses it.
+## No live queries
 
-Changing validator validates every dataset again, so the first start of an
-image with TripleTrail checks every dataset once more. TripleTrail fills in the
-variables of an ERA rule's message (such as `{?trackLabel}`) itself; the worker
-still fills in the element and the value where a message keeps a placeholder.
-
-## Live queries
-
-The only part of the app that queries ERA live is **Describe live** (and the
-graph view built on it): the triples of one entity, in and out, fetched from
-the environment's SPARQL endpoint and cached for 10 minutes.
+Nothing in the app queries ERA live any more: describe and the graph view read
+the environment's dataset in TripleTrail (5 to 10 ms), so they show the same
+data as the map.

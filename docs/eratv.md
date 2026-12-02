@@ -24,7 +24,7 @@ each chosen configuration into a vehicle profile you can check and edit:
 
 How a lookup works:
 
-- The API never contacts ERATV. It queues the lookup (`eratv_request`) and the worker
+- The API never contacts ERATV. It queues the lookup (an `atlas:EratvRequest` record) and the worker
   does it: the type's page, then its XML export, in a new session (two requests). A
   type already stored answers at once; **Fetch again** fetches it anew (at most once an
   hour).
@@ -46,7 +46,7 @@ API: `POST /api/eratv/types/{Type ID}/fetch[?refresh=true]`, `POST
 ## Getting the data
 
 ERATV has no API, SPARQL endpoint or bulk download. Its web application exports one
-type at a time as XML. There are two ways to get those files into Atlas.
+type at a time as XML. Besides the lookups above, the operator can import those files.
 
 ### Import XML files (no request to ERATV)
 
@@ -59,61 +59,35 @@ This works with files downloaded by hand from a type's page in ERATV ("XML") or 
 bulk export ERA provides. Files whose name ends in `_DRAFT.xml` or `_CANCELLED.xml`
 are skipped.
 
-### Harvest everything (only with ERA's agreement)
+### No bulk harvest
 
-```sh
-docker compose exec worker atlas eratv fetch 11-256-0001-3-002-001   # these Type IDs now
-docker compose exec worker atlas eratv sync                          # what changed on the newest list page
-docker compose exec worker atlas eratv full [--from N] [--to N]      # every internal id; resumable
-```
+1.x could harvest every type from ERATV's web application (`ATLAS_ERATV=1`, only with
+ERA's agreement). ERATV answers that with a CAPTCHA after a few pages, so 2.0 dropped it;
+the lookups of single types stay. Contact data of the manufacturer and the authorisation
+holder (address, e-mail, phone) is dropped while reading: it is not in the Turtle, the
+summary or the API. Only organisation names are kept. The XML itself is stored as ERATV
+exported it, so it still holds that contact data.
 
-With `ATLAS_ERATV=1` the worker does this by itself in a background thread. It runs a
-full pass first and then every `ATLAS_ERATV_FULL_DAYS` (30). In between, every
-`ATLAS_ERATV_SYNC_HOURS` (6) it checks the newest page of ERATV's list (sorted by
-"Last Update") and fetches the types that changed. It is **off by default**: it
-reads another organisation's web application, and ERATV's `robots.txt` disallows
-crawlers, so turn it on only once ERA has agreed.
-
-How the harvester behaves:
-
-- One request every `ATLAS_ERATV_DELAY` seconds (2). The User-Agent names RINF
-  Atlas, plus `ATLAS_ERATV_CONTACT` if you set one.
-- Each type takes two requests: the type's page, then its XML export (ERATV only
-  sends the file after the page has been opened in the same session). The page
-  shows whether the record is public. Drafts and cancelled records are never
-  downloaded.
-- On server errors or the firewall's "Request Rejected" page, it backs off and then
-  stops the run.
-- **ERATV shows a CAPTCHA after a few pages.** The harvester never tries to get past
-  it. The run stops and the worker tries again a day later, and a full pass resumes
-  where it stopped. Harvesting at scale therefore needs ERA to exempt this client or
-  to provide an export. Until then, use `import`.
-- Contact data of the manufacturer and the authorisation holder (address, e-mail,
-  phone) is dropped while reading: it is not in the Turtle, the summary or the API. Only
-  organisation names are kept. The XML itself is stored as ERATV exported it
-  (`eratv_type.xml`), so it still holds that contact data in the database.
-
-`atlas eratv status` shows what is stored and the last runs.
+`atlas eratv status` shows what is stored.
 
 ## Storage
 
-| Table | |
-|---|---|
-| `eratv_type` | one row per published Type ID: the XML as exported, the Turtle, a JSON summary (configurations, authorisations, restrictions), the values that did not map, coverage, and `source` (`eratv`, `import` or `upload`) |
-| `eratv_id` | what each internal id answered (published, not public, nothing), so a full pass can resume |
-| `eratv_run` | harvest runs: requests, fetched, changed, failed, where a full pass resumes |
-| `eratv_vocab` | the mapping below, copied from an environment's mirror |
+The types and the lookups are records in TripleTrail's `atlas` dataset
+([store2.py](../worker/atlas/eratv/store2.py)):
 
-`atlas eratv reconvert` converts the stored XML again, for example after ERA
-publishes a new ontology. It sends no request to ERATV.
+| Record | |
+|---|---|
+| `atlas:EratvType` | one per published Type ID: the XML as exported (base64), the Turtle, a summary (configurations, authorisations, restrictions), the values that did not map, coverage, and the source (`eratv`, `import` or `upload`) |
+| `atlas:EratvRequest` | one per lookup a user asked for, with its status; its id is a string |
 
 ## Conversion to RDF
 
 The mapping comes from the ERA ontology itself. About 115 properties carry
 `era:eratvIndex`, the ERATV parameter number, together with their range, unit and
 SKOS concept scheme. The values are looked up in ERA's SKOS lists by label. Both the
-ontology and the lists are already in every environment's mirror (the vocabulary
-graphs), so the conversion needs no extra download. A concept that RINF also uses
+ontology and the lists are already in every environment's dataset (the vocabulary
+graphs); the worker reads the mapping from the first environment over SPARQL every hour
+(`atlas eratv vocab` does it now), so the conversion needs no extra download. A concept that RINF also uses
 wins over an ERATV-only concept with the same label, so a vehicle and a track
 compare on the same IRI.
 
@@ -150,26 +124,6 @@ era-vtap:…  a era:VehicleTypeAuthorisationApplication ;
   figure when several are given ("100 m in depot / 150 m for revenue service" gives
   150).
 - A value that maps to no property, or to no concept with that label, is **not
-  guessed**. It is listed in `eratv_type.unmapped` with the reason, and counted in
+  guessed**. It is listed with the type's unmapped values, with the reason, and counted in
   `coverage`. Examples are the permissible payload per line category, which is not
   converted yet, and pantograph heads such as "1950 sc DE and AT".
-
-`atlas eratv convert FILE.xml [--vocab ontology+skos.ttl] [--json]` converts one
-file without a database, for a quick look.
-
-## RINF Atlas 2.0
-
-2.0 (docs/tripletrail-migration.md) keeps the types and the lookups in TripleTrail's `atlas`
-dataset instead of the `eratv_*` tables: `atlas:EratvType` (the XML as exported, base64, its
-Turtle, summary and values not converted) and `atlas:EratvRequest`
-([store2.py](../worker/atlas/eratv/store2.py)). The worker reads the vocabulary (ERATV parameter
-numbers to ontology properties) from the first environment's dataset over SPARQL every hour,
-and does the lookups users ask for with the same code and limits as 1.x. The api
-([eratv2.py](../api/app2/eratv2.py)) has the same endpoints; a lookup's id is a string.
-
-```
-docker compose -f docker-compose.2.yml exec worker atlas2 eratv import VehicleType_11-256-0001-3-002-001_PUBLISHED.xml
-docker compose -f docker-compose.2.yml exec worker atlas2 eratv status
-```
-
-The bulk harvest (list sync and full pass) stays in 1.x: ERATV answers it with a CAPTCHA.
