@@ -1,5 +1,20 @@
 [
   {
+    "version": "2.1.0",
+    "date": "2026-12-03",
+    "new": [
+      "A search zooms the map to everything it finds."
+    ],
+    "improved": [
+      "Search finds features by their codes too, such as an operational point's uopid (NOKVG finds Kongsvinger) or a track, tunnel or signal ID.",
+      "The vehicle check colours the map in a moment, also zoomed out, and the line profile no longer slows down after a start or a data update.",
+      "On phones the header takes two rows and the closed bottom panel only one line, so more of the map shows; the layers menu opens above the panel."
+    ],
+    "fixed": [
+      "The Datasets window no longer scrolls sideways; on phones each dataset is a card."
+    ]
+  },
+  {
     "version": "2.0.3",
     "date": "2026-12-03",
     "improved": [
