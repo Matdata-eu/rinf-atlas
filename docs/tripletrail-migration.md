@@ -125,8 +125,11 @@ The atlas query state maps onto TripleTrail's parameters in one module (`web/src
 - the results list reads `/tiles/features` and "zoom to results" its `bbox`.
 
 The vehicle check colours sections by their IRI: the API answers the IRIs per colour, and the
-map matches them on the tiles' `iri` property. Generalised low-zoom tiles carry a number in its
-place, the low 40 bits of the IRI's 64-bit FNV-1a hash, which the web app computes too.
+map sets a feature state on the sections that do not have the most common colour (which is the
+layer's default). Tiles carry a section's IRI in their `iri` property, which one source promotes
+to the feature id; generalised tiles (low zoom, dense areas) carry only a number as the feature
+id, the low 40 bits of the IRI's 64-bit FNV-1a hash, which the web app computes too, so a second
+source over the same tiles keeps those ids.
 
 ## The app's own state in TripleTrail
 
