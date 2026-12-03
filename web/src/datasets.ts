@@ -141,7 +141,7 @@ const shapesKey = (s?: ShapesSource | null) => (s ? `${s.kind}|${s.tag ?? ''}|${
 
 function qualityCell(d: Dataset): HTMLElement {
   const q = d.quality;
-  const td = h('td', { class: 'qa-cell' });
+  const td = h('td', { class: 'qa-cell c-quality' });
   if (d.status === 'removed' || !q) return td;
   if (q.status === null) { td.append(h('span', { class: 'muted small' }, d.status === 'loaded' ? 'Waiting' : '–')); return td; }
   if (q.reason === 'too_large') {
@@ -240,19 +240,19 @@ function render() {
   const qa = qualityOn();
   const cols = qa ? 8 : 7;
   const body = list.flatMap((d) => [h('tr', { class: d.status === 'removed' ? 'removed' : '' },
-    h('td', {}, h('div', {}, d.provider ?? '–'), h('small', { class: 'muted mono', title: d.graph_iri }, imCode(d.graph_iri))),
-    h('td', {}, d.country ?? '–'),
-    h('td', { class: 'file' },
+    h('td', { class: 'c-im' }, h('div', {}, d.provider ?? '–'), h('small', { class: 'muted mono', title: d.graph_iri }, imCode(d.graph_iri))),
+    h('td', { class: 'c-country' }, d.country ?? '–'),
+    h('td', { class: 'file c-file' },
       h('div', { title: d.file_name ?? d.title ?? '' }, d.file_name ?? d.title ?? '–'),
       h('small', { class: 'muted' }, `Published ${when(d.modified, false)}`)),
-    h('td', {},
+    h('td', { class: 'c-status' },
       h('span', { class: `pill ${d.status}` }, STATUS_TEXT[d.status] ?? d.status),
       d.error ? h('div', { class: 'error small err', title: d.error }, d.error.split('\n')[0]) : null),
-    h('td', { class: 'num' }, fmt.format(d.features ?? 0),
+    h('td', { class: 'num c-features' }, fmt.format(d.features ?? 0), h('span', { class: 'c-label' }, ' features'),
       d.triples ? h('small', { class: 'muted' }, `${fmt.format(d.triples)} triples`) : null),
     qa ? qualityCell(d) : null,
-    h('td', {}, when(d.ingested_at)),
-    h('td', {}, d.status === 'loaded' && d.features
+    h('td', { class: 'c-processed' }, h('span', { class: 'c-label' }, 'Processed '), when(d.ingested_at)),
+    h('td', { class: 'c-action' }, d.status === 'loaded' && d.features
       ? h('button', { class: 'btn small', onclick: () => showOnMap(d.graph_iri) }, active.has(d.graph_iri) ? 'Shown' : 'Show on map')
       : null)),
   qa && openRules.has(d.graph_iri) ? rulesRow(d, cols) : null].filter((x): x is HTMLTableRowElement => x !== null));
@@ -263,7 +263,7 @@ function render() {
 
   dlg.replaceChildren(head(), summary(rows),
     h('div', { class: 'dlg-tools' }, filter, removed ? rem : null),
-    h('div', { class: 'dlg-scroll' }, h('table', { class: 'ds-table' },
+    h('div', { class: 'dlg-scroll' }, h('table', { class: 'ds-table ds-list' },
       h('thead', {}, h('tr', {}, th('provider', 'Infrastructure manager'), th('country', 'Country'),
         h('th', {}, 'File'), th('status', 'Status'), th('features', 'Features', 'num'),
         qa ? th('quality', 'Data quality') : null, th('ingested_at', 'Processed'), h('th', {}))),

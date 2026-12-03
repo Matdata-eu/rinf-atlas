@@ -165,14 +165,39 @@ code { font-family: var(--mono); font-size: 0.92em; }
 .ds-table td { border-bottom: 1px solid var(--border); padding: 6px 8px; vertical-align: top; }
 .ds-table td small { display: block; }
 .ds-table .num { text-align: right; white-space: nowrap; }
-.ds-table td.file div { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The file column takes a share of the width and truncates its name, so the table never needs
+   more room than the dialog has (a long file name used to force a horizontal scrollbar). */
+.ds-table td.file { width: 30%; }
+.ds-table td.file div { width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ds-table tr.removed { opacity: 0.55; }
-.ds-table .err { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-table .err { max-width: 260px; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ds-list .c-label { display: none; }
 .ds-table button.sort { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0; }
 .mono { font-family: var(--mono); }
 .btn.small { font-size: 12px; padding: 2px 8px; white-space: nowrap; }
 @media (max-width: 720px) {
-  .ds-table th:nth-child(3), .ds-table td:nth-child(3), .ds-table th:nth-child(6), .ds-table td:nth-child(6) { display: none; }
+  /* Phones: one card per dataset instead of a table that is wider than the screen. The
+     header stays as a row of sort buttons. */
+  .ds-list, .ds-list thead, .ds-list tbody { display: block; }
+  .ds-list thead tr { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0 6px; border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; background: var(--surface); z-index: 1; }
+  .ds-list thead th { position: static; border: 0; padding: 0; font-weight: 500; font-size: 12px; }
+  .ds-list thead th:empty, .ds-list thead th:not(:has(button)) { display: none; }
+  .ds-list tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .ds-list tbody td { display: block; border: 0; padding: 0; min-width: 0; }
+  .ds-list .c-im { grid-column: 1; }
+  .ds-list .c-country { grid-column: 2; text-align: right; }
+  .ds-list .c-file, .ds-list .c-quality { grid-column: 1 / -1; }
+  .ds-list td.file { width: auto; }
+  .ds-list .c-status { grid-column: 1; }
+  .ds-list .c-features { grid-column: 2; }
+  .ds-list .c-processed { grid-column: 1; color: var(--muted); font-size: 12px; align-self: center; }
+  .ds-list .c-action { grid-column: 2; text-align: right; }
+  .ds-list .c-label { display: inline; }
+  .ds-list .c-features small { display: none; }
+  .ds-list .c-quality:empty, .ds-list .c-action:empty { display: none; }
+  .ds-list .qa-rules-row { display: block; }
+  .ds-list .qa-rules-row td { display: block; padding: 6px 8px; }
   .status-when { display: none; }
 }
 .pill { display: inline-block; padding: 0 6px; border-radius: 10px; font-size: 11px; background: var(--surface-2); }

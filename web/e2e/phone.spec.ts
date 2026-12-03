@@ -36,6 +36,14 @@ test('compact header, small collapsed sheet, and every map layer in reach', asyn
   await expect(last.locator('input')).toBeChecked();
 });
 
+test('the datasets dialog shows cards without horizontal scrolling on a phone', async ({ page, errors: _ }) => {
+  await openApp(page);
+  await page.locator('#status button').click();
+  const scroll = page.getByRole('dialog', { name: 'Datasets' }).locator('.dlg-scroll');
+  await expect(scroll.locator('tbody tr').first()).toBeVisible();
+  expect(await scroll.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test('a result opens its details on a phone', async ({ page, errors: _ }) => {
   await openApp(page, 'q=Bettembourg-Voyageurs&side=results');
   await page.locator('#sheet-toggle').click();

@@ -46,7 +46,9 @@ flowchart LR
   (collection), with each feature's colour value and worst data quality
   severity; the UI adds a copy of each map layer per class. Facet counts,
   search and the results list come from TripleTrail's `/tiles/facets` and
-  `/tiles/features`.
+  `/tiles/features`. The search reads TripleTrail's full-text index: labels
+  plus the properties of the direct-path `text` facets, passed as
+  `--text-properties` in `docker-compose.yml`.
 - **Facet semantics.** Shared facets (country, infrastructure manager) apply
   to every class. A class's own facets are scoped to that class
   (`class/key`), so filtering operational points leaves other classes alone.
