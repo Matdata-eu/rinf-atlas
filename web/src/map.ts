@@ -200,22 +200,6 @@ function tileState(s: AppState = store.get()) {
   return s.allZoom.length ? { ...st, all_zoom: s.allZoom } : st;
 }
 
-/** Zoom from which the map's tiles carry the search text (`q`). Below it a tile covers a country or
- *  more, and TripleTrail reads whole classes to draw a search-filtered tile (several GB for one z5
- *  tile on all of RINF, which took the server down); the results list shows the hits instead. */
-export const SEARCH_TILE_MIN_ZOOM = 8;
-
-/** A tile URL without its search text below SEARCH_TILE_MIN_ZOOM; other URLs as they are. */
-export function tileRequestUrl(url: string): string {
-  const m = /\/tiles\/all\/(\d+)\/\d+\/\d+\.mvt\?/.exec(url);
-  if (!m || Number(m[1]) >= SEARCH_TILE_MIN_ZOOM) return url;
-  const [base, query] = url.split('?', 2);
-  const p = new URLSearchParams(query);
-  if (!p.has('q')) return url;
-  p.delete('q');
-  return `${base}?${p}`;
-}
-
 function sourceSpec(): maplibregl.SourceSpecification {
   return { type: 'vector', tiles: [api.tilesUrl(tileState(), store.get().colorBy)], minzoom: 0, maxzoom: 14 };
 }
@@ -236,7 +220,6 @@ export function initMap(container: HTMLElement) {
     center: [s.view.lng, s.view.lat],
     zoom: s.view.zoom,
     attributionControl: false,
-    transformRequest: (url, type) => (type === 'Tile' ? { url: tileRequestUrl(url) } : { url }),
     style: {
       version: 8,
       sources: {
@@ -328,14 +311,8 @@ export function initMap(container: HTMLElement) {
   const zoomLevel = document.createElement('div');
   zoomLevel.className = 'maplibregl-ctrl zoom-level';
   zoomLevel.title = 'Map zoom level (the first number after map= in the link)';
-  const showZoom = () => {
-    const z = map.getZoom();
-    // Below SEARCH_TILE_MIN_ZOOM the tiles leave the search text out (tileRequestUrl).
-    const all = !!store.get().q && z < SEARCH_TILE_MIN_ZOOM;
-    zoomLevel.textContent = `Zoom ${z.toFixed(1)}${all ? ` · search hits on the map from zoom ${SEARCH_TILE_MIN_ZOOM}` : ''}`;
-  };
+  const showZoom = () => { zoomLevel.textContent = `Zoom ${map.getZoom().toFixed(1)}`; };
   map.on('zoom', showZoom);
-  store.subscribe((st, prev) => { if (st.q !== prev.q) showZoom(); });
   showZoom();
   map.addControl({ onAdd: () => zoomLevel, onRemove: () => zoomLevel.remove() }, 'bottom-left');
   // Raster basemap failures (offline, blocked hosts) are not fatal; keep the console clean.
