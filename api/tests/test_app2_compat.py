@@ -214,3 +214,40 @@ def test_a_facet_read_only_through_implied_values_is_read_for_those_values(clien
                           {"facet": "fire", "when": "http://ex/z", "value": "w"}]}]
     only = compat2._implied_only(rules, {r["key"]: r for r in rules})
     assert only == {"notApplicable": {"http://ex/etcs", "http://ex/fire"}}  # `fire` is read itself
+
+
+def test_rules_are_counted_once_per_index(client):
+    first = client.get("/api/compatibility/rules", params={"env": "prod"}).json()
+    from app2 import compat2
+    idx = compat2.index("prod")
+    assert idx.distinct  # the features each kind of rule counts, kept on the index
+    assert client.get("/api/compatibility/rules", params={"env": "prod"}).json() == first
+
+
+def test_changed_data_is_read_in_the_background(client, monkeypatch):
+    # after a data change the index read before answers at once; the new one is read meanwhile
+    import threading
+
+    from app2 import compat2
+    old = compat2.index("prod")
+    started, release = threading.Event(), threading.Event()
+    build = compat2._build
+
+    def slow(env, version):
+        started.set()
+        release.wait(10)
+        return build(env, version)
+    monkeypatch.setattr(compat2, "_build", slow)
+    monkeypatch.setattr(compat2, "_version", lambda env: old.version + "|changed")
+    assert compat2.index("prod") is old
+    assert started.wait(5)
+    assert check(client, {"wheelSetGauge": [STD]})["green"] == ["http://ex/S1"]  # still answers
+    release.set()
+    for _ in range(100):
+        if compat2._indexes["prod"].version.endswith("|changed"):
+            break
+        time.sleep(0.05)
+    new = compat2.index("prod")
+    assert new is not old and new.version == old.version + "|changed"
+    assert new.combos_of == old.combos_of
+    compat2._indexes.pop("prod")  # the next test reads the index of the real version again

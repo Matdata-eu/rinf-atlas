@@ -62,6 +62,7 @@ log = logging.getLogger("atlas.api2")
 _envs: dict[str, dict] = {}
 _http: httpx.Client | None = None
 _cache: dict = {}
+STARTUP: list = []  # called once the environments and the TripleTrail client are set up
 
 
 @asynccontextmanager
@@ -75,6 +76,8 @@ async def lifespan(app: FastAPI):
     if not _envs:
         raise RuntimeError(f"ATLAS_ENVS={os.environ.get('ATLAS_ENVS')!r} matches no environment in environments.yaml")
     _http = httpx.Client(timeout=httpx.Timeout(10, read=120))
+    for start in STARTUP:
+        start()
     yield
     _http.close()
 
@@ -141,27 +144,36 @@ def _tsv_term(t: str) -> dict | None:
     return {"type": "literal", "value": t, "datatype": XSD + dt}
 
 
-def select_rows(dataset: str, query: str):
-    """The rows of a SELECT as dicts of bindings (as select()), streamed from TripleTrail's TSV:
-    for large results, which then never sit in memory as one JSON document."""
+def select_tsv(dataset: str, query: str):
+    """The variables of a SELECT, then each row as a list of raw TSV terms (`<iri>`, `"x"^^<dt>`,
+    or "" when unbound), streamed from TripleTrail: for callers that read millions of rows and
+    convert each distinct term once (the vehicle check index), not a dict per binding."""
     try:
         with _http.stream("POST", f"{TT_URL}/{dataset}/query", content=query.encode(),
                           headers={"Content-Type": "application/sparql-query",
                                    "Accept": "text/tab-separated-values"}) as r:
             r.raise_for_status()
             lines = r.iter_lines()
-            head = [h.lstrip("?$") for h in next(lines, "").split("\t")]
+            yield [h.lstrip("?$") for h in next(lines, "").split("\t")]
             for line in lines:
-                if not line:
-                    continue
-                row = {}
-                for k, t in zip(head, line.split("\t")):
-                    b = _tsv_term(t)
-                    if b is not None:
-                        row[k] = b
-                yield row
+                if line:
+                    yield line.split("\t")
     except httpx.HTTPError as e:
         raise HTTPException(502, f"TripleTrail: {e}")
+
+
+def select_rows(dataset: str, query: str):
+    """The rows of a SELECT as dicts of bindings (as select()), streamed from TripleTrail's TSV:
+    for large results, which then never sit in memory as one JSON document."""
+    rows = select_tsv(dataset, query)
+    head = next(rows, [])
+    for line in rows:
+        row = {}
+        for k, t in zip(head, line):
+            b = _tsv_term(t)
+            if b is not None:
+                row[k] = b
+        yield row
 
 
 def update(dataset: str, query: str) -> None:
@@ -627,6 +639,7 @@ from . import compat2, eratv2, exports2, profile2, quick2, views2  # noqa: E402
 app.include_router(extra_layers.router)
 app.include_router(profile2.router)
 app.include_router(compat2.router)
+STARTUP.append(compat2.warm)  # the vehicle check index, read before anyone asks for it
 app.include_router(views2.router)
 app.include_router(exports2.router)
 app.include_router(quick2.router)

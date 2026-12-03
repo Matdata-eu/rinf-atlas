@@ -147,7 +147,10 @@ operational points that no chain of sections connects answers 404.
 
 - Describe and feature answers are read from TripleTrail on each request
   (5 to 10 ms); the vehicle check and `/api/lines` keep an index in memory per
-  data version.
+  data version. Each api worker reads the vehicle check index when it starts and
+  again after a data change, in the background (about 30 s of CPU on all of
+  PROD); until the new one is read, checks answer from the index read before.
+  `/api/compatibility/rules` is counted once per index.
 - Vehicle compatibility: a profile maps characteristic keys (`/api/compatibility/rules`)
   to IRIs or booleans (terms, boolean) or one number; missing, `null` or empty
   values are not checked, unknown keys are reported in `ignored`. Each rule

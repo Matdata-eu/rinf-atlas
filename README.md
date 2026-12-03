@@ -270,7 +270,10 @@ default).
 | `ATLAS_IMAGE`, `ATLAS_VERSION` | `ghcr.io/matdata-eu/rinf-atlas`, `latest` | published images to run |
 
 The `api` container also reads `.env` itself, so `ATLAS_PROFILE_MAX_SECTIONS`
-(3000 sections per line profile) can be set there too.
+(3000 sections per line profile) can be set there too, as can
+`ATLAS_COMPAT_WARM` (`1`: read the vehicle check index when the api starts and
+after each data change, in the background; `0` reads it on the first check) and
+`ATLAS_COMPAT_REFRESH_SECONDS` (60: how often the api looks for changed data).
 
 To publish a privacy statement for your instance, put a page at
 `site/privacy.html` (start from `site/privacy.example.html`); the app then

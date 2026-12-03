@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
+import os
 import re
 import sys
 import threading
@@ -38,6 +40,7 @@ from . import main as m
 from . import profile2 as p2
 
 router = APIRouter()
+log = logging.getLogger("atlas.api2.compat")
 
 OK, UNKNOWN, FAIL = cx.OK, cx.UNKNOWN, cx.FAIL
 TERMS_LIMIT = 200
@@ -86,6 +89,7 @@ def _typed(b: dict, kind: str):
 
 # ---------- the index ----------
 _EMPTY: dict = {}  # the facets of a feature without values (shared; never changed)
+_MISSING = object()
 
 
 @dataclass
@@ -105,6 +109,7 @@ class Index:
     # their values, so a profile is evaluated once per distinct combination
     combos: list = field(default_factory=list)     # [Feat]
     combos_of: dict[str, list[int]] = field(default_factory=dict)  # section IRI -> combo ids
+    distinct: dict[tuple, list] = field(default_factory=dict)      # _distinct, per kind of feature
 
 
 def _facet_defs(d: dict, keys: set[str], cls: str) -> list[dict]:
@@ -152,16 +157,28 @@ def _load_facets(env: str, d: dict, classes: list[str], keys: set[str],
         vals_of = ""
         if only and k in only:
             vals_of = f"VALUES ?v {{ {' '.join(f'<{v}>' for v in sorted(only[k]))} }} "
-        for r in m.select_rows(env, f"SELECT DISTINCT ?f ?v WHERE {{ {vals_of}{types} ?f {f['path']} ?v }}"):
-            if "f" not in r or "v" not in r or r["f"]["type"] != "uri":
+        kind, key = f["kind"], _I(k)
+        typed: dict[str, Any] = {}  # raw TSV term -> value: most values repeat on many features
+        rows = m.select_tsv(env, f"SELECT DISTINCT ?f ?v WHERE {{ {vals_of}{types} ?f {f['path']} ?v }}")
+        next(rows, None)
+        for row in rows:
+            if len(row) < 2 or not row[0].startswith("<"):
                 continue
-            v = _typed(r["v"], f["kind"])
+            raw = row[1]
+            v = typed.get(raw, _MISSING)
+            if v is _MISSING:
+                b = m._tsv_term(raw)
+                v = _typed(b, kind) if b else None
+                typed[raw] = v = _I(v) if isinstance(v, str) else v
             if v is None:
                 continue
-            if isinstance(v, str):
-                v = _I(v)
-            vals = out.setdefault(_I(r["f"]["value"]), {}).setdefault(_I(k), [])
-            if not any(_key(x) == _key(v) for x in vals):
+            fs = out.get(iri := row[0][1:-1])
+            if fs is None:
+                fs = out[_I(iri)] = {}
+            vals = fs.get(key)
+            if vals is None:
+                fs[key] = [v]
+            elif not any(_key(x) == _key(v) for x in vals):
                 vals.append(v)
     # most features have the same values as many others: they share one dict (never changed)
     same: dict[tuple, dict[str, list]] = {}
@@ -177,8 +194,9 @@ def _members(env: str, d: dict, cls: str, narrower: dict[str, list[str]]) -> lis
     ci = _class_iri(d, cls)
     if not ci:
         return []
-    return [_I(r["f"]["value"]) for r in m.select_rows(env, f"SELECT DISTINCT ?f WHERE {{ {_types([ci], narrower)} }}")
-            if "f" in r and r["f"]["type"] == "uri"]
+    rows = m.select_tsv(env, f"SELECT DISTINCT ?f WHERE {{ {_types([ci], narrower)} }}")
+    next(rows, None)
+    return [_I(r[0][1:-1]) for r in rows if r and r[0].startswith("<")]
 
 
 def _load_records(env: str, types: str, f: dict):
@@ -218,8 +236,10 @@ def _from_links(env: str, d: dict, cls: str, target_class: str | None,
     tci = _class_iri(d, target_class) if target_class else None
     tgt = (" VALUES ?tc { " + " ".join(f"<{x}>" for x in [tci] + narrower.get(tci, [])) + " } ?t a ?tc .") if tci else ""
     q = f"{p2.PREFIX_SPARQL}SELECT DISTINCT ?f ?t WHERE {{ {_types([c['class_iri']], narrower)} ?f {path} ?t .{tgt} }}"
-    return [(_I(r["f"]["value"]), _I(r["t"]["value"])) for r in m.select_rows(env, q)
-            if "f" in r and "t" in r and r["f"]["type"] == "uri" and r["t"]["type"] == "uri"]
+    rows = m.select_tsv(env, q)
+    next(rows, None)
+    return [(_I(r[0][1:-1]), _I(r[1][1:-1])) for r in rows
+            if len(r) > 1 and r[0].startswith("<") and r[1].startswith("<")]
 
 
 def _narrower(env: str, d: dict) -> dict[str, list[str]]:
@@ -320,7 +340,7 @@ def _build(env: str, version: str) -> Index:
         ids = []
         for cls, t in ts:
             x = _feat(idx, cls, t, s)
-            k = _sig(x)
+            k = _same(x)
             if k not in seen:
                 seen[k] = len(idx.combos)
                 idx.combos.append(x)
@@ -332,14 +352,19 @@ def _build(env: str, version: str) -> Index:
 
 _indexes: dict[str, Index] = {}
 _locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
+_building: set[str] = set()
+_building_lock = threading.Lock()
+# Read the index when the api starts and again after each data change, in the background, so
+# that no visitor waits for it (all of PROD: about 30 s of CPU per api worker).
+WARM = os.environ.get("ATLAS_COMPAT_WARM", "1").strip().lower() not in ("0", "false", "no", "off")
+REFRESH_SECONDS = float(os.environ.get("ATLAS_COMPAT_REFRESH_SECONDS", "60"))
 
 
-def index(env: str) -> Index:
-    """The environment's index, read again when its data (or shapes) changed."""
-    version = p2.data_version(env) + "|" + hashlib.sha1(json.dumps(compat_def(env), sort_keys=True).encode()).hexdigest()
-    hit = _indexes.get(env)
-    if hit and hit.version == version:
-        return hit
+def _version(env: str) -> str:
+    return p2.data_version(env) + "|" + hashlib.sha1(json.dumps(compat_def(env), sort_keys=True).encode()).hexdigest()
+
+
+def _load(env: str, version: str) -> Index:
     with _locks[env]:
         hit = _indexes.get(env)
         if hit and hit.version == version:
@@ -347,7 +372,61 @@ def index(env: str) -> Index:
         idx = _build(env, version)
         _indexes[env] = idx
         _results.clear()
+        log.info("vehicle check index of %s read in %s s (%d sections)", env, idx.loaded_s, len(idx.sections))
         return idx
+
+
+def _load_later(env: str, version: str) -> None:
+    """Read the index again in a background thread (one at a time per environment)."""
+    with _building_lock:
+        if env in _building:
+            return
+        _building.add(env)
+
+    def run():
+        try:
+            _load(env, version)
+        except Exception:
+            log.exception("reading the vehicle check index of %s", env)
+        finally:
+            with _building_lock:
+                _building.discard(env)
+    threading.Thread(target=run, name=f"compat-index-{env}", daemon=True).start()
+
+
+def index(env: str) -> Index:
+    """The environment's index. When the data (or shapes) changed, the index read before keeps
+    answering while the new one is read in the background; only the very first read waits."""
+    version = _version(env)
+    hit = _indexes.get(env)
+    if hit and hit.version == version:
+        return hit
+    if hit is not None:
+        _load_later(env, version)
+        return hit
+    return _load(env, version)
+
+
+def warm() -> None:
+    """Started with the api: reads each environment's index now and after each data change."""
+    if not WARM:
+        return
+
+    def loop():
+        while True:
+            for env in list(m._envs):
+                try:
+                    version = _version(env)
+                    hit = _indexes.get(env)
+                    if not hit or hit.version != version:
+                        _load(env, version)
+                        compatibility_rules(env)  # the pickers' values, counted over the new index
+                except HTTPException as e:  # no rules, or the worker has not published the shapes yet
+                    log.debug("vehicle check index of %s not read: %s", env, e.detail)
+                except Exception:
+                    log.exception("reading the vehicle check index of %s", env)
+            time.sleep(REFRESH_SECONDS)
+    threading.Thread(target=loop, name="compat-index-warm", daemon=True).start()
 
 
 # ---------- evaluating a profile (compile_profile, in Python) ----------
@@ -573,6 +652,16 @@ def _feat(idx: Index, cls: str, iri: str, sol: str | None) -> Feat:
                 {lc: [idx.linked[lc].get(x, {}) for x in idx.links_of[lc].get(iri, [])] for lc in idx.links_of})
 
 
+def _same(x: Feat) -> tuple:
+    """A key of what a check reads, by identity: _load_facets gives features with the same values
+    one shared dict, so the same dicts mean the same values (as _sig, without serialising them;
+    two equal dicts that are not the same object only cost an extra evaluation)."""
+    def ref(fs: dict) -> int:
+        return id(fs) if fs else 0
+    return (ref(x.facets), ref(x.section),
+            tuple(sorted((lc, tuple(sorted(ref(t) for t in ts))) for lc, ts in x.linked.items() if ts)))
+
+
 def _sig(x: Feat) -> str:
     """A key of what a check reads (values in a canonical order)."""
     def canon(fs: dict[str, list]):
@@ -653,28 +742,46 @@ def code_lists(env: str, d: dict, cdef: dict) -> dict[str, list[str]]:
     return m.cached(("code-lists", env, p2.data_version(env)), 3600, load)
 
 
-def _counts(idx: Index, cdef: dict, r: dict) -> tuple[list[dict], int]:
-    """[{value, n}] over the features the rule compares (1.x facet_cache) and how many have none."""
+def _distinct(idx: Index, cdef: dict, r: dict) -> list[tuple[dict, int]]:
+    """The facets dicts of the features a rule compares, each once with how many features share
+    it (features with the same values share one dict), kept on the index per kind of feature."""
+    kind = ("linked", r["linked_class"]) if r.get("linked_class") else ("track",) if r["applies_to"] == "track" else ("section",)
+    hit = idx.distinct.get(kind)
+    if hit is not None:
+        return hit
     if r.get("linked_class"):
-        feats = list(idx.linked.get(r["linked_class"], {}).values())
+        feats = idx.linked.get(r["linked_class"], {}).values()
     elif r["applies_to"] == "track":
         # each track once, also when it is indexed under a broader class too (running track, track)
-        feats = list({iri: fs for cls in reversed(cdef["track_classes"]) for iri, fs in idx.track.get(cls, {}).items()}.values())
+        feats = {iri: fs for cls in reversed(cdef["track_classes"]) for iri, fs in idx.track.get(cls, {}).items()}.values()
     else:
-        feats = [idx.section.get(s, {}) for s in idx.sections]
+        feats = [idx.section.get(s, _EMPTY) for s in idx.sections]
+    by_id: dict[int, list] = {}
+    for fs in feats:  # every dict here lives in the index, so its id stays its own
+        e = by_id.get(id(fs))
+        if e is None:
+            by_id[id(fs)] = [fs, 1]
+        else:
+            e[1] += 1
+    hit = idx.distinct[kind] = [(fs, w) for fs, w in by_id.values()]
+    return hit
+
+
+def _counts(idx: Index, cdef: dict, r: dict) -> tuple[list[dict], int]:
+    """[{value, n}] over the features the rule compares (1.x facet_cache) and how many have none."""
     n: dict = defaultdict(int)
     first: dict = {}
     without = 0
-    for fs in feats:
+    for fs, w in _distinct(idx, cdef, r):
         has = False
         for fk in r["facets"]:
             for v in fs.get(fk) or []:
                 has = True
                 if isinstance(v, dict):
                     continue
-                n[_key(v)] += 1
+                n[_key(v)] += w
                 first.setdefault(_key(v), v)
-        without += not has
+        without += 0 if has else w
     return [{"value": first[k], "n": c} for k, c in n.items()], without
 
 
@@ -687,11 +794,16 @@ RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatyp
 @router.get("/api/compatibility/rules")
 def compatibility_rules(env: str):
     """The characteristics a vehicle profile can fill, with the values the infrastructure has
-    for the facets each one is compared with (for pickers). As 1.x."""
+    for the facets each one is compared with (for pickers). As 1.x. Kept per index (the warm-up
+    reads it with the index): counting over every track takes seconds on all of PROD."""
     m._env(env)
+    idx = index(env)
+    return m.cached(("compat-rules", env, idx.version), 24 * 3600, lambda: _rules(env, idx))
+
+
+def _rules(env: str, idx: Index) -> dict:
     d = m.defs(env)
     cdef = compat_def(env)
-    idx = index(env)
     lists = code_lists(env, d, cdef)
     out, iris = [], set()
     for r in cdef["rules"]:
