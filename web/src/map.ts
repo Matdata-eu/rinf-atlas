@@ -209,8 +209,13 @@ function tileState(s: AppState = store.get()) {
   return s.allZoom.length ? { ...st, all_zoom: s.allZoom } : st;
 }
 
+/** The tiles before an environment and its meta are known: an empty tile, not a URL on an
+ *  unknown TripleTrail base (`undefined/tiles/…`), which a server may answer with its HTML page. */
+const NO_TILES = 'data:application/x-protobuf;base64,';
+
 function sourceSpec(): maplibregl.SourceSpecification {
-  return { type: 'vector', tiles: [api.tilesUrl(tileState(), store.get().colorBy)], minzoom: 0, maxzoom: 14 };
+  const s = store.get();
+  return { type: 'vector', tiles: [s.env && s.meta ? api.tilesUrl(tileState(s), s.colorBy) : NO_TILES], minzoom: 0, maxzoom: 14 };
 }
 
 type RasterPaintKey = 'raster-brightness-max' | 'raster-saturation' | 'raster-contrast';
@@ -379,12 +384,18 @@ let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 function refreshData() {
   clearTimeout(refreshTimer);
   const s = store.get();
-  if (!s.env) return;
+  // Wait for the environment's meta: the tile URL lists its classes, and a URL without them
+  // would load every tile on screen twice after each switch of environment.
+  if (!s.env || !s.meta) return;
   const url = api.tilesUrl(tileState(s), s.colorBy);
   if (url === tilesUrlNow) return; // e.g. a search text still too short for the map
-  tilesUrlNow = url;
   // As soon as the source exists (before 'load'), so no tiles are fetched without an environment.
-  (map.getSource(SRC) as maplibregl.VectorTileSource | undefined)?.setTiles([url]);
+  // Remembered only once set: an environment known before the map's style is in would otherwise
+  // never reach the source (the 'load' handler's refreshData saw the same URL and stopped there).
+  const src = map.getSource(SRC) as maplibregl.VectorTileSource | undefined;
+  if (!src) return;
+  tilesUrlNow = url;
+  src.setTiles([url]);
 }
 
 let searchZoom: AbortController | undefined;
