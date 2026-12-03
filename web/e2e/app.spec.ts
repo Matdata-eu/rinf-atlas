@@ -46,6 +46,17 @@ test('datasets dialog lists the loaded sample', async ({ page, errors: _ }) => {
   await expect(dlg).toContainText(/processed/i);
 });
 
+test('the datasets table fits the dialog without a horizontal scrollbar', async ({ page, errors: _ }) => {
+  for (const width of [1440, 900]) {
+    await page.setViewportSize({ width, height: 800 });
+    await openApp(page);
+    await page.locator('#status button').click();
+    const scroll = page.getByRole('dialog', { name: 'Datasets' }).locator('.dlg-scroll');
+    await expect(scroll.locator('tbody tr').first()).toBeVisible();
+    expect(await scroll.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  }
+});
+
 test('the zoom eye sits next to the filter button, rows line up, and the side panel resizes', async ({ page, errors: _ }) => {
   await page.setViewportSize({ width: 1100, height: 800 });
   await openApp(page, 'map=6/49.7/6.1');
