@@ -23,6 +23,19 @@ test('no horizontal scrolling at phone width', async ({ page, errors: _ }) => {
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
+test('compact header, small collapsed sheet, and every map layer in reach', async ({ page, errors: _ }) => {
+  await page.setViewportSize({ width: 360, height: 560 });
+  await openApp(page);
+  // Two rows of header at most, and the collapsed sheet leaves the map most of the screen.
+  expect((await page.locator('.topbar').boundingBox())!.height).toBeLessThanOrEqual(96);
+  expect((await page.locator('#side').boundingBox())!.height).toBeLessThanOrEqual(120);
+  // The layers menu opens over the sheet, so its last option can be ticked.
+  await page.locator('#layers-btn').click();
+  const last = page.locator('#layers-menu .layer-opt:not([hidden])').last();
+  await last.locator('input').click();
+  await expect(last.locator('input')).toBeChecked();
+});
+
 test('a result opens its details on a phone', async ({ page, errors: _ }) => {
   await openApp(page, 'q=Bettembourg-Voyageurs&side=results');
   await page.locator('#sheet-toggle').click();

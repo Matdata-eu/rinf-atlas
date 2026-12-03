@@ -466,10 +466,21 @@ a.btn { color: inherit; text-decoration: none; } /* links that act as buttons lo
 
 /* ---------- phone ---------- */
 @media (max-width: 760px) {
-  :root { --top-h: auto; }
-  .topbar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
-  .brand { font-size: 15px; }
-  .search { order: 5; flex-basis: 100%; max-width: none; }
+  /* Collapsed bottom sheet: just its handle, the tabs and one line peeking out, so the map gets the rest. */
+  :root { --top-h: auto; --sheet-h: calc(92px + env(safe-area-inset-bottom, 0px)); }
+  /* Two compact rows: logo, environment, view and the buttons; then the search with the dataset status dot. */
+  .topbar { flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
+  .brand > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .env select { padding: 0 4px; }
+  .view-pick { flex: 1 1 0; min-width: 0; }
+  .view-pick select { width: 100%; max-width: none; }
+  .topbar > .btn, .topbar > .icon-btn { order: 4; }
+  .search { order: 5; flex: 1 1 calc(100% - 44px); max-width: none; }
+  .status { order: 6; }
+  .status-btn { padding: 6px 8px; }
+  .status-btn > span:not(.dot) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .status .dot { width: 10px; height: 10px; }
+  .topbar .theme-btn { padding: 4px 5px; }
   .status-when { display: none; }
   .layout, body.detail-open .layout { grid-template-columns: 1fr; }
   .map-wrap { grid-row: 1; grid-column: 1; }
@@ -478,14 +489,16 @@ a.btn { color: inherit; text-decoration: none; } /* links that act as buttons lo
   .map-tools > * { flex: none; }
   .tool-btn { font-size: 12px; padding: 5px 8px; gap: 5px; }
   .maplibregl-ctrl-top-right .maplibregl-ctrl { margin: 8px 8px 0 0; }
-  .layers-menu { width: min(260px, calc(100vw - 72px)); }
+  .layers-menu { width: min(260px, calc(100vw - 72px)); max-height: 60dvh; overflow-y: auto; overscroll-behavior: contain; }
+  /* An open layers menu goes over the bottom sheet, so every layer can be ticked. */
+  .maplibregl-ctrl-top-right:has(.layers-menu:not([hidden])) { z-index: 7; }
   /* The data issues legend sits on its own line under the tools; the colour legend moves down for it. */
   .map-tools .qa-legend { position: absolute; top: 40px; left: 0; }
   .map-wrap:has(.qa-legend:not([hidden])) .legend { top: 84px; }
 
   .side {
     position: absolute; left: 0; right: 0; bottom: 0; z-index: 6;
-    height: 34%; border-right: 0; border-top: 1px solid var(--border);
+    height: var(--sheet-h); border-right: 0; border-top: 1px solid var(--border);
     border-radius: 14px 14px 0 0; box-shadow: 0 -4px 16px rgb(0 0 0 / 15%);
     transition: height 0.2s ease;
   }
@@ -500,7 +513,7 @@ a.btn { color: inherit; text-decoration: none; } /* links that act as buttons lo
   .detail {
     position: absolute; inset: 0; z-index: 8; border-left: 0;
   }
-  .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: 34%; }
+  .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: var(--sheet-h); }
 }
 
 /* ---------- class list with per-class facets ---------- */
@@ -882,7 +895,7 @@ details.compat-disclaimer[open] summary { margin-bottom: 4px; }
 .vehicle-panel-body .compat-intro { margin-top: 0; }
 
 @media (max-width: 760px) {
-  .compat-legend { bottom: calc(34% + 10px); right: 8px; width: 220px; }
+  .compat-legend { bottom: calc(var(--sheet-h) + 10px); right: 8px; width: 220px; }
   body.vehicle-open .side { display: none; }
   body.vehicle-open .compat-legend { display: none; }
   .vehicle-panel {
@@ -1159,7 +1172,7 @@ body.profile-max .detail { position: fixed; top: 0; right: 0; bottom: 0; width: 
 .compat-shared-note { margin: 2px 0 4px; color: var(--muted); }
 @media (max-width: 760px) {
   .share-btn { padding: 5px 8px; }
-  .toast { bottom: calc(34% + 16px); }
+  .toast { bottom: calc(var(--sheet-h) + 16px); }
 }
 @media (max-width: 420px) {
   .share-label { display: none; }
@@ -1205,7 +1218,6 @@ body.profile-open .compat-legend { bottom: calc(var(--profile-h) + 32px); }
 .view-about summary { cursor: pointer; color: var(--accent); width: fit-content; }
 .view-about p { margin: 4px 0; }
 .view-pick select { max-width: 220px; }
-@media (max-width: 760px) { .view-pick select { max-width: 160px; } }
 .view-tools { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .view-toggle-all { margin: 6px 0 4px; }
 .terms .lbl .swatch { margin-right: 6px; vertical-align: -1px; }
