@@ -183,6 +183,13 @@ TripleTrail (`tripletrail shapes import-atlas`), which rebuilds its map and
 facet indexes from the data it holds; nothing is downloaded again. Invalid
 shapes are logged and the current set is kept.
 
+The search finds features by their label and by the values of their `text`
+facets (codes such as a uopid, a track or tunnel ID). TripleTrail indexes those
+properties from its `--text-properties` flags in `docker-compose.yml`, one per
+text facet whose path is a single property: add a line there when you add such
+a facet (a test checks they match) and restart TripleTrail. Text facets on a
+longer path are not searchable yet.
+
 Geometry comes from `atlas:geometryPath`; features without their own
 geometry get one from linked features: `atlas:lineBetween (era:opStart
 era:opEnd)` for sections of line, `atlas:geometryFrom` (for tracks: the
