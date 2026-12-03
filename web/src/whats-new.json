@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.0.3",
+    "date": "2026-12-03",
+    "improved": [
+      "Searching while you type is faster: the map follows the search once you stop typing, and one or two letters no longer filter the map."
+    ]
+  },
+  {
     "version": "2.0.2",
     "date": "2026-12-03",
     "improved": [
