@@ -80,7 +80,8 @@ function initTopBar(envs: Env[]) {
   envSelect.value = store.get().env;
   envSelect.addEventListener('change', () => store.set({ env: envSelect.value, selected: null, meta: null, graphs: [], profile: null }));
 
-  const setQ = debounce((v: string) => store.set({ q: v }), 250);
+  // Long enough for a typed word to settle: each change asks TripleTrail for the results and facets.
+  const setQ = debounce((v: string) => store.set({ q: v }), 350);
   qInput.value = store.get().q;
   qInput.addEventListener('input', () => setQ(qInput.value));
   qInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') store.set({ q: qInput.value }); });
