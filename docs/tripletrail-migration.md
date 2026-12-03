@@ -1,6 +1,6 @@
 # Moving RINF Atlas to TripleTrail
 
-Status (2026-12-02): done. RINF Atlas 2.0.0 runs on TripleTrail 0.3.2 alone; the PostGIS
+Status (2026-12-02): done. RINF Atlas 2.0.0 runs on TripleTrail 0.3.2 alone (0.3.4 after 2.0.1); the PostGIS
 and Oxigraph code was removed before the release and lives on in the `1.x` branch. This
 document is kept as the record of the move: what was planned, what was built in each step and
 what was measured. Names below are those of the time: `docker-compose.2.yml` is now

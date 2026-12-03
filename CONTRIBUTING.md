@@ -51,7 +51,7 @@ bash tests/smoke.sh
 ```
 
 The worker and api tests that run TripleTrail need its `tripletrail` binary on
-the `PATH` (CI copies it from `ghcr.io/matdata-eu/tripletrail:0.3.2`); without
+the `PATH` (CI copies it from `ghcr.io/matdata-eu/tripletrail:0.3.4`); without
 it they are skipped.
 
 The browser tests live in `web/e2e/`. A change to what the UI shows or does

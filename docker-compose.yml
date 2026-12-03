@@ -16,7 +16,7 @@ services:
   # One dataset per environment (prod, uat) with a named graph per ERA graph and the facet shapes
   # as its shape set, and the dataset `atlas` with the app's own state (worker/atlas/state.py).
   tripletrail:
-    image: ghcr.io/matdata-eu/tripletrail:0.3.2
+    image: ghcr.io/matdata-eu/tripletrail:0.3.4
     restart: unless-stopped
     command: >
       serve --bind 0.0.0.0:7878 --location /data
