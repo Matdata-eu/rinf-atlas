@@ -179,3 +179,32 @@ test('Full describe links follow the selected feature and the Describe breadcrum
   await expect(detail.locator('.crumb.current')).toHaveAttribute('title', odd);
   await expect(link).toHaveAttribute('href', 'https://describe.example/describe?uri=http%3A%2F%2Fexample.org%2Fx%3Fa%3D1%26b%3D2%23frag&env=prod');
 });
+
+/** The map view in the link: [zoom, lat, lng]. */
+const mapView = (url: string) => (new URL(url).hash.match(/[#&]map=([^&]+)/)?.[1] ?? '').split('/').map(Number);
+
+test('a search zooms the map to the extent of what it found', async ({ page, errors: _ }) => {
+  await openApp(page, 'map=4/50/10');
+  const extent = page.waitForResponse((r) => r.url().includes('/tiles/features') && r.url().includes('limit=0') && r.url().includes('q=Bettembourg'));
+  await page.locator('#q').fill('Bettembourg');
+  await extent;
+  await expect.poll(() => mapView(page.url())[0]).toBeGreaterThan(9);
+  const [, lat, lng] = mapView(page.url());
+  expect(lat).toBeCloseTo(49.5, 0);
+  expect(lng).toBeCloseTo(6.1, 0);
+});
+
+test('a search without located matches leaves the map where it is', async ({ page, errors: _ }) => {
+  await openApp(page, 'map=6/49.7/6.1');
+  const extent = page.waitForResponse((r) => r.url().includes('/tiles/features') && r.url().includes('limit=0'));
+  await page.locator('#q').fill('qqxxzz-nothing');
+  await extent;
+  await expect.poll(() => resultCount(page)).toBe(0);
+  expect(mapView(page.url())).toEqual([6, 49.7, 6.1]);
+});
+
+test('a link with a search keeps its own map view', async ({ page, errors: _ }) => {
+  await openApp(page, 'q=Bettembourg&map=6/49.7/6.1');
+  await page.waitForTimeout(1500);
+  expect(mapView(page.url())).toEqual([6, 49.7, 6.1]);
+});

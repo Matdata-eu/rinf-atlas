@@ -10,6 +10,7 @@ import { api, type ClassMeta } from './api';
 import { changed, debounce, queryState, store, type AppState, type MapView } from './state';
 import { hasPrivacy, PRIVACY_URL } from './privacy';
 import { isDark, onThemeChange } from './theme';
+import { isApplyingUrl } from './url';
 import { casingColor, describeValue, onThemeStyleChange, themeStyle } from './thematic';
 
 
@@ -364,6 +365,7 @@ export function initMap(container: HTMLElement) {
     if (changed(s, prev, 'qa')) for (const id of QA_LAYERS) setLayout(id, 'visibility', s.qa ? 'visible' : 'none');
     if (changed(s, prev, 'env', 'classes', 'filters', 'graphs', 'colorBy', 'allZoom')) refreshData();
     else if (changed(s, prev, 'q')) refreshDataSoon();
+    if (changed(s, prev, 'q') && !isApplyingUrl()) void zoomToSearch(s); // a link or Back keeps its own view
   });
   return map;
 }
@@ -381,6 +383,21 @@ function refreshData() {
   tilesUrlNow = url;
   // As soon as the source exists (before 'load'), so no tiles are fetched without an environment.
   (map.getSource(SRC) as maplibregl.VectorTileSource | undefined)?.setTiles([url]);
+}
+
+let searchZoom: AbortController | undefined;
+
+/** After a new search text, fit the map to the extent of everything it matches (the same
+ *  extent as the "Zoom to results" button). A text too short for the map, or one that matches
+ *  nothing located, leaves the map where it is. */
+async function zoomToSearch(s: AppState) {
+  searchZoom?.abort();
+  if (!s.env || s.q.trim().length < MAP_SEARCH_MIN_CHARS) return;
+  const ctl = searchZoom = new AbortController();
+  try {
+    const { bbox } = await api.extent(queryState(s, false), ctl.signal);
+    if (bbox && !ctl.signal.aborted && store.get().q === s.q) fitBbox(bbox);
+  } catch { /* aborted, or the extent failed: the results list shows the error */ }
 }
 
 /** refreshData once the search text has stopped changing for MAP_SEARCH_DELAY_MS. */
