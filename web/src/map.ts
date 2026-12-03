@@ -363,7 +363,9 @@ export function initMap(container: HTMLElement) {
     if (changed(s, prev, 'meta', 'colorBy')) applyStyle(s); // theme / hidden entries: onThemeStyleChange
     if (changed(s, prev, 'orm')) map.setLayoutProperty('orm', 'visibility', s.orm ? 'visible' : 'none');
     if (changed(s, prev, 'qa')) for (const id of QA_LAYERS) setLayout(id, 'visibility', s.qa ? 'visible' : 'none');
-    if (changed(s, prev, 'env', 'classes', 'filters', 'graphs', 'colorBy', 'allZoom')) refreshData();
+    // `meta` too: the tile URL lists the environment's classes, known only once its meta is in
+    // (after a switch of environment the tiles otherwise kept asking without them).
+    if (changed(s, prev, 'env', 'meta', 'classes', 'filters', 'graphs', 'colorBy', 'allZoom')) refreshData();
     else if (changed(s, prev, 'q')) refreshDataSoon();
     if (changed(s, prev, 'q') && !isApplyingUrl()) void zoomToSearch(s); // a link or Back keeps its own view
   });

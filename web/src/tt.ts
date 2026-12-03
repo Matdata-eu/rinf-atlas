@@ -96,7 +96,12 @@ export function params(st: QueryState, opts: { bbox?: boolean; tiles?: boolean }
   for (const g of st.graphs ?? []) p.append('graph', g);
   if (st.q) p.set('q', st.q);
   if (opts.bbox !== false && st.bbox) p.set('bbox', st.bbox.join(','));
-  if (opts.tiles) for (const c of st.all_zoom ?? []) p.append('allZoom', c);
+  // Only the classes asked for: TripleTrail refuses every tile (400) with a class at every zoom
+  // that is not one of the collections, and the map then stays empty.
+  if (opts.tiles) {
+    const asked = new Set(p.getAll('collection'));
+    for (const c of st.all_zoom ?? []) if (!asked.size || asked.has(c)) p.append('allZoom', c);
+  }
   return p;
 }
 
