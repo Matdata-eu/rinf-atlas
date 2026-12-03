@@ -6,7 +6,7 @@
 // In train mode the check runs for a train of vehicle profiles; the API combines their
 // values, and a link carries the combined values (the composition is shared as a JSON file).
 import type * as maplibregl from 'maplibre-gl';
-import type { ExpressionSpecification, MapGeoJSONFeature } from 'maplibre-gl';
+import type { ExpressionSpecification, FilterSpecification, MapGeoJSONFeature } from 'maplibre-gl';
 import {
   api, isAbort, type CompatCheck, type CompatColour, type CompatCombined, type CompatExplain, type CompatInput,
   type CompatResponse, type CompatRule, type CompatRules, type Feature, type TermCount, type TermValue, type VehicleValues,
@@ -22,7 +22,9 @@ import { eratvSection } from './eratv';
 import * as TE from './train-editor';
 
 const SRC = 'compat';
-const LAYERS = ['compat-casing', 'compat-line'];
+/** TripleTrail only: the same tiles again, for their generalised features (see ensureLayers). */
+const SRC_LOW = 'compat-low';
+const LAYERS = ['compat-casing', 'compat-line', 'compat-low-casing', 'compat-low-line'];
 const COLOUR: Record<CompatColour, string> = { green: '#12b76a', yellow: '#f5b301', red: '#e5484d' };
 const CODE: Record<CompatColour, number> = { green: 0, yellow: 1, red: 2 };
 const STATUS_TEXT: Record<CompatColour, string> = {
@@ -248,49 +250,42 @@ function sourceTiles(): string {
   return tilesVersion ? `${url}&v=${encodeURIComponent(tilesVersion)}` : url;
 }
 
-/** TripleTrail tiles have a layer per collection and no feature ids: sections are coloured by
- *  their `iri` (a number in generalised low-zoom tiles), with a match expression. */
+/** TripleTrail tiles have a layer per collection; sections are coloured by feature state, by
+ *  their IRI or their number (ensureLayers), as 1.x's by numeric id. (A match expression over
+ *  every IRI made MapLibre copy the whole list with each tile it parsed: seconds of a busy page
+ *  on all of PROD, and generalised tiles were not coloured at all.) */
 const onTT = () => api.isTripleTrail(store.get().env);
 const sourceLayer = () => (onTT() ? sectionClass() : 'features');
 
+const utf8 = new TextEncoder();
 /** The number generalised low-zoom TripleTrail tiles carry in place of an IRI: the low 40 bits of
- *  its 64-bit FNV-1a hash (as TripleTrail computes it). */
+ *  its 64-bit FNV-1a hash (as TripleTrail computes it), in four 16-bit limbs (no BigInt: 5 times
+ *  faster, which counts for 70,000 sections). */
 export function featureNumber(iri: string): number {
-  let hash = 0xcbf29ce484222325n;
-  for (const byte of new TextEncoder().encode(iri)) {
-    hash ^= BigInt(byte);
-    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
+  let h0 = 0x2325, h1 = 0x8422, h2 = 0x9ce4, h3 = 0xcbf2; // offset basis 0xcbf29ce484222325
+  for (const b of utf8.encode(iri)) {
+    h0 ^= b;
+    // times the prime 0x100000001b3 = 2^40 + 0x1b3, modulo 2^64
+    const t0 = h0 * 0x1b3;
+    let t1 = h1 * 0x1b3;
+    let t2 = h2 * 0x1b3 + (h0 << 8);
+    let t3 = h3 * 0x1b3 + (h1 << 8);
+    t1 += t0 >>> 16; h0 = t0 & 0xffff;
+    t2 += t1 >>> 16; h1 = t1 & 0xffff;
+    t3 += t2 >>> 16; h2 = t2 & 0xffff;
+    h3 = t3 & 0xffff;
   }
-  return Number(hash & 0xffffffffffn);
+  return (h2 & 0xff) * 0x100000000 + h1 * 0x10000 + h0;
 }
 
-/** The status (0, 1, 2 or -1) of a section on the map: feature state by id (1.x), or for
- *  TripleTrail tiles matched on the IRI the result lists. */
-function statusExpr(): ExpressionSpecification {
-  if (!onTT()) return ['coalesce', ['feature-state', 's'], -1] as ExpressionSpecification;
-  const strs: unknown[] = [];
-  const nums: unknown[] = [];
-  // a match label may occur once: two sections with the same number keep the first colour
-  const seen = new Set<number>();
-  for (const c of ['green', 'yellow', 'red'] as const) {
-    const iris = [...statusById].filter(([, x]) => x === c).map(([id]) => id);
-    if (!iris.length) continue;
-    strs.push(iris, CODE[c]);
-    const own = iris.map(featureNumber).filter((n) => !seen.has(n) && !!seen.add(n));
-    if (own.length) nums.push(own, CODE[c]);
-  }
-  if (!strs.length) return ['literal', -1] as unknown as ExpressionSpecification;
-  const iri = ['get', 'iri'];
-  return ['case', ['==', ['typeof', iri], 'number'], ['match', iri, ...nums, -1],
-    ['match', ['to-string', iri], ...strs, -1]] as unknown as ExpressionSpecification;
-}
-
-function paintLayers(m: maplibregl.Map) {
-  const st = statusExpr();
-  if (m.getLayer('compat-line')) m.setPaintProperty('compat-line', 'line-color',
-    ['match', st, 0, COLOUR.green, 1, COLOUR.yellow, 2, COLOUR.red, 'rgba(0,0,0,0)'] as ExpressionSpecification);
-  if (m.getLayer('compat-casing')) m.setPaintProperty('compat-casing', 'line-opacity', ['case', ['>=', st, 0], 0.45, 0] as ExpressionSpecification);
-}
+/** The status (0, 1, 2 or -1) of a section on the map: its feature state, else `base`. Only the
+ *  sections whose status is not the most common one get a feature state (MapLibre goes through
+ *  every state of a source for each tile it loads: 70,000 states made each tile cost 100 ms). */
+let baseCode = -1;
+const statusExpr = (base: number) => ['coalesce', ['feature-state', 's'], base] as ExpressionSpecification;
+const lineColour = (st: ExpressionSpecification) =>
+  ['match', st, 0, COLOUR.green, 1, COLOUR.yellow, 2, COLOUR.red, 'rgba(0,0,0,0)'] as ExpressionSpecification;
+const casingOpacity = (st: ExpressionSpecification) => ['case', ['>=', st, 0], 0.45, 0] as ExpressionSpecification;
 
 function ensureLayers(m: maplibregl.Map) {
   if (m.getSource(SRC)) {
@@ -298,26 +293,38 @@ function ensureLayers(m: maplibregl.Map) {
     const layer = m.getLayer('compat-line') as { sourceLayer?: string } | undefined;
     if (!layer || layer.sourceLayer === sourceLayer()) return;
     for (const id of LAYERS) if (m.getLayer(id)) m.removeLayer(id);
-    m.removeSource(SRC);
+    for (const id of [SRC, SRC_LOW]) if (m.getSource(id)) m.removeSource(id);
   }
   const vis = saved.show ? 'visible' : 'none';
-  m.addSource(SRC, { type: 'vector', tiles: [sourceTiles()], minzoom: 0, maxzoom: 14 });
-  const st = statusExpr();
-  const colour = ['match', st, 0, COLOUR.green, 1, COLOUR.yellow, 2, COLOUR.red, 'rgba(0,0,0,0)'] as ExpressionSpecification;
-  const width = ['interpolate', ['linear'], ['zoom'], 4, 2.2, 10, 4, 15, 7] as ExpressionSpecification;
   const sl = sourceLayer();
-  m.addLayer({ id: 'compat-casing', type: 'line', source: SRC, 'source-layer': sl, layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
-    paint: { 'line-color': '#101828', 'line-opacity': ['case', ['>=', st, 0], 0.45, 0] as ExpressionSpecification,
-      'line-width': ['interpolate', ['linear'], ['zoom'], 4, 3.6, 10, 6, 15, 10] } }, OVERLAY_BEFORE);
-  m.addLayer({ id: 'compat-line', type: 'line', source: SRC, 'source-layer': sl, layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
-    paint: { 'line-color': colour, 'line-width': width } }, OVERLAY_BEFORE);
-  addPickableLayer('compat-line');
+  const st = statusExpr(baseCode);
+  const layout = { 'line-cap': 'round', 'line-join': 'round', visibility: vis } as const;
+  const casing = { 'line-color': '#101828', 'line-opacity': casingOpacity(st),
+    'line-width': ['interpolate', ['linear'], ['zoom'], 4, 3.6, 10, 6, 15, 10] as ExpressionSpecification };
+  const line = { 'line-color': lineColour(st), 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 2.2, 10, 4, 15, 7] as ExpressionSpecification };
+  const add = (src: string, prefix: string, filter?: FilterSpecification) => {
+    m.addLayer({ id: `${prefix}-casing`, type: 'line', source: src, 'source-layer': sl, layout, paint: casing, ...(filter ? { filter } : {}) }, OVERLAY_BEFORE);
+    m.addLayer({ id: `${prefix}-line`, type: 'line', source: src, 'source-layer': sl, layout, paint: line, ...(filter ? { filter } : {}) }, OVERLAY_BEFORE);
+    addPickableLayer(`${prefix}-line`);
+  };
+  if (!onTT()) {
+    m.addSource(SRC, { type: 'vector', tiles: [sourceTiles()], minzoom: 0, maxzoom: 14 });
+    add(SRC, 'compat');
+    return;
+  }
+  // A TripleTrail tile has a section's IRI in its `iri` property, or, where the tile is
+  // generalised (low zoom, dense areas), only its number as the feature id. One source promotes
+  // the IRI to the feature id; MapLibre then drops the numbers, so a second source over the same
+  // tiles keeps them for the generalised features.
+  m.addSource(SRC, { type: 'vector', tiles: [sourceTiles()], minzoom: 0, maxzoom: 14, promoteId: { [sl]: 'iri' } });
+  m.addSource(SRC_LOW, { type: 'vector', tiles: [sourceTiles()], minzoom: 0, maxzoom: 14 });
+  add(SRC, 'compat', ['has', 'iri']);
+  add(SRC_LOW, 'compat-low', ['!', ['has', 'iri']]);
 }
 
 function updateSource() {
   if (!mapRef) return;
-  const src = mapRef.getSource(SRC) as maplibregl.VectorTileSource | undefined;
-  src?.setTiles([sourceTiles()]);
+  for (const id of [SRC, SRC_LOW]) (mapRef.getSource(id) as maplibregl.VectorTileSource | undefined)?.setTiles([sourceTiles()]);
 }
 
 function setVisible(on: boolean) {
@@ -334,16 +341,36 @@ function applyResult(r: CompatResponse | null) {
   if (r?.version && r.version !== tilesVersion) { tilesVersion = r.version; updateSource(); }
   if (!mapRef) return;
   ensureLayers(mapRef);
-  if (onTT()) {
-    statusByNumber.clear();
-    for (const [iri, c] of statusById) statusByNumber.set(featureNumber(iri), c);
-    paintLayers(mapRef);
-    return;
+  // the most common status is the layers' default; the other sections get a feature state
+  const counts = { green: 0, yellow: 0, red: 0 };
+  for (const c of statusById.values()) counts[c]++;
+  const base = r ? (['green', 'yellow', 'red'] as const).reduce((a, c) => (counts[c] > counts[a] ? c : a)) : null;
+  const code = base ? CODE[base] : -1;
+  if (code !== baseCode) {
+    baseCode = code;
+    const st = statusExpr(code);
+    for (const p of ['compat', 'compat-low']) {
+      if (mapRef.getLayer(`${p}-line`)) mapRef.setPaintProperty(`${p}-line`, 'line-color', lineColour(st));
+      if (mapRef.getLayer(`${p}-casing`)) mapRef.setPaintProperty(`${p}-casing`, 'line-opacity', casingOpacity(st));
+    }
   }
-  mapRef.removeFeatureState({ source: SRC, sourceLayer: 'features' });
+  const sl = sourceLayer();
+  mapRef.removeFeatureState({ source: SRC, sourceLayer: sl });
+  if (mapRef.getSource(SRC_LOW)) mapRef.removeFeatureState({ source: SRC_LOW, sourceLayer: sl });
+  statusByNumber.clear();
   for (const [id, c] of statusById) {
+    if (onTT()) {
+      // the tooltip finds a low-zoom section by its number; two with the same number keep the first colour
+      const n = featureNumber(id);
+      const first = !statusByNumber.has(n);
+      if (first) statusByNumber.set(n, c);
+      if (c === base) continue;
+      mapRef.setFeatureState({ source: SRC, sourceLayer: sl, id }, { s: CODE[c] });
+      if (first) mapRef.setFeatureState({ source: SRC_LOW, sourceLayer: sl, id: n }, { s: CODE[c] });
+      continue;
+    }
     const n = Number(id);
-    if (Number.isFinite(n)) mapRef.setFeatureState({ source: SRC, sourceLayer: 'features', id: n }, { s: CODE[c] });
+    if (c !== base && Number.isFinite(n)) mapRef.setFeatureState({ source: SRC, sourceLayer: sl, id: n }, { s: CODE[c] });
   }
 }
 
