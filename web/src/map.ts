@@ -195,8 +195,16 @@ function drawRank(c: unknown): number {
 }
 
 /** The query state of the map tiles: the app's query plus the classes forced on at every zoom. */
+/** Search text shorter than this leaves the map's tiles unfiltered: one or two letters match
+ *  most of RINF, and each change of the text redraws every tile on screen. */
+const MAP_SEARCH_MIN_CHARS = 3;
+/** Wait this long after the search text changes before the map's tiles follow it, so a word
+ *  being typed doesn't send a round of tiles per letter (TripleTrail draws them a few at a time). */
+const MAP_SEARCH_DELAY_MS = 600;
+
 function tileState(s: AppState = store.get()) {
   const st = queryState(s, false);
+  if (st.q && st.q.length < MAP_SEARCH_MIN_CHARS) delete st.q;
   return s.allZoom.length ? { ...st, all_zoom: s.allZoom } : st;
 }
 
@@ -354,17 +362,31 @@ export function initMap(container: HTMLElement) {
     if (changed(s, prev, 'meta', 'colorBy')) applyStyle(s); // theme / hidden entries: onThemeStyleChange
     if (changed(s, prev, 'orm')) map.setLayoutProperty('orm', 'visibility', s.orm ? 'visible' : 'none');
     if (changed(s, prev, 'qa')) for (const id of QA_LAYERS) setLayout(id, 'visibility', s.qa ? 'visible' : 'none');
-    if (changed(s, prev, 'env', 'classes', 'filters', 'graphs', 'q', 'colorBy', 'allZoom')) refreshData();
+    if (changed(s, prev, 'env', 'classes', 'filters', 'graphs', 'colorBy', 'allZoom')) refreshData();
+    else if (changed(s, prev, 'q')) refreshDataSoon();
   });
   return map;
 }
 
+let tilesUrlNow = '';
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
 /** Point the data source at the current query state. */
 function refreshData() {
+  clearTimeout(refreshTimer);
   const s = store.get();
   if (!s.env) return;
+  const url = api.tilesUrl(tileState(s), s.colorBy);
+  if (url === tilesUrlNow) return; // e.g. a search text still too short for the map
+  tilesUrlNow = url;
   // As soon as the source exists (before 'load'), so no tiles are fetched without an environment.
-  (map.getSource(SRC) as maplibregl.VectorTileSource | undefined)?.setTiles([api.tilesUrl(tileState(s), s.colorBy)]);
+  (map.getSource(SRC) as maplibregl.VectorTileSource | undefined)?.setTiles([url]);
+}
+
+/** refreshData once the search text has stopped changing for MAP_SEARCH_DELAY_MS. */
+function refreshDataSoon() {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(refreshData, MAP_SEARCH_DELAY_MS);
 }
 
 function wireInteraction(container: HTMLElement) {
