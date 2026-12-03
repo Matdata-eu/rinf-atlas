@@ -84,15 +84,13 @@ export function params(st: QueryState, opts: { bbox?: boolean; tiles?: boolean }
   const p = new URLSearchParams();
   for (const c of classesOf(st)) p.append('collection', c);
   for (const [k, f] of Object.entries(st.filters) as [string, FilterValue][]) {
-    // TripleTrail's tiles ignore a shared facet's key (country, infrastructureManager), while
-    // its feature list honours it: tiles get it once per collection.
-    const shared = opts.tiles && !splitKey(k)[0];
-    for (const tk of shared ? classesOf(st).map((c) => `${c}.${k}`) : [ttKey(k)]) {
-      if (Array.isArray(f)) for (const v of f) p.append(tk, termOut(k, v));
-      else {
-        if (f.min != null) p.set(`${tk}.min`, String(f.min));
-        if (f.max != null) p.set(`${tk}.max`, String(f.max));
-      }
+    // A shared facet (country, infrastructureManager) keeps its plain key: TripleTrail's tiles
+    // apply it to each collection that has it since 0.3.4 (tripletrail#733), as its lists do.
+    const tk = ttKey(k);
+    if (Array.isArray(f)) for (const v of f) p.append(tk, termOut(k, v));
+    else {
+      if (f.min != null) p.set(`${tk}.min`, String(f.min));
+      if (f.max != null) p.set(`${tk}.max`, String(f.max));
     }
   }
   for (const g of st.graphs ?? []) p.append('graph', g);
