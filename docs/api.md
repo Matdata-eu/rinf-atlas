@@ -181,9 +181,9 @@ Filters are query parameters: `{collection}.{facet}=value` for a class's own
 facet, a plain `{facet}=value` for a shared one (repeat for OR), ranges as
 `min..max`, plus `q` (search), `bbox` and `graph`. Values within a facet are
 OR-ed, facets AND-ed, and a facet's counts ignore its own selection, as in the
-query state above. Tiles need a shared filter once per collection
-(`{collection}.country=…`; tripletrail#733), so their URLs grow with the number of
-classes; `web/nginx.conf` accepts request lines up to 64 kB.
+query state above. Tiles take a shared filter by its plain key too, once for all their
+collections (TripleTrail 0.3.4, tripletrail#733); `web/nginx.conf` accepts request lines up to
+64 kB for long filters.
 
 Differences with 1.x's `/api/facets` and `/api/search` (removed in 2.0): facet value counts leave
 out features without a position, while the results list includes them; and the
