@@ -381,7 +381,7 @@ the data the app shows or the services it loads at runtime:
   and `THIRD_PARTY_NOTICES.md` (the licences of the libraries compiled into it
   and embedded in its HTML reports, all permissive) ship with it in the image
   under `/usr/share/licenses/shacl-report/`.
-- **TripleTrail**: the `tripletrail` service runs its published 0.3.2 image
+- **TripleTrail**: the `tripletrail` service runs its published 0.3.4 image
   ([TripleTrail](https://github.com/Matdata-eu/tripletrail), Apache-2.0)
   unmodified, and the worker image includes the same binary to validate the
   datasets and convert the facet shapes; its `LICENSE`, `NOTICE` and
