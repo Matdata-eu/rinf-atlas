@@ -52,6 +52,12 @@ test('search finds a station by name', async ({ page, errors: _ }) => {
   expect(n).toBeLessThan(10);
 });
 
+test('search finds an operational point by its code (uopid)', async ({ page, errors: _ }) => {
+  await openApp(page, 'side=results');
+  await page.locator('#q').fill('LUBt-V');
+  await expect(page.locator('#results .result-row').first()).toContainText('Bettembourg-Voyageurs');
+});
+
 test('a result opens its details, which close again', async ({ page, errors: _ }) => {
   await openApp(page, 'q=Bettembourg-Voyageurs&side=results');
   await page.locator('#results .result-row button').filter({ hasText: 'Bettembourg-Voyageurs' }).first().click();
