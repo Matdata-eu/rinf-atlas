@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.0.2",
+    "date": "2026-12-03",
+    "improved": [
+      "Search hits show on the map at every zoom again, now that TripleTrail 0.3.4 draws search-filtered tiles quickly."
+    ]
+  },
+  {
     "version": "2.0.1",
     "date": "2026-12-03",
     "fixed": [
