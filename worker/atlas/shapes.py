@@ -176,6 +176,13 @@ class CompatRule:
     # Rules with the same atlas:anyOf key are alternatives (e.g. ETCS and class B train
     # protection): a track passes them when it passes any one the vehicle has a value for.
     any_of: str | None = None
+    # Rules of one atlas:anyOf group with the same atlas:allOf key make one alternative together:
+    # it passes only when all of them pass (e.g. the ETCS level and the ETCS system
+    # compatibility; class B is the other alternative). Default: the rule on its own.
+    all_of: str | None = None
+    # atlas:unknownValue: track values that say nothing (e.g. ESC "Not Defined"); they count as
+    # no value, and the vehicle cannot pick them.
+    unknown_values: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -502,7 +509,7 @@ def compact_path(path: str) -> str:
 _ORDER = [SH + "path", ATLAS + "characteristic", RDFS + "label", RDFS + "comment", ATLAS + "compareTo",
           ATLAS + "constraint", ATLAS + "appliesTo", ATLAS + "whenMissing", ATLAS + "noneValue",
           ATLAS + "noneFrom", ATLAS + "missingReason", ATLAS + "withoutValue", ATLAS + "withoutLabel",
-          ATLAS + "withoutMatches", ATLAS + "impliedValue", ATLAS + "anyOf", ATLAS + "termValue", SH + "datatype", ATLAS + "unit", SH + "order"]
+          ATLAS + "withoutMatches", ATLAS + "impliedValue", ATLAS + "anyOf", ATLAS + "allOf", ATLAS + "unknownValue", ATLAS + "termValue", SH + "datatype", ATLAS + "unit", SH + "order"]
 
 
 def _turtle_term(st: ox.Store, t, indent: str) -> str:
@@ -832,6 +839,8 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             combine_over=combine_over, combine_by=combine_by, group=r.label(prop, ATLAS + "group"),
             vehicle_default=_number_or_error(vehicle_default, f"compatibility.{key}: atlas:vehicleDefault"),
             length_from=r.lit(prop, ATLAS + "lengthFrom"), any_of=r.lit(prop, ATLAS + "anyOf"),
+            all_of=r.lit(prop, ATLAS + "allOf"),
+            unknown_values=sorted(x for x in (_iri(o) for o in r.objs(prop, ATLAS + "unknownValue")) if x),
             source=rule_turtle(st, node, prop)))
     by_rule = {x.key: x for x in rules}
     for x in rules:
@@ -848,10 +857,13 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
     for x in rules:
         if x.any_of:
             alternatives.setdefault(x.any_of, []).append(x)
+        elif x.all_of:
+            raise ShapeError(f"compatibility.{x.key}: atlas:allOf needs atlas:anyOf")
     for g, xs in alternatives.items():
-        if len(xs) < 2 or len({x.applies_to for x in xs}) > 1 or any(x.constraint == "input" for x in xs):
-            raise ShapeError(f"compatibility: atlas:anyOf {g!r} needs at least two compared rules that apply "
-                             f"to the same class")
+        branches = {x.all_of or x.key for x in xs}
+        if len(branches) < 2 or len({x.applies_to for x in xs}) > 1 or any(x.constraint == "input" for x in xs):
+            raise ShapeError(f"compatibility: atlas:anyOf {g!r} needs at least two alternatives of compared rules "
+                             f"that apply to the same class")
     rules.sort(key=lambda x: (x.order, x.key))
     return CompatSet(track_classes=track_classes, section_class=section_class, rules=rules)
 

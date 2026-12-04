@@ -13,7 +13,9 @@ const TOPICS: Record<string, string> = {
   implied: 'Values implied by other data',
   alias: 'Vehicle values that stand for others',
   filter: 'Rows that apply',
+  together: 'Checked together',
   alternative: 'Alternative systems',
+  unknown: 'Values that say nothing',
   fallback: 'Where the value comes from',
   rollup: 'Colour of the section of line',
   empty: 'Not filled in',
@@ -24,6 +26,8 @@ let opener: HTMLElement | null = null;
 
 const code = (text: string) => h('code', {}, text);
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
+/** The alternative of an any_of group a rule belongs to: its all_of key, or the rule alone. */
+const branch = (r: CompatRule) => r.all_of ?? r.key;
 
 function facts(r: CompatRule, rules: CompatRules | null): HTMLElement {
   const cls = (k: string) => rules?.class_labels?.[k] ?? k;
@@ -43,7 +47,8 @@ function facts(r: CompatRule, rules: CompatRules | null): HTMLElement {
     r.none_from ? row('None from', rules?.rules.find((x) => x.key === r.none_from)?.label ?? r.none_from) : null,
     r.missing_reason ? row('Missing reason', r.missing_reason) : null,
     r.without_value ? row('Without value', r.without_label ?? r.without_value) : null,
-    r.any_of ? row('Alternative to', rules?.rules.filter((x) => x.any_of === r.any_of && x.key !== r.key).map((x) => x.label).join(', ') ?? r.any_of) : null,
+    r.any_of ? row('Alternative to', rules?.rules.filter((x) => x.any_of === r.any_of && branch(x) !== branch(r)).map((x) => x.label).join(', ') ?? r.any_of) : null,
+    r.any_of && r.all_of ? row('Together with', rules?.rules.filter((x) => x.any_of === r.any_of && x.key !== r.key && branch(x) === branch(r)).map((x) => x.label).join(', ') ?? r.all_of) : null,
     r.without_matches?.length ? row('Without matches', (r.without_matches).map((x) =>
       r.values?.find((v) => v.value === x)?.label ?? x.replace(/\/$/, '').split('/').pop()).join(', ')) : null,
     r.section_facets?.length ? row('Section fallback', r.section_facets.join(', ')) : null,

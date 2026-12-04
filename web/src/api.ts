@@ -386,7 +386,12 @@ export interface CompatRule {
   missing_reason?: string | null;
   /** A value meaning "the vehicle does not have the system" (e.g. no ETCS); listed first in values with without: true. */
   without_value?: string | null;
+  /** Rules with the same key are alternatives (e.g. ETCS or class B train protection): the best counts. */
   any_of?: string | null;
+  /** Within an any_of group, rules with the same key make one alternative together (e.g. ETCS level and ESC). */
+  all_of?: string | null;
+  /** Track values that say nothing (e.g. "Not Defined"): they count as no value. */
+  unknown_values?: string[];
   without_label?: string | null;
   /** The track values a vehicle without the system runs on (e.g. no ETCS, level 0, NTC). */
   without_matches?: string[];

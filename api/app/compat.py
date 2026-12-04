@@ -653,9 +653,16 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
                        f"{ml}, and not compatible with a {where} whose values are all others: that {where} "
                        f"requires the system.")
 
-    # alternatives (atlas:anyOf), e.g. ETCS or class B train protection
-    others = [x for x in by_key.values() if rule.get("any_of") and x.get("any_of") == rule["any_of"]
-              and x["key"] != rule["key"]]
+    # alternatives (atlas:anyOf), e.g. ETCS or class B train protection; the rules of one
+    # alternative (atlas:allOf), e.g. the ETCS level and the ETCS system compatibility
+    branch = lambda x: x.get("all_of") or x["key"]  # noqa: E731
+    group = [x for x in by_key.values() if rule.get("any_of") and x.get("any_of") == rule["any_of"]]
+    partners = [x for x in group if x["key"] != rule["key"] and branch(x) == branch(rule)]
+    others = [x for x in group if branch(x) != branch(rule)]
+    if partners:
+        pl = _join([_quote(x.get("label") or x["key"]) for x in partners], "and")
+        say("together", f"Checked together with {pl}: a {where} counts as compatible through this system only "
+                        f"when the vehicle matches on all of them.")
     if others:
         ol = _join([_quote(x.get("label") or x["key"]) for x in others], "or")
         say("alternative", f"An alternative to {ol}: a {where} where the vehicle is compatible through {ol} "
@@ -664,6 +671,9 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
                            + (f", and not {_quote(rule.get('without_label') or 'the without value')}: a vehicle "
                               f"without the system is still checked on it on its own." if rule.get("without_value")
                               else "."))
+    if rule.get("unknown_values"):
+        ul = _join([_quote(labels.get(x) or _local_name(x)) for x in rule["unknown_values"]], "or")
+        say("unknown", f"A {where} value {ul} says nothing about the {where}: it counts as no value.")
 
     # where the value is looked up, and how results make the section's colour
     if track:

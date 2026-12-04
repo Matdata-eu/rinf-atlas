@@ -69,6 +69,12 @@
 #                      one of them the vehicle has a value for (the best result
 #                      of the group counts). A rule whose atlas:withoutValue the
 #                      vehicle picked is no alternative: it is checked on its own
+#   atlas:allOf        with atlas:anyOf: rules with the same key make one
+#                      alternative together, passed only when all of them pass
+#                      (e.g. the ETCS level and the ETCS system compatibility;
+#                      class B train protection is the other alternative)
+#   atlas:unknownValue a track value that says nothing (e.g. "Not Defined"): it
+#                      counts as no value, and a vehicle cannot pick it
 #
 # More constraints (atlas:constraint):
 #   atlas:requires     a boolean facet saying the track requires something the
@@ -297,9 +303,26 @@ shape:vehicle-compatibility
         # a vehicle with ETCS and a class B system runs where the track has
         # either: the train protection rules are alternatives
         atlas:anyOf "trainProtection" ;
+        atlas:allOf "etcs" ;
         atlas:combineOver atlas:LeadingCab ;
         atlas:group "Signalling" ;
         sh:order 70 ;
+    ] ;
+    sh:property [
+        sh:path era:etcsSystemCompatibility ;
+        atlas:characteristic "etcsSystemCompatibility" ;
+        rdfs:label "ETCS system compatibility (ESC)" ;
+        rdfs:comment "ESC checks the vehicle has passed (TSI OPE Appendix D1). Where the vehicle uses ETCS, the track's ESC must be one of them as well as its ETCS level; class B train protection stays the alternative." ;
+        atlas:compareTo "etcs.etcsSystemCompatibility" ;
+        atlas:constraint sh:hasValue ;
+        # ESC "Not Defined" says nothing about the track
+        atlas:unknownValue <http://data.europa.eu/949/concepts/etcs-system-compatibilities/10> ;
+        # one alternative with the ETCS level: ETCS counts only when both match
+        atlas:anyOf "trainProtection" ;
+        atlas:allOf "etcs" ;
+        atlas:combineOver atlas:LeadingCab ;
+        atlas:group "Signalling" ;
+        sh:order 75 ;
     ] ;
     sh:property [
         sh:path era:protectionLegacySystem ;
@@ -327,6 +350,47 @@ shape:vehicle-compatibility
         ] ;
         atlas:group "Signalling" ;
         sh:order 90 ;
+    ] ;
+    sh:property [
+        sh:path era:voiceRadioCompatible ;
+        atlas:characteristic "voiceRadioCompatible" ;
+        rdfs:label "Radio system compatibility, voice (RSC)" ;
+        rdfs:comment "GSM-R voice RSC checks the vehicle has passed (TSI OPE Appendix D1); the track must have one of them, or one of the vehicle's class B radio systems." ;
+        atlas:compareTo "voiceRadioCompatible" ;
+        atlas:constraint sh:hasValue ;
+        atlas:unknownValue <http://data.europa.eu/949/concepts/radio-system-compatibilities-voice/10> ;
+        # GSM-R (voice and data RSC together) or a class B radio
+        atlas:anyOf "radio" ;
+        atlas:allOf "gsmr" ;
+        atlas:combineOver atlas:LeadingCab ;
+        atlas:group "Signalling" ;
+        sh:order 92 ;
+    ] ;
+    sh:property [
+        sh:path era:dataRadioCompatible ;
+        atlas:characteristic "dataRadioCompatible" ;
+        rdfs:label "Radio system compatibility, data (RSC)" ;
+        rdfs:comment "GSM-R data RSC checks the vehicle has passed, for ETCS level 2 or 3 (TSI OPE Appendix D1). Leave empty for a vehicle without ETCS data radio." ;
+        atlas:compareTo "dataRadioCompatible" ;
+        atlas:constraint sh:hasValue ;
+        atlas:unknownValue <http://data.europa.eu/949/concepts/radio-system-compatibilities-data/10> ;
+        atlas:anyOf "radio" ;
+        atlas:allOf "gsmr" ;
+        atlas:combineOver atlas:LeadingCab ;
+        atlas:group "Signalling" ;
+        sh:order 94 ;
+    ] ;
+    sh:property [
+        sh:path era:legacyRadioSystem ;
+        atlas:characteristic "legacyRadioSystem" ;
+        rdfs:label "Class B radio" ;
+        rdfs:comment "Class B or other radio systems fitted (TSI OPE Appendix D1); the track must have one of them, or the vehicle's GSM-R radio system compatibility." ;
+        atlas:compareTo "legacyRadioSystem" ;
+        atlas:constraint sh:hasValue ;
+        atlas:anyOf "radio" ;
+        atlas:combineOver atlas:LeadingCab ;
+        atlas:group "Signalling" ;
+        sh:order 96 ;
     ] ;
     sh:property [
         sh:path era:compatibleWithLineCategory ;
