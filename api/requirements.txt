@@ -1,6 +1,6 @@
 fastapi==0.165.0
 # 1.46.0 changed get_logger(), which fastapi 0.165 telemetry calls: every request fails
-opentelemetry-api==1.45.0
+opentelemetry-api==1.45.2
 uvicorn[standard]==0.54.0
 httpx==0.28.1
 PyYAML==6.0.4
