@@ -181,6 +181,13 @@ def test_explain(client):
     t2 = by["http://ex/T2"]["minimumContactWireHeight"]
     assert t2["result"] == "fail" and t2["note"] == "No contact line"
     assert by["http://ex/T2"]["wheelSetGauge"]["result"] == "ok"
+    # T1 allows 160 km/h: a 200 km/h train is checked against the C2 row there
+    lc = C + "load-capability-line-categories/C2"
+    e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1",
+                                                        "profile": {"lineCategory": [lc], "maxSpeed": 200}}).json()
+    t1 = {x["key"]: x for t in e["tracks"] if t["iri"] == "http://ex/T1" for x in t["results"]}["lineCategory"]
+    assert t1["result"] == "ok"
+    assert t1["note"] == "The rows for a speed of 160 (the track's maximum permitted speed) apply"
     assert client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/none",
                                                            "profile": {"wheelSetGauge": [STD]}}).status_code == 404
 
@@ -224,6 +231,44 @@ def test_record_row_at_the_vehicle_speed():
     assert _run({"raisedPantographs": 2, "maxSpeed": 160}, f) == {"raisedPantographs": 2}  # the 200 row: 1
     assert _run({"raisedPantographs": 1, "maxSpeed": 250}, f) == {"raisedPantographs": 1}  # no row covers it
     assert _run({"raisedPantographs": 2}, f) == {"raisedPantographs": 1}  # some rows allow it
+
+
+def test_rows_are_selected_at_the_track_speed_when_lower():
+    from app2.compat2 import Rec
+    rows = [Rec(speed=120, number=2, distance=20), Rec(speed=200, number=1, distance=200)]
+    f = {"trackRaisedPantographsDistanceAndSpeed": rows}
+    # a 200 km/h train runs at most 110 here: the 120 row applies, not the 200 one
+    assert _run({"raisedPantographs": 2, "maxSpeed": 200}, {**f, "maximumPermittedSpeed": [110]}) == {"raisedPantographs": 0}
+    assert _run({"raisedPantographs": 2, "maxSpeed": 200}, f) == {"raisedPantographs": 2}
+    # a track without a speed takes its section's
+    assert _run({"raisedPantographs": 2, "maxSpeed": 200}, f, {"maximumPermittedSpeed": [110]}) == {"raisedPantographs": 0}
+    d4 = C + "load-capability-line-categories/90"  # D4: 22.5 t, 8.0 t/m
+    lc = {"trackLoadCapability": [Rec(category=d4, speed=110)], "trackLoadCapability.loadCapabilityLineCategory": [d4]}
+    profile = {"lineCategory": [d4], "axleLoad": 22.5, "massPerMetre": 8.0, "maxSpeed": 160}
+    assert _run(profile, {**lc, "maximumPermittedSpeed": [110]}) == {"lineCategory": 0, "axleLoad": 0, "massPerMetre": 0}
+
+
+def test_compatible_up_to_a_slower_row():
+    from app2 import compat2 as c2
+    from app2.compat2 import Rec
+    f = {"trackRaisedPantographsDistanceAndSpeed": [Rec(speed=160, number=2, distance=150), Rec(speed=100, number=3, distance=100)]}
+    # no row reaches 200: a slower one allows 2 pantographs, so it runs there slower (unknown)
+    assert _run({"raisedPantographs": 2, "maxSpeed": 200}, f) == {"raisedPantographs": 1}
+    assert _run({"raisedPantographs": 3, "maxSpeed": 200}, f) == {"raisedPantographs": 1}
+    # no slower row allows 4 either: not compatible
+    assert _run({"raisedPantographs": 4, "maxSpeed": 200}, f) == {"raisedPantographs": 2}
+    rules = _defs()["compat"]["rules"]
+    (ch,), _ = c2.compile_profile(rules, {"raisedPantographs": 3, "maxSpeed": 200})
+    x = c2.Feat({**f, "maximumPermittedSpeed": [180]})
+    assert ch.note(x) == "Compatible up to 100: no row covers a speed of 180 (the track's maximum permitted speed)"
+    (ch,), _ = c2.compile_profile(rules, {"raisedPantographs": 2, "maxSpeed": 140})
+    assert ch.note(x) == "The row for a speed up to 160 applies (at 140)"
+    d4, c2_ = C + "load-capability-line-categories/90", C + "load-capability-line-categories/40"  # D4, C2
+    lc = {"trackLoadCapability": [Rec(category=d4, speed=100), Rec(category=c2_, speed=160)],
+          "trackLoadCapability.loadCapabilityLineCategory": [d4, c2_]}
+    assert _run({"lineCategory": [d4], "maxSpeed": 200}, lc) == {"lineCategory": 1}  # D4 up to 100
+    assert _run({"axleLoad": 25.0, "maxSpeed": 200}, lc) == {"axleLoad": 2}  # no category allows 25 t
+    assert _run({"lineCategory": [d4], "maxSpeed": 120}, lc) == {"lineCategory": 2}  # C2 at 120
 
 
 def test_braking_distance():

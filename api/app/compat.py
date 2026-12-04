@@ -467,6 +467,23 @@ def _quote(text: str) -> str:
     return f"“{text}”"
 
 
+def _capped(sel: dict, flabel: dict, where: str) -> str:
+    """How atlas:speedFacet caps the select value, for explain_rule."""
+    caps = sel.get("cap_facets") or []
+    if not caps:
+        return ""
+    return (f", or the {where}'s highest {_join([_quote(flabel.get(x, x)) for x in caps], 'or')} when that is lower, "
+            f"as a train never runs faster than the {where} allows")
+
+
+def _slower(sel: dict, where: str) -> str:
+    """What happens when no row reaches the select value, for explain_rule."""
+    f = sel["field"]
+    return (f"When no row of the {where} reaches that {f}, the rows for a lower {f} are tried: the {where} is "
+            f"unknown, compatible up to the highest {f} at which the vehicle is allowed, or not compatible when "
+            f"none allows it (requirements are no looser at a higher {f}).")
+
+
 def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], section_class: str,
                  labels: dict[str, str] | None = None, class_labels: dict[str, str] | None = None) -> dict:
     """How a rule is checked, in plain language, built from its annotations only (so it
@@ -531,9 +548,9 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         if sel:
             sc = by_key.get(sel["characteristic"]) or {"label": sel["characteristic"]}
             which = (f"The row that applies is the one for the lowest {_quote(sel['field'])} at least the vehicle's "
-                     f"{_quote(sc.get('label') or sel['characteristic'])} (a row without one applies at any "
-                     f"{sel['field']}); without that value, every row must allow the vehicle and the result is "
-                     f"unknown when only some do. ")
+                     f"{_quote(sc.get('label') or sel['characteristic'])}{_capped(sel, flabel, where)}; a row without "
+                     f"one applies at any {sel['field']}. Without that value, every row must allow the vehicle and "
+                     f"the result is unknown when only some do. {_slower(sel, where)} ")
         else:
             which = "Every row must allow the vehicle. "
         say("compare", f"{names} holds rows. {which}In that row {_join(fields)}; a value the row or the vehicle "
@@ -620,8 +637,8 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         sc = by_key.get(rf["select"]["characteristic"]) or {"label": rf["select"]["characteristic"]}
         say("filter", f"When the vehicle's {_quote(sc.get('label') or rf['select']['characteristic'])} is filled in, "
                       f"only the {_quote(rf['field'])} values of the rows of {_quote(flabel.get(rf['facet'], rf['facet']))} whose "
-                      f"{_quote(rf['select']['field'])} is at least that value count (a row without one counts at "
-                      f"any {rf['select']['field']}).")
+                      f"{_quote(rf['select']['field'])} is at least that value{_capped(rf['select'], flabel, where)}, "
+                      f"count; a row without one counts at any {rf['select']['field']}. {_slower(rf['select'], where)}")
 
     # the vehicle's "without" option (e.g. no ETCS installed)
     if rule.get("without_value"):
