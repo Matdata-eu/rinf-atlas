@@ -269,6 +269,10 @@ def test_compatible_up_to_a_slower_row():
     assert _run({"lineCategory": [d4], "maxSpeed": 200}, lc) == {"lineCategory": 1}  # D4 up to 100
     assert _run({"axleLoad": 25.0, "maxSpeed": 200}, lc) == {"axleLoad": 2}  # no category allows 25 t
     assert _run({"lineCategory": [d4], "maxSpeed": 120}, lc) == {"lineCategory": 2}  # C2 at 120
+    # a track without rows has none to name, also when its speed caps the vehicle's
+    (ch,), _ = c2.compile_profile(rules, {"lineCategory": [d4], "maxSpeed": 160})
+    assert ch.note(c2.Feat({"maximumPermittedSpeed": [110]})) is None
+    assert ch.note(c2.Feat({**lc, "maximumPermittedSpeed": [110]})) == "The rows for a speed of 110 (the track's maximum permitted speed) apply"
 
 
 def test_braking_distance():
