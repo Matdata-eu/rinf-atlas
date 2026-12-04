@@ -197,3 +197,17 @@ def test_replace_graph_loads_an_invalid_iri_leniently(tmp_path):
     s = ox.Store()
     mirror.replace_graph(s, "http://ex/g", src)
     assert len(list(s.quads_for_pattern(None, None, None, ox.NamedNode("http://ex/g")))) == 2
+
+
+def test_replace_graph_drops_a_huge_literal_when_loading_leniently(tmp_path):
+    # the lenient parser refuses a value over 16 MB, which the strict loader takes
+    src = tmp_path / "g.nt"
+    big = '<http://ex/big> <http://ex/p> "' + "x" * (17 << 20) + '" .\n'
+    src.write_text('<http://ex/a> <http://ex/p> "x" .\n' + big)
+    s, g = ox.Store(), ox.NamedNode("http://ex/g")
+    mirror.replace_graph(s, "http://ex/g", src)
+    assert len(list(s.quads_for_pattern(None, None, None, g))) == 2
+    with src.open("a") as f:
+        f.write('<http://ex/a b> <http://ex/p> "y" .\n')
+    mirror.replace_graph(s, "http://ex/g", src)
+    assert {q.subject.value for q in s.quads_for_pattern(None, None, None, g)} == {"http://ex/a", "http://ex/a b"}

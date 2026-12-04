@@ -51,11 +51,24 @@ def replace_graph(s: ox.Store, graph: str, ntriples: Path) -> None:
             # and add the triples to the graph.
             log.warning("%s: strict load failed (%s); loading leniently", graph, e)
             clear_graph(s, g)
-            s.bulk_extend(ox.Quad(t.subject, t.predicate, t.object, g)
-                          for t in ox.parse(path=str(src), format=ox.RdfFormat.N_TRIPLES, lenient=True))
+            try:
+                _extend_lenient(s, g, src)
+            except MemoryError:
+                # The lenient parser has a 16 MB buffer, unlike the loader (seen: digital
+                # schematic overviews as huge WKT strings). Drop such triples and retry.
+                clear_graph(s, g)
+                if src != ntriples:
+                    src.unlink(missing_ok=True)
+                src = prepare(ntriples, graph, drop_long=True)
+                _extend_lenient(s, g, src)
     finally:
         if src != ntriples:
             src.unlink(missing_ok=True)
+
+
+def _extend_lenient(s: ox.Store, g: ox.NamedNode, src: Path) -> None:
+    s.bulk_extend(ox.Quad(t.subject, t.predicate, t.object, g)
+                  for t in ox.parse(path=str(src), format=ox.RdfFormat.N_TRIPLES, lenient=True))
 
 
 MAX_LINE = 1 << 20  # triples longer than 1 MB are dropped with drop_long=True
