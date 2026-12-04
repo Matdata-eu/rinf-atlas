@@ -12,6 +12,7 @@ import { hasPrivacy, PRIVACY_URL } from './privacy';
 import { isDark, onThemeChange } from './theme';
 import { isApplyingUrl } from './url';
 import { casingColor, describeValue, onThemeStyleChange, themeStyle } from './thematic';
+import { queuedTiles } from './tile-queue';
 
 
 const SRC = 'rinf';
@@ -215,7 +216,7 @@ const NO_TILES = 'data:application/x-protobuf;base64,';
 
 function sourceSpec(): maplibregl.SourceSpecification {
   const s = store.get();
-  return { type: 'vector', tiles: [s.env && s.meta ? api.tilesUrl(tileState(s), s.colorBy) : NO_TILES], minzoom: 0, maxzoom: 14 };
+  return { type: 'vector', tiles: [s.env && s.meta ? queuedTiles(api.tilesUrl(tileState(s), s.colorBy)) : NO_TILES], minzoom: 0, maxzoom: 14 };
 }
 
 type RasterPaintKey = 'raster-brightness-max' | 'raster-saturation' | 'raster-contrast';
@@ -395,7 +396,7 @@ function refreshData() {
   const src = map.getSource(SRC) as maplibregl.VectorTileSource | undefined;
   if (!src) return;
   tilesUrlNow = url;
-  src.setTiles([url]);
+  src.setTiles([queuedTiles(url)]);
 }
 
 let searchZoom: AbortController | undefined;
