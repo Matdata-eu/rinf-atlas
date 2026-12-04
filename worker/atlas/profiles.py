@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import pyoxigraph as ox
+import tripletrail as ox
 
 from .resolve import INFRA_ELEMENT, Lit, Node, Ref
 from .shapes import ATLAS, RDF, RDFS, SH, XSD, ShapeError, _iri, _Reader

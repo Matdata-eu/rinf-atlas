@@ -3,8 +3,8 @@ read, and, when the `tripletrail` command is installed, the same results as atla
 import os
 import shutil
 
-import pyoxigraph as ox
 import pytest
+import tripletrail as ox
 from atlas import quality, shacl, tt_shacl
 from test_quality import ONTO, SHAPES, G, _results, _store, _validate
 

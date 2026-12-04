@@ -9,8 +9,8 @@ import json
 from pathlib import Path
 
 import httpx
-import pyoxigraph as ox
 import pytest
+import tripletrail as ox
 from atlas.eratv import convert as cv
 from atlas.eratv import vocab as vb
 from atlas.eratv.client import CaptchaRequired, Client, internal_id_from_view, parse_list

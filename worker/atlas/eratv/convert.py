@@ -33,7 +33,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 
-import pyoxigraph as ox
+import tripletrail as ox
 
 from .parse import Param, Record
 from .vocab import (

@@ -26,7 +26,7 @@ from collections import defaultdict
 from itertools import chain, groupby
 from pathlib import Path
 
-import pyoxigraph as ox
+import tripletrail as ox
 
 from .shacl import (
     RDF,

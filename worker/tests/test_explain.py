@@ -3,8 +3,8 @@ Turtle and compared facets the worker publishes for it. No database."""
 import sys
 from pathlib import Path
 
-import pyoxigraph as ox
 import pytest
+import tripletrail as ox
 from atlas.shapes import load_shapes
 
 ROOT = Path(__file__).resolve().parents[2]

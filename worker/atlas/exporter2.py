@@ -9,7 +9,7 @@ map API parameters (the query state, as web/src/tt.ts sends it). This worker cla
    the selected ones: TripleTrail's own geometry, derived
    geometry included. Selected features without geometry follow without it;
 3. resolves every element from the dataset's SPARQL endpoint (atlas.resolve over `TTStore`, a
-   pyoxigraph-like front for SPARQL over HTTP: each provider graph as the default graph);
+   Store-like front for SPARQL over HTTP: each provider graph as the default graph);
 4. writes the format with atlas.exporter's writers, keeping the record's progress current; a
    record the api marked `cancelled` stops the job at its next batch.
 
@@ -33,7 +33,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import unquote
 
 import httpx
-import pyoxigraph as ox
+import tripletrail as ox
 
 from .config import Settings
 from .exporter import (
@@ -61,13 +61,13 @@ SKOS_PREF = "http://www.w3.org/2004/02/skos/core#prefLabel"
 PROFILES_KEY = "export-profiles"
 
 
-# --- SPARQL over HTTP, as a pyoxigraph Store for atlas.resolve ------------------------------------
+# --- SPARQL over HTTP, as a tripletrail Store for atlas.resolve ------------------------------------
 
 class TTStore:
-    """`query()` as pyoxigraph's Store has it, on one TripleTrail dataset: `default_graph` becomes
+    """`query()` as the tripletrail Store has it, on one TripleTrail dataset: `default_graph` becomes
     the protocol's default-graph-uri; without it the default graph is the server's union.
 
-    Results come as XML: pyoxigraph's JSON (and TSV) results parser refuses a value over 16 MB,
+    Results come as XML: the JSON (and TSV) results parser refuses a value over 16 MB,
     and RINF PROD has era:digitalSchematicOverview literals of up to 24 MB."""
 
     def __init__(self, base: str, dataset: str, http: httpx.Client):

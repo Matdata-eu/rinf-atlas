@@ -5,7 +5,7 @@ description = "RINF Atlas worker: fills TripleTrail with ERA's RINF graphs, vali
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
-    "pyoxigraph==0.5.13",
+    "tripletrail==0.3.4",
     "httpx==0.28.1",
     "PyYAML==6.0.4",
     "XlsxWriter==3.3.4",

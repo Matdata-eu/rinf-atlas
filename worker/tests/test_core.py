@@ -1,8 +1,8 @@
 """Unit tests that need no database or network: `python -m pytest worker/tests`."""
 from pathlib import Path
 
-import pyoxigraph as ox
 import pytest
+import tripletrail as ox
 from atlas import mirror
 from atlas.era import Published
 from atlas.ingest import fingerprint as _fingerprint
@@ -189,3 +189,11 @@ def test_draw_order():
     assert len(shipped) == len(set(shipped)) == len(DRAWN)
     # Without atlas:drawOrder: below the classes that have one, earlier in the list on top.
     assert draw["paid-up-to"] == -200 < draw["section-of-line"]
+
+
+def test_replace_graph_loads_an_invalid_iri_leniently(tmp_path):
+    src = tmp_path / "g.nt"
+    src.write_text('<http://ex/a> <http://ex/p> "x" .\n<http://ex/a b> <http://ex/p> "y" .\n')
+    s = ox.Store()
+    mirror.replace_graph(s, "http://ex/g", src)
+    assert len(list(s.quads_for_pattern(None, None, None, ox.NamedNode("http://ex/g")))) == 2

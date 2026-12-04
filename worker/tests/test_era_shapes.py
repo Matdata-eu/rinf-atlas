@@ -2,8 +2,8 @@
 from types import SimpleNamespace
 
 import httpx
-import pyoxigraph as ox
 import pytest
+import tripletrail as ox
 from atlas import config, era_shapes, quality, shacl
 
 SHAPES = """

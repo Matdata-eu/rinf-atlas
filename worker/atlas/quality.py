@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-import pyoxigraph as ox
+import tripletrail as ox
 
 from . import shacl, tt_shacl
 from .config import Env, Quality, Settings

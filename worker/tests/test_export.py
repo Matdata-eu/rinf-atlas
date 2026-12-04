@@ -3,8 +3,8 @@ import gzip
 import json
 from pathlib import Path
 
-import pyoxigraph as ox
 import pytest
+import tripletrail as ox
 from atlas import rdfout
 from atlas.exporter import LONG_HEADER, _long_rows
 from atlas.mirror import prepare
