@@ -369,7 +369,8 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Ch
             sv = profile.get(b["speed_from"]) if b.get("speed_from") else None
             speed = f"LEAST({_num_sql(_number(sv, b['speed_from']))}, coalesce({vmax}, 'Infinity'::numeric))" if not is_empty(sv) else vmax
             speed_p = spd_p
-            dist = f"(power(({speed}) / 3.6, 2) / (2 * {_num_sql(dec)}))"
+            resp = braking_response(r, profile)
+            dist = f"(({speed}) / 3.6 * {_num_sql(resp)} + power(({speed}) / 3.6, 2) / (2 * {_num_sql(dec)}))"
             caveat, caveat_p = "false", []
             if b.get("caveat_facets"):
                 cv, caveat_p = _pooled(b["caveat_facets"], alias, set())
@@ -378,7 +379,7 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Ch
                    f"WHEN {speed} IS NULL OR {speed} = 'Infinity'::numeric THEN {UNKNOWN} "
                    f"WHEN EXISTS (SELECT 1 FROM jsonb_array_elements({own}) e(x) WHERE jsonb_typeof(e.x) = 'number' "
                    f"AND (e.x)::numeric < {dist}) THEN {FAIL} ELSE {OK} END")
-            add(sql, head_p + caveat_p + speed_p + speed_p + own_p + speed_p)
+            add(sql, head_p + caveat_p + speed_p + speed_p + own_p + speed_p + speed_p)
             continue
         if c in _VIOLATION and r.get("term_values"):
             ok = sorted(allowed[tuple(sorted(r["facets"]))])
@@ -432,6 +433,26 @@ PREFIXES = {"era": "http://data.europa.eu/949/", "sh": "http://www.w3.org/ns/sha
             "atlas": "https://rinf-atlas.matdata.eu/ns#", "xsd": "http://www.w3.org/2001/XMLSchema#",
             "rdfs": "http://www.w3.org/2000/01/rdf-schema#"}
 # QUDT unit keys (atlas:unit) as written after a number; mirrors web/src/state.ts
+def braking_distance(speed: float, dec: float, response: float = 0.0) -> float:
+    """Metres from `speed` km/h to a stop at a mean deceleration `dec` m/s², the speed kept for
+    `response` s while the brakes apply: v·t + v² / 2a."""
+    v = speed / 3.6
+    return v * response + v * v / (2 * dec)
+
+
+def braking_speed(dist: float, dec: float, response: float = 0.0) -> float:
+    """The highest speed (km/h) that stops within `dist` metres (braking_distance solved for v)."""
+    return 3.6 * dec * (math.sqrt(response * response + 2 * dist / dec) - response)
+
+
+def braking_response(rule: dict, profile: dict[str, Any]) -> float:
+    """The brake response time of the profile for a braking rule (its default when not filled in)."""
+    b = rule.get("braking") or {}
+    rf = b.get("response_from")
+    rv = profile.get(rf) if rf else None
+    return float(b.get("response_default") or 0.0) if is_empty(rv) else _number(rv, rf)
+
+
 UNITS = {"M": "m", "KiloM": "km", "MilliM": "mm", "CentiM": "cm", "M2": "m²", "KiloM-PER-HR": "km/h",
          "M-PER-SEC": "m/s", "M-PER-SEC2": "m/s²", "MilliM-PER-M": "mm/m", "V": "V", "KiloV": "kV", "A": "A",
          "TONNE": "t", "TONNE-PER-M": "t/m", "KiloGM": "kg", "DEG": "°", "SEC": "s", "HZ": "Hz", "W": "W", "KiloW": "kW", "PERCENT": "%"}
@@ -562,8 +583,13 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         speed = (f"the lower of the vehicle's {_quote(sf.get('label') or sf['key'])} and the {where}'s highest {spd}"
                  if sf else f"the {where}'s highest {spd}")
         cav = _join([_quote(flabel.get(x, x)) for x in b.get("caveat_facets") or []], "or")
-        say("compare", f"The braking distance is worked out from {speed} at {own} (speed² / 2 × deceleration, "
-                       f"speed in m/s). Every {names} value on the {where} must be at least that distance. Without a "
+        rf = by_key.get(b.get("response_from") or "")
+        resp = (f"plus the distance run during the {_quote(rf.get('label') or rf['key'])} ({b.get('response_default') or 0:g} s "
+                f"when not filled in) at that speed, " if rf else "")
+        say("compare", f"The braking distance is estimated from {speed} at {own} (speed² / 2 × deceleration, "
+                       f"{resp}speed in m/s). Every {names} value on the {where} must be at least that distance. "
+                       f"It is an estimate: it does not take the gradient or the vehicle's declared stopping "
+                       f"distances into account, so a compatible result is compatible on this estimate. Without a "
                        f"speed the result is unknown." + (f" A {where} whose {cav} is true is unknown: its "
                                                          f"infrastructure manager has more requirements." if cav else ""))
     elif c == "hasValue":
@@ -908,8 +934,13 @@ def check_note(rule: dict, row: dict, profile: dict[str, Any], vals: list, raw: 
         if not cand:
             return "No speed to work out the braking distance from"
         v = min(cand)
-        d = (v / 3.6) ** 2 / (2 * _number(profile[rule["key"]], rule["key"]))
-        return f"Braking distance from {v:g} km/h: {d:.0f} m"
+        dec, t = _number(profile[rule["key"]], rule["key"]), braking_response(rule, profile)
+        d = braking_distance(v, dec, t)
+        est = f"Estimated braking distance from {v:g} km/h: {d:.0f} m ({t:g} s response time)"
+        limits = _numbers(vals)
+        if limits and min(limits) < d:
+            return f"{est}; the track allows {min(limits):g} m, met up to {braking_speed(min(limits), dec, t):.0f} km/h"
+        return f"{est}: compatible on this estimate" if limits else est
     if c == "record" and vals:
         sel = rule["record"].get("select")
         spd = profile.get(sel["characteristic"]) if sel else None

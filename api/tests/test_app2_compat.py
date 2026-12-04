@@ -375,10 +375,23 @@ def test_compatible_up_to_a_slower_row():
 
 def test_braking_distance():
     f = {"maximumBrakingDistance": [1000], "maximumPermittedSpeed": [160]}
-    assert _run({"brakingDeceleration": 1.0}, f) == {"brakingDeceleration": 0}  # 988 m
-    assert _run({"brakingDeceleration": 0.9}, f) == {"brakingDeceleration": 2}  # 1097 m
+    now = {"brakeResponseTime": 0}
+    assert _run({"brakingDeceleration": 1.0, **now}, f) == {"brakingDeceleration": 0}  # 988 m
+    assert _run({"brakingDeceleration": 0.9, **now}, f) == {"brakingDeceleration": 2}  # 1097 m
+    # the train keeps its speed while the brakes apply: 2 s when not filled in (+89 m)
+    assert _run({"brakingDeceleration": 1.0}, f) == {"brakingDeceleration": 2}  # 1077 m
+    assert _run({"brakingDeceleration": 1.1, "brakeResponseTime": 1}, f) == {"brakingDeceleration": 0}  # 942 m
     assert _run({"brakingDeceleration": 0.9, "maxSpeed": 120}, f) == {"brakingDeceleration": 0}
     assert _run({"brakingDeceleration": 0.9}, {**f, "hasAdditionalBrakingInformation": [True]}) == {"brakingDeceleration": 1}
+    # the note: an estimate, and the speed at which the train meets the distance
+    from app import compat as cx
+    rules = {r["key"]: r for r in _defs()["compat"]["rules"]}
+    note = cx.check_note(rules["brakingDeceleration"], {"facets": f}, {"brakingDeceleration": 1.0}, [1000], 2, rules)
+    assert note == ("Estimated braking distance from 160 km/h: 1077 m (2 s response time); "
+                    "the track allows 1000 m, met up to 154 km/h")
+    assert cx.braking_distance(cx.braking_speed(1000, 1.0, 2), 1.0, 2) == pytest.approx(1000)
+    note = cx.check_note(rules["brakingDeceleration"], {"facets": f}, {"brakingDeceleration": 1.2}, [1000], 0, rules)
+    assert note.endswith(": compatible on this estimate")
 
 
 def test_requires_and_line_category():

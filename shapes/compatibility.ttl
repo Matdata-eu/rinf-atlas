@@ -98,7 +98,9 @@
 #                      Without the vehicle's value every row must allow it
 #                      (some rows: unknown)
 #   atlas:brakingDistance  the number is a mean deceleration a (m/s²): the
-#                      braking distance (v/3.6)²/2a from v = the lower of the
+#                      braking distance v·t + v²/2a (v in m/s, t the
+#                      atlas:responseFrom characteristic, else atlas:responseDefault
+#                      seconds) from v = the lower of the
 #                      highest atlas:speedFacet value of the track and the
 #                      vehicle's atlas:speedFrom characteristic must not exceed
 #                      the compared facet. A track whose boolean
@@ -557,11 +559,15 @@ shape:vehicle-compatibility
         sh:path era:maximumAverageDeceleration ;
         atlas:characteristic "brakingDeceleration" ;
         rdfs:label "Mean braking deceleration" ;
-        rdfs:comment "Mean deceleration of the train in a full service brake application (m/s²). The braking distance from the line speed (or the train's maximum speed, if lower) must not exceed the track's maximum braking distance." ;
+        rdfs:comment "Mean deceleration of the train in a full service brake application (m/s²). The estimated braking distance from the line speed (or the train's maximum speed, if lower), including the brake response time, must not exceed the track's maximum braking distance. An estimate: gradients and declared stopping distances are not taken into account." ;
         atlas:constraint atlas:brakingDistance ;
         atlas:compareTo "maximumBrakingDistance" ;
         atlas:speedFacet "maximumPermittedSpeed" ;
         atlas:speedFrom "maxSpeed" ;
+        # the train keeps its speed while the brakes apply: v·t is added (2 s when not filled
+        # in, the low end for passenger brakes)
+        atlas:responseFrom "brakeResponseTime" ;
+        atlas:responseDefault 2 ;
         # the IM publishes more braking requirements: the result is unknown, not compatible
         atlas:caveatFacet "hasAdditionalBrakingInformation" ;
         # braking is a property of the whole train: entered for the train, not per vehicle
@@ -570,6 +576,19 @@ shape:vehicle-compatibility
         atlas:unit "M-PER-SEC2" ;
         atlas:group "Speed and braking" ;
         sh:order 210 ;
+    ] ;
+    sh:property [
+        # ERA has no vehicle type property for it
+        sh:path atlas:brakeResponseTime ;
+        atlas:characteristic "brakeResponseTime" ;
+        rdfs:label "Brake response time" ;
+        rdfs:comment "Equivalent response time of the train's brakes (s): it keeps its speed this long before the mean deceleration applies. Read by the braking check; 2 s when empty, the low end for passenger trains (long freight trains in G mode take far more)." ;
+        atlas:input true ;
+        atlas:combineOver atlas:Train ;
+        sh:datatype xsd:double ;
+        atlas:unit "SEC" ;
+        atlas:group "Speed and braking" ;
+        sh:order 215 ;
     ] ;
     sh:property [
         # ERA has no vehicle type property for it
