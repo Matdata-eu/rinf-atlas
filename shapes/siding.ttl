@@ -91,6 +91,15 @@ shape:siding
         atlas:unit "MilliM-PER-M" ;
         sh:order 90 ;
     ] ;
+    sh:property [  # 5239 instances in data
+        sh:path era:minimumHorizontalRadius ;
+        atlas:facet "minimumHorizontalRadius" ;
+        rdfs:label "Minimum radius of horizontal curve" ;
+        atlas:kind "range" ;
+        sh:datatype xsd:integer ;
+        atlas:unit "M" ;
+        sh:order 95 ;
+    ] ;
     sh:property [  # RINF 1.2.2.0.4.1, 110422 instances in data
         sh:path era:hasToiletDischarge ;
         atlas:facet "hasToiletDischarge" ;

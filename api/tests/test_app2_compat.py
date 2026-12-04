@@ -34,6 +34,7 @@ ESC_UNDEF = C + "etcs-system-compatibilities/10"
 RSC_V, RSC_D = C + "radio-system-compatibilities-voice/20", C + "radio-system-compatibilities-data/20"
 RSC_V_UNDEF = C + "radio-system-compatibilities-voice/10"
 RADIO_B = C + "legacy-radio-systems/26"
+T1_RANGE, T2_RANGE, TRX = C + "temperature-ranges/10", C + "temperature-ranges/20", C + "temperature-ranges/40"
 
 
 def _defs() -> dict:
@@ -55,12 +56,14 @@ INSERT DATA {{ GRAPH <{G}> {{
      era:maximumPermittedSpeed 160 ; era:etcs [ era:etcsLevelType <{L2}> ; era:etcsSystemCompatibility <{ESC_A}> ] ;
      era:voiceRadioCompatible <{RSC_V}> ; era:dataRadioCompatible <{RSC_D}> ;
      era:trainDetectionSystem [ era:trainDetectionSystemType <{C}train-detection/20> ] ;
+     era:minimumHorizontalRadius 300 ; era:temperatureRange <{T1_RANGE}> ; era:automaticDroppingDeviceRequired true ;
      era:contactLineSystem [ era:energySupplySystem <{AC25}> ; era:minimumContactWireHeight 5.0 ] ;
      era:trackLoadCapability [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/D4> ; era:loadCapabilitySpeed 100 ] ,
                              [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/C2> ; era:loadCapabilitySpeed 160 ] .
   <http://ex/X1> a era:Tunnel ; era:isPartOf <http://ex/T1> ; era:rollingStockFireCategory <{C}rolling-stock-fire/30> .
   <http://ex/S1> era:hasPart <http://ex/T2> .
-  <http://ex/T2> a era:RunningTrack ; era:wheelSetGauge <{STD}> ; era:voiceRadioCompatible <{RSC_V_UNDEF}> .
+  <http://ex/T2> a era:RunningTrack ; era:wheelSetGauge <{STD}> ; era:voiceRadioCompatible <{RSC_V_UNDEF}> ;
+     era:minimumHorizontalRadius 0 .
   <http://ex/T3> a era:RunningTrack ; era:isPartOf <http://ex/S2> ; era:wheelSetGauge <{IBERIAN}> ;
      era:notApplicable era:etcs ; era:protectionLegacySystem <{PZB}> ; era:legacyRadioSystem <{RADIO_B}> ;
      era:trainDetectionSystem [ era:trainDetectionSystemType <{TD}10> ] , [ era:trainDetectionSystemType <{TD}N> ] .
@@ -237,6 +240,23 @@ def test_radio_alternatives_and_undefined_values(client):
     assert rules["etcsLevel"]["all_of"] == "etcs" and rules["voiceRadioCompatible"]["any_of"] == "radio"
     topics = [s["topic"] for s in rules["etcsSystemCompatibility"]["explanation"]["steps"]]
     assert "together" in topics and "alternative" in topics and "unknown" in topics
+
+
+def test_curve_radius_temperature_and_dropping_device(client):
+    def t1(profile):
+        e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1", "profile": profile}).json()
+        return {t["iri"]: {x["key"]: x for x in t["results"]} for t in e["tracks"]}
+    # T1's tightest curve is 300 m; T2 gives 0, which says nothing (unknown)
+    assert check(client, {"minimumHorizontalRadius": 250})["green"] == ["http://ex/S1"]
+    r = t1({"minimumHorizontalRadius": 400})
+    assert r["http://ex/T1"]["minimumHorizontalRadius"]["result"] == "fail"
+    assert r["http://ex/T2"]["minimumHorizontalRadius"]["result"] == "unknown"
+    # a T2 vehicle is not made for T1's range; a TRX vehicle covers every range
+    assert t1({"temperatureRange": [T2_RANGE]})["http://ex/T1"]["temperatureRange"]["result"] == "fail"
+    assert check(client, {"temperatureRange": [TRX]})["green"] == ["http://ex/S1"]
+    # T1 requires an automatic dropping device
+    assert t1({"automaticDroppingDevice": [False]})["http://ex/T1"]["automaticDroppingDevice"]["result"] == "fail"
+    assert check(client, {"automaticDroppingDevice": [True]})["green"] == ["http://ex/S1", "http://ex/S2"]
 
 
 def test_bad_profile(client):

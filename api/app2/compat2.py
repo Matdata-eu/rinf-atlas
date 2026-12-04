@@ -667,13 +667,13 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
     alt = r.get("any_of") if not (wv0 and wv0 in (v if isinstance(v, list) else [v])) else None
 
     # track values that say nothing (atlas:unknownValue, e.g. "Not Defined") count as none
-    uv = set(r.get("unknown_values") or [])
+    uv = {_key(y) for y in r.get("unknown_values") or []}
 
     def check(fn: Callable[[list, Feat], int], head: bool = True) -> PyCheck:
         def at(x: Feat, s: float | None) -> tuple[int, list, bool]:
             vals, other = own(x, s)
             if uv:
-                vals = [y for y in vals if not (isinstance(y, str) and y in uv)]
+                vals = [y for y in vals if isinstance(y, dict) or _key(y) not in uv]
             return (missing(x) if head and not vals else fn(vals, x)), vals, other
 
         def full(x: Feat) -> tuple[int, list | None, tuple | None]:
@@ -1060,13 +1060,14 @@ def _rules(env: str, idx: Index) -> dict:
             vals += [{"value": x, "n": 0} for x in lists.get(r["key"], [])
                      if x not in seen and x not in (r.get("aliases") or {})]
             # values that say nothing (atlas:unknownValue) are no choice for a vehicle
-            uv = set(r.get("unknown_values") or [])
-            vals = [x for x in vals if x["value"] not in uv]
+            uv = {_key(y) for y in r.get("unknown_values") or []}
+            vals = [x for x in vals if _key(x["value"]) not in uv]
             item["values"] = vals
             iris |= {x["value"] for x in vals if isinstance(x["value"], str)}
         out.append(item)
     labels = p2.labels(env, iris | {r["none_value"] for r in cdef["rules"] if r.get("none_value")}
-                       | {x for r in cdef["rules"] for x in (r.get("without_matches") or []) + (r.get("unknown_values") or [])}
+                       | {x for r in cdef["rules"] for x in (r.get("without_matches") or [])
+                          + [y for y in r.get("unknown_values") or [] if isinstance(y, str)]}
                        | {x for r in cdef["rules"] for kv in (r.get("aliases") or {}).items() for x in kv})
     class_labels = {c["class"]: c["label"] for c in d["classes"]}
     by_key = {r["key"]: r for r in cdef["rules"]}
@@ -1172,8 +1173,8 @@ def compatibility_explain(req: cx.ExplainRequest):
                 item["bypass"] = nr["none_value"]
             else:
                 note = (c.note(x) if c.note else None) or cx.check_note(rule, row, profile, vals, raw, rules)
-                uv = set(rule.get("unknown_values") or [])
-                if not note and vals and uv and all(isinstance(y, str) and y in uv for y in vals):
+                uv = {_key(y) for y in rule.get("unknown_values") or []}
+                if not note and vals and uv and all(not isinstance(y, dict) and _key(y) in uv for y in vals):
                     note = "Not defined by the infrastructure manager: counts as no value"
                 if note:
                     item["note"] = note

@@ -131,6 +131,15 @@ shape:track
         atlas:kind "terms" ;
         sh:order 130 ;
     ] ;
+    sh:property [  # RINF 1.1.1.1.3.7, 7908 instances in data
+        sh:path era:minimumHorizontalRadius ;
+        atlas:facet "minimumHorizontalRadius" ;
+        rdfs:label "Minimum radius of horizontal curve" ;
+        atlas:kind "range" ;
+        sh:datatype xsd:integer ;
+        atlas:unit "M" ;
+        sh:order 135 ;
+    ] ;
     sh:property [  # RINF 1.1.1.1.3.8, 277 instances in data
         sh:path era:standardCombinedTransportContainers ;
         atlas:facet "standardCombinedTransportContainers" ;

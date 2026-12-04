@@ -360,8 +360,9 @@ export function toTurtle(profiles: VehicleProfile[], rules: CompatRule[]): strin
         // a choice stands for the boolean ERA records (e.g. era:hasMagneticBrake); atlas: paths keep the choice
         const bools = [...new Set(r.options.filter((o) => (v as unknown[]).includes(o.value) && typeof o.path_value === 'boolean')
           .map((o) => o.path_value as boolean))];
+        // choices that are ERA concepts themselves (e.g. the temperature range) are written as is
         if (bools.length) v = bools;
-        else if (r.path[0]?.startsWith(ERA)) continue;
+        else if (r.path[0]?.startsWith(ERA) && !(v as unknown[]).every((x) => typeof x === 'string' && x.startsWith(ERA))) continue;
       }
       const objs = (Array.isArray(v) ? v : [v as number]).map((x) => ttlValue(x, r)).join(', ');
       if (r.path.length === 1) direct.push(`${ttlIri(r.path[0])} ${objs}`);
