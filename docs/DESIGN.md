@@ -206,6 +206,14 @@ PostGIS is read.
   categories that do not, and unknown when it has none of them (UK RA, HS17).
   With a maximum speed filled in, only the categories whose load capability
   speed is at least that speed count (`atlas:recordFilter`).
+- Rows picked by speed (load capability, raised pantographs: `atlas:selectBy`)
+  are picked at the lower of the vehicle's maximum speed and the track's
+  highest maximum permitted speed (`atlas:speedFacet`; a track without one
+  takes its section's): a train never runs faster than the line allows. When
+  no row reaches that speed but a slower row allows the vehicle, the track is
+  unknown and the detail says "Compatible up to …" (an operational condition);
+  when no slower row allows it either, it is not compatible, as requirements
+  are no looser at a higher speed.
 - Every characteristic explains itself ("How is this checked?" in the profile
   editor and next to each line of the per-track detail). The API writes the
   text from the rule's annotations (constraint, unit, whenMissing, noneValue,

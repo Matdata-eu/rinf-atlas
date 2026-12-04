@@ -71,11 +71,18 @@
 #                      atlas:recordField [ atlas:name ; atlas:constraint ;
 #                      atlas:characteristic (default: this one) ] compares a
 #                      field of the row with a characteristic of the vehicle.
-#                      atlas:selectBy [ atlas:name ; atlas:characteristic ] picks
-#                      the row that applies: the one with the lowest value of that
-#                      field at least the vehicle's (e.g. the speed); a row
-#                      without it applies at any value. Without the vehicle's
-#                      value every row must allow it (some rows: unknown)
+#                      atlas:selectBy [ atlas:name ; atlas:characteristic ;
+#                      atlas:speedFacet ] picks the row that applies: the one
+#                      with the lowest value of that field at least the vehicle's
+#                      (e.g. the speed); a row without it applies at any value.
+#                      atlas:speedFacet (optional, a range facet): the track's
+#                      highest value of it caps the vehicle's value (a train
+#                      never runs faster than the line speed). When no row
+#                      reaches that value but a slower row allows the vehicle,
+#                      the track is unknown, "compatible up to" that row's
+#                      value; when no slower row allows it, not compatible.
+#                      Without the vehicle's value every row must allow it
+#                      (some rows: unknown)
 #   atlas:brakingDistance  the number is a mean deceleration a (m/s²): the
 #                      braking distance (v/3.6)²/2a from v = the lower of the
 #                      highest atlas:speedFacet value of the track and the
@@ -95,7 +102,8 @@
 #   atlas:recordFilter [ atlas:facet <record facet> ; atlas:field <name> ;
 #                      atlas:selectBy [...] ]: with the vehicle's value for
 #                      selectBy, only the field of the rows that apply is
-#                      compared (e.g. the line categories at the train's speed)
+#                      compared (e.g. the line categories at the train's speed);
+#                      atlas:speedFacet and the slower rows as for atlas:record
 #   atlas:linkedClass  compare the facets of the features of this class that are
 #                      part of the track (its tunnels) instead of the track; a
 #                      track without one is compatible
@@ -315,11 +323,12 @@ shape:vehicle-compatibility
         atlas:compareTo "trackLoadCapability.loadCapabilityLineCategory" ;
         atlas:constraint sh:hasValue ;
         # with a maximum speed: only the categories whose load capability speed is at least
-        # that speed (a category without a speed counts at any speed)
+        # that speed, or the track's maximum permitted speed when lower (a category without
+        # a speed counts at any speed)
         atlas:recordFilter [
             atlas:facet "trackLoadCapability" ;
             atlas:field "category" ;
-            atlas:selectBy [ atlas:name "speed" ; atlas:characteristic "maxSpeed" ] ;
+            atlas:selectBy [ atlas:name "speed" ; atlas:characteristic "maxSpeed" ; atlas:speedFacet "maximumPermittedSpeed" ] ;
         ] ;
         atlas:group "Load" ;
         sh:order 100 ;
@@ -354,11 +363,12 @@ shape:vehicle-compatibility
         # ERA gives the static axle load in kg
         atlas:pathFactor 1000 ;
         # with a maximum speed: only the categories whose load capability speed is at least
-        # that speed (a category without a speed counts at any speed)
+        # that speed, or the track's maximum permitted speed when lower (a category without
+        # a speed counts at any speed)
         atlas:recordFilter [
             atlas:facet "trackLoadCapability" ;
             atlas:field "category" ;
-            atlas:selectBy [ atlas:name "speed" ; atlas:characteristic "maxSpeed" ] ;
+            atlas:selectBy [ atlas:name "speed" ; atlas:characteristic "maxSpeed" ; atlas:speedFacet "maximumPermittedSpeed" ] ;
         ] ;
         atlas:group "Load" ;
         sh:order 102 ;
@@ -387,11 +397,12 @@ shape:vehicle-compatibility
         sh:datatype xsd:double ;
         atlas:unit "TONNE-PER-M" ;
         # with a maximum speed: only the categories whose load capability speed is at least
-        # that speed (a category without a speed counts at any speed)
+        # that speed, or the track's maximum permitted speed when lower (a category without
+        # a speed counts at any speed)
         atlas:recordFilter [
             atlas:facet "trackLoadCapability" ;
             atlas:field "category" ;
-            atlas:selectBy [ atlas:name "speed" ; atlas:characteristic "maxSpeed" ] ;
+            atlas:selectBy [ atlas:name "speed" ; atlas:characteristic "maxSpeed" ; atlas:speedFacet "maximumPermittedSpeed" ] ;
         ] ;
         atlas:group "Load" ;
         sh:order 104 ;
@@ -469,12 +480,12 @@ shape:vehicle-compatibility
         sh:path ( era:configDependentParameter era:numberOfPantographsInContactWithOCL ) ;
         atlas:characteristic "raisedPantographs" ;
         rdfs:label "Raised pantographs" ;
-        rdfs:comment "Number of pantographs in contact with the contact line. The track's requirement for its speed (the row for the lowest speed at least the maximum speed) must allow that many, at least the spacing between them." ;
+        rdfs:comment "Number of pantographs in contact with the contact line. The track's requirement for the train's speed (the row for the lowest speed at least the maximum speed, or the track's maximum permitted speed when lower) must allow that many, at least the spacing between them." ;
         atlas:constraint atlas:record ;
         atlas:compareTo "trackRaisedPantographsDistanceAndSpeed" ;
         atlas:recordField [ atlas:name "number" ; atlas:constraint sh:minInclusive ] ,
             [ atlas:name "distance" ; atlas:constraint sh:maxInclusive ; atlas:characteristic "pantographSpacing" ] ;
-        atlas:selectBy [ atlas:name "speed" ; atlas:characteristic "maxSpeed" ] ;
+        atlas:selectBy [ atlas:name "speed" ; atlas:characteristic "maxSpeed" ; atlas:speedFacet "maximumPermittedSpeed" ] ;
         # in a train: the units with a raised pantograph, one each unless filled in
         atlas:combineOver atlas:RaisedPantographs ;
         atlas:combineBy atlas:Sum ;

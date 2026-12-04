@@ -254,6 +254,12 @@ def _narrower(env: str, d: dict) -> dict[str, list[str]]:
     return {k: sorted(set(v)) for k, v in out.items()}
 
 
+def _caps(r: dict) -> list[str]:
+    """The facets capping the speed rows are selected at (atlas:selectBy atlas:speedFacet)."""
+    sels = [((r.get("record") or {}).get("select")), ((r.get("record_filter") or {}).get("select"))]
+    return sorted({fk for x in sels if x for fk in x.get("cap_facets") or []})
+
+
 def _rule_keys(r: dict, by_key: dict[str, dict]) -> set[str]:
     """Every facet a rule reads, on the feature it applies to."""
     keys = set(r["facets"]) | set(r.get("section_facets") or [])
@@ -261,6 +267,7 @@ def _rule_keys(r: dict, by_key: dict[str, dict]) -> set[str]:
     keys |= set(b.get("speed_facets") or []) | set(b.get("caveat_facets") or [])
     if r.get("record_filter"):
         keys.add(r["record_filter"]["facet"])
+    keys |= set(_caps(r))
     keys |= {x["facet"] for x in r.get("implied") or []}
     nr = cx.none_rule(r, by_key)
     if nr is not None and nr is not r:
@@ -306,6 +313,7 @@ def _build(env: str, version: str) -> Index:
             section_keys |= set(r.get("section_facets") or [])
             b = r.get("braking") or {}
             section_keys |= set(b.get("speed_facets") or [])  # a track without a speed takes its section's
+            section_keys |= set(_caps(r))
         else:
             section_keys |= keys
     sc = cdef["section_class"]
@@ -446,6 +454,8 @@ class PyCheck:
     run: Callable[[Feat], tuple[int, list | None]]  # raw result, the compared values when not the facets
     bypass: bool = False
     any_of: str | None = None  # the rule's atlas:anyOf: alternatives, the best of them counts
+    # the row selection at the train's speed (atlas:selectBy) said in a line, for the detail
+    note: Callable[[Feat], str | None] | None = None
 
 
 def _pooled(x: Feat, keys: list[str], fallback: set[str], track: bool) -> list:
@@ -500,25 +510,43 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
     fb = set(r.get("section_facets") or [])
     lc = r.get("linked_class")
     rf = r.get("record_filter")
-    rf_speed = None
-    if rf and not cx.is_empty(profile.get(rf["select"]["characteristic"])):
-        rf_speed = cx._number(profile[rf["select"]["characteristic"]], rf["select"]["characteristic"])
+    # the rows that apply at the train's speed (atlas:selectBy): of a record filter, or of the
+    # record facet a record rule compares
+    sel = (rf or {}).get("select") or ((r.get("record") or {}).get("select") if c == "record" else None)
+    sel_facet = (rf["facet"] if rf else r["facets"][0]) if sel else None
+    sel_speed = None
+    if sel and not cx.is_empty(profile.get(sel["characteristic"])):
+        sel_speed = cx._number(profile[sel["characteristic"]], sel["characteristic"])
+    caps = (sel or {}).get("cap_facets") or []
+    cap_fb = (fb | set(caps)) if track else set()
 
-    def own(x: Feat) -> tuple[list, bool]:
-        """The compared values, and whether they are not simply the rule's facets (values_sql)."""
+    def covers(row, s: float) -> bool:
+        return not isinstance(row, dict) or sel["field"] not in row or (_is_num(row[sel["field"]]) and row[sel["field"]] >= s)
+
+    def speed_at(x: Feat) -> tuple[float, bool]:
+        """The speed the rows are selected at: the vehicle's, or the track's highest permitted
+        speed when lower (a train never runs faster than the track allows); and whether capped."""
+        limits = [float(y) for y in _pooled(x, caps, cap_fb, track) if _is_num(y)]
+        if limits and max(limits) < sel_speed:
+            return max(limits), True
+        return sel_speed, False
+
+    def own(x: Feat, s: float | None = None) -> tuple[list, bool]:
+        """The compared values, and whether they are not simply the rule's facets (values_sql);
+        with a speed s the rows of the selected record facet that apply at s."""
         if lc:
             vals = []
             for t in x.linked.get(lc) or []:
                 vals += [y for fk in r["facets"] for y in t.get(fk) or []] + _implied_of(r, t)
             return vals, True
         vals = _pooled(x, r["facets"], fb, track) + (_implied_of(r, x.facets) if r.get("implied") else [])
-        if rf_speed is not None:
+        if rf and s is not None:
             rec = x.facets.get(rf["facet"]) or []
             if rec:
-                sel = rf["select"]["field"]
-                vals = [row[rf["field"]] for row in rec if isinstance(row, dict) and rf["field"] in row
-                        and (sel not in row or (_is_num(row[sel]) and row[sel] >= rf_speed))]
+                vals = [row[rf["field"]] for row in rec if isinstance(row, dict) and rf["field"] in row and covers(row, s)]
             return vals, True
+        if c == "record" and s is not None:
+            return [row for row in vals if covers(row, s)], False
         return vals, False
 
     nr = cx.none_rule(r, by_key)
@@ -542,11 +570,57 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
     alt = r.get("any_of") if not (wv0 and wv0 in (v if isinstance(v, list) else [v])) else None
 
     def check(fn: Callable[[list, Feat], int], head: bool = True) -> PyCheck:
-        def run(x: Feat) -> tuple[int, list | None]:
-            vals, other = own(x)
-            res = missing(x) if head and not vals else fn(vals, x)
-            return res, (vals if other else None)
-        return PyCheck(key, r["applies_to"], run, bypass, alt)
+        def at(x: Feat, s: float | None) -> tuple[int, list, bool]:
+            vals, other = own(x, s)
+            return (missing(x) if head and not vals else fn(vals, x)), vals, other
+
+        def full(x: Feat) -> tuple[int, list | None, tuple | None]:
+            """The result, the compared values when not the facets, and how the rows were
+            selected: (speed, capped, slower) where slower is the speed of the slower row the
+            vehicle is compatible up to (0: none is) when no row reaches the speed."""
+            if sel_speed is None:
+                res, vals, other = at(x, None)
+                return res, (vals if other else None), None
+            s, capped = speed_at(x)
+            rows = x.facets.get(sel_facet) or []
+            if not rows or any(covers(row, s) for row in rows):
+                res, vals, other = at(x, s)
+                return res, (vals if other else None), (s, capped, None)
+            # no row reaches the speed: the vehicle may still run there, slower (an operational
+            # condition); at a higher speed the requirements are no looser, so when no slower
+            # row allows it, it is not compatible
+            f = sel["field"]
+            results = []
+            for sp in sorted({row[f] for row in rows if isinstance(row, dict) and _is_num(row.get(f))}, reverse=True):
+                res, vals, other = at(x, sp)
+                if res == OK:
+                    return UNKNOWN, (vals if other else None), (s, capped, sp)
+                results.append(res)
+            res = FAIL if results and all(y == FAIL for y in results) else UNKNOWN
+            return res, ([] if rf or c == "record" else None), (s, capped, 0)
+
+        def note(x: Feat) -> str | None:
+            info = full(x)[2]
+            if info is None:
+                return None
+            s, capped, slower = info
+            why = " (the track's maximum permitted speed)" if capped else ""
+            f = sel["field"]
+            if slower == 0:
+                return f"No row covers a {f} of {s:g}{why}, and the rows for lower {f}s do not allow it either"
+            if slower:
+                return f"Compatible up to {slower:g}: no row covers a {f} of {s:g}{why}"
+            if c != "record":
+                return f"The rows for a {f} of {s:g}{why} apply" if capped or x.facets.get(sel_facet) else None
+            rows = sorted((row for row in own(x, s)[0] if isinstance(row, dict)),
+                          key=lambda row: (f not in row, row.get(f, 0)))
+            if not rows:
+                return None
+            at_ = rows[0].get(f)
+            return (f"The row without a {f} applies" if at_ is None
+                    else f"The row for a {f} up to {at_:g} applies (at {s:g}{why})")
+
+        return PyCheck(key, r["applies_to"], lambda x: full(x)[:2], bypass, alt, note if sel_speed is not None else None)
 
     vl = v if isinstance(v, list) else [v]
     if c == "requires":
@@ -566,19 +640,13 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
         def row_ok(row) -> bool:
             row = row if isinstance(row, dict) else {}
             return all(f not in row or (_is_num(row[f]) and op(row[f], n)) for f, op, n in conds)
-        sel = r["record"].get("select")
-        spd = profile.get(sel["characteristic"]) if sel else None
-        if sel and not cx.is_empty(spd):
-            n = cx._number(spd, sel["characteristic"])
+        if sel_speed is not None:
             sf = sel["field"]
 
             def at_speed(vals, x):
-                rows = [row for row in vals if not isinstance(row, dict) or sf not in row
-                        or (_is_num(row[sf]) and row[sf] >= n)]
-                if not rows:
-                    return UNKNOWN
-                rows.sort(key=lambda row: (not (isinstance(row, dict) and sf in row),
-                                           row.get(sf, 0) if isinstance(row, dict) else 0))
+                # vals: the rows that apply at the train's speed (own); the slowest of them counts
+                rows = sorted(vals, key=lambda row: (not (isinstance(row, dict) and sf in row),
+                                                     row.get(sf, 0) if isinstance(row, dict) else 0))
                 return OK if row_ok(rows[0]) else FAIL
             return check(at_speed)
 
@@ -983,7 +1051,7 @@ def compatibility_explain(req: cx.ExplainRequest):
             elif c.bypass and raw != OK:
                 item["bypass"] = nr["none_value"]
             else:
-                note = cx.check_note(rule, row, profile, vals, raw, rules)
+                note = (c.note(x) if c.note else None) or cx.check_note(rule, row, profile, vals, raw, rules)
                 if note:
                     item["note"] = note
             src = (sources or {}).get(c.key)

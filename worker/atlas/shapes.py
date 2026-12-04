@@ -141,14 +141,15 @@ class CompatRule:
     # "maybe": [IRI], "path_value": value written on sh:path in Turtle or None, "order"}].
     options: list[dict] = field(default_factory=list)
     # constraint "record": {"fields": [{"field", "constraint", "characteristic"}], "select":
-    # {"field", "characteristic"} | None}: the rows of the record facet that apply (select
-    # field >= the characteristic's value) must satisfy every field constraint, each with the
-    # value of its characteristic (the first one is this rule's own).
+    # {"field", "characteristic", "cap_facets"} | None}: the rows of the record facet that apply
+    # (select field >= the characteristic's value, capped by the track's highest cap_facets
+    # value) must satisfy every field constraint, each with the value of its characteristic
+    # (the first one is this rule's own).
     record: dict | None = None
     # A rule compared by value or number that reads one field of a record facet instead of
     # its facets when the select characteristic is filled in (e.g. the line categories whose
     # load capability speed is at least the vehicle's maximum speed):
-    # {"facet", "field", "select": {"field", "characteristic"}}.
+    # {"facet", "field", "select": {"field", "characteristic", "cap_facets"}}.
     record_filter: dict | None = None
     # constraint "brakingDistance": the vehicle value is a mean deceleration (m/s²); the
     # distance from min(speed_from characteristic, highest speed_facets value) must not
@@ -558,6 +559,7 @@ def _index_compat_facets(shapes: ShapeSet) -> None:
             continue
         keys = [] if rule.linked_class else rule.facets + [x["facet"] for x in rule.implied]
         keys += [rule.record_filter["facet"]] if rule.record_filter else []
+        keys += _cap_facets(rule)
         keys += (rule.braking["speed_facets"] + rule.braking["caveat_facets"]) if rule.braking else []
         for fk in keys:
             src = next((f for c in tracks for f in shapes.all_facets(c) if f.key == fk), None)
@@ -572,6 +574,7 @@ def _index_compat_facets(shapes: ShapeSet) -> None:
                    else [section])
         rule.infra = []
         extra = [rule.record_filter["facet"]] if rule.record_filter else []
+        extra += _cap_facets(rule)
         extra += (rule.braking["speed_facets"] + rule.braking["caveat_facets"]) if rule.braking else []
         for fk in rule.facets + [x for x in extra if x not in rule.facets]:
             defs = [(c, f) for c in classes for f in shapes.all_facets(c) if f.key == fk]
@@ -591,12 +594,21 @@ def _number_or_error(v: str | None, what: str) -> float | None:
         raise ShapeError(f"{what} must be a number") from None
 
 
+def _cap_facets(rule) -> list[str]:
+    """The facets that cap a rule's select value (atlas:selectBy atlas:speedFacet)."""
+    sels = [(rule.record or {}).get("select"), (rule.record_filter or {}).get("select")]
+    return sorted({fk for s in sels if s for fk in s.get("cap_facets") or []})
+
+
 def _select_by(r: _Reader, node, names: set[str], what: str) -> dict | None:
     """atlas:selectBy [ atlas:name field ; atlas:characteristic key ] of a record rule or filter."""
     sel = r.one(node, ATLAS + "selectBy")
     if sel is None:
         return None
-    out = {"field": r.lit(sel, ATLAS + "name"), "characteristic": r.lit(sel, ATLAS + "characteristic")}
+    out = {"field": r.lit(sel, ATLAS + "name"), "characteristic": r.lit(sel, ATLAS + "characteristic"),
+           # atlas:speedFacet: the track's highest value of these facets caps the vehicle's value (a
+           # train never runs faster than the track allows)
+           "cap_facets": sorted(o.value for o in r.objs(sel, ATLAS + "speedFacet") if isinstance(o, ox.Literal))}
     if out["field"] not in names or not out["characteristic"]:
         raise ShapeError(f"{what}: atlas:selectBy needs an atlas:name of a field and an atlas:characteristic")
     return out
@@ -736,6 +748,9 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
                                  f"atlas:speedFacet (a range facet)")
             if any(known.get(fk) is None or known[fk].kind != "boolean" for fk in braking["caveat_facets"]):
                 raise ShapeError(f"compatibility.{key}: atlas:caveatFacet must be a boolean facet")
+        for sel in ((record or {}).get("select"), (record_filter or {}).get("select")):
+            if sel and any(known.get(fk) is None or known[fk].kind != "range" for fk in sel["cap_facets"]):
+                raise ShapeError(f"compatibility.{key}: the atlas:speedFacet of atlas:selectBy must be a range facet")
         for fk in facets:
             if fk not in known:
                 raise ShapeError(f"compatibility.{key}: facet {fk!r} is not defined for {linked_class or applies} classes")
