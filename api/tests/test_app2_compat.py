@@ -42,11 +42,13 @@ def _update(base, ds, q):
                headers={"Content-Type": "application/sparql-update"}).raise_for_status()
 
 
-DATA = f"""PREFIX era: <{ERA}>
+LC, TD = C + "load-capability-line-categories/", C + "train-detection/"
+DATA = f"""PREFIX era: <{ERA}> PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
 INSERT DATA {{ GRAPH <{G}> {{
   <http://ex/S1> a era:SectionOfLine . <http://ex/S2> a era:SectionOfLine . <http://ex/S3> a era:SectionOfLine .
   <http://ex/T1> a era:RunningTrack ; era:isPartOf <http://ex/S1> ; era:wheelSetGauge <{STD}> ;
      era:maximumPermittedSpeed 160 ; era:etcs [ era:etcsLevelType <{L2}> ] ;
+     era:trainDetectionSystem [ era:trainDetectionSystemType <{C}train-detection/20> ] ;
      era:contactLineSystem [ era:energySupplySystem <{AC25}> ; era:minimumContactWireHeight 5.0 ] ;
      era:trackLoadCapability [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/D4> ; era:loadCapabilitySpeed 100 ] ,
                              [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/C2> ; era:loadCapabilitySpeed 160 ] .
@@ -54,7 +56,14 @@ INSERT DATA {{ GRAPH <{G}> {{
   <http://ex/S1> era:hasPart <http://ex/T2> .
   <http://ex/T2> a era:RunningTrack ; era:wheelSetGauge <{STD}> .
   <http://ex/T3> a era:RunningTrack ; era:isPartOf <http://ex/S2> ; era:wheelSetGauge <{IBERIAN}> ;
-     era:notApplicable era:etcs ; era:protectionLegacySystem <{PZB}> .
+     era:notApplicable era:etcs ; era:protectionLegacySystem <{PZB}> ;
+     era:trainDetectionSystem [ era:trainDetectionSystemType <{TD}10> ] , [ era:trainDetectionSystemType <{TD}N> ] .
+}}
+  GRAPH <{ERA}graph/vocab> {{
+  <{LC}40> skos:inScheme <{LC}LoadCapabilityLineCategories> ; skos:notation "C2" .
+  <{LC}90> skos:inScheme <{LC}LoadCapabilityLineCategories> ; skos:notation "D4" .
+  <{TD}10> skos:inScheme <{TD}TrainDetectionSystems> . <{TD}20> skos:inScheme <{TD}TrainDetectionSystems> .
+  <{TD}eratv/axle-counters> skos:inScheme <{TD}TrainDetectionSystems> .
 }} }}"""
 
 
@@ -161,6 +170,21 @@ def test_explain_alternative(client):
     assert etcs["note"] == "Not needed: compatible through Class B train protection"
 
 
+def test_values_outside_the_code_lists(client):
+    # S2's track T3 has track circuits and the undefined train-detection/N: N counts as no value
+    td = TD + "10"
+    assert "http://ex/S2" in check(client, {"trainDetectionSystemType": [td]})["green"]
+    # ERATV's "axle counters" is RINF's wheel detector
+    assert "http://ex/S1" in check(client, {"trainDetectionSystemType": [TD + "eratv/axle-counters"]})["green"]
+    assert "http://ex/S1" in check(client, {"trainDetectionSystemType": [td]})["yellow"]
+    rules = {x["key"]: x for x in client.get("/api/compatibility/rules", params={"env": "prod"}).json()["rules"]}
+    offered = [v["value"] for v in rules["trainDetectionSystemType"]["values"]]
+    assert TD + "N" not in offered and TD + "eratv/axle-counters" not in offered and td in offered
+    # T1's load capability load-capability-line-categories/D4 and /C2 count as /90 and /40
+    rules_lc = [v["value"] for v in rules["lineCategory"]["values"]]
+    assert LC + "90" in rules_lc and LC + "D4" not in rules_lc
+
+
 def test_bad_profile(client):
     r = client.post("/api/compatibility", json={"env": "prod", "profile": {"minimumContactWireHeight": "high"}})
     assert r.status_code == 400
@@ -182,7 +206,7 @@ def test_explain(client):
     assert t2["result"] == "fail" and t2["note"] == "No contact line"
     assert by["http://ex/T2"]["wheelSetGauge"]["result"] == "ok"
     # T1 allows 160 km/h: a 200 km/h train is checked against the C2 row there
-    lc = C + "load-capability-line-categories/C2"
+    lc = LC + "40"  # the data's load-capability-line-categories/C2 is outside the code list: C2 is /40
     e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1",
                                                         "profile": {"lineCategory": [lc], "maxSpeed": 200}}).json()
     t1 = {x["key"]: x for t in e["tracks"] if t["iri"] == "http://ex/T1" for x in t["results"]}["lineCategory"]

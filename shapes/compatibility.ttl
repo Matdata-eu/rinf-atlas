@@ -55,6 +55,14 @@
 #                      values: the track values a vehicle without the system runs
 #                      on (e.g. no ETCS, level 0, NTC). A track that only has
 #                      other values (it requires the system) is not compatible
+#   atlas:valueAlias   [ atlas:value <IRI> ; atlas:sameAs <IRI> ]: a vehicle value
+#                      that stands for another one (e.g. ERATV's "axle counters"
+#                      is RINF's "wheel detector"); the picker does not offer it
+#
+# Track values that are not a concept of any code list (e.g. train-detection/N,
+# load-capability-line-categories/C3) count as the concept of the same list whose
+# skos:notation is their local name (C3 is /50), or else as no value (unknown).
+#
 #   atlas:group        heading the characteristic is listed under
 #   atlas:anyOf        a key shared by alternative rules (e.g. ETCS and class B
 #                      train protection): a track passes them when it passes any
@@ -312,6 +320,11 @@ shape:vehicle-compatibility
         rdfs:comment "Train detection systems the vehicle is compatible with; every system on the track must be one of them." ;
         atlas:compareTo "trainDetectionSystem.trainDetectionSystemType" ;
         atlas:constraint sh:in ;
+        # ERATV's "axle counters" is RINF's "wheel detector" (no skos:exactMatch in ERA's list)
+        atlas:valueAlias [
+            atlas:value <http://data.europa.eu/949/concepts/train-detection/eratv/axle-counters> ;
+            atlas:sameAs <http://data.europa.eu/949/concepts/train-detection/20> ;
+        ] ;
         atlas:group "Signalling" ;
         sh:order 90 ;
     ] ;

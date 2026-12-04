@@ -631,6 +631,11 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         say("implied", f"A {linked or where} whose {_quote(x['facet'])} includes "
                        f"{_quote(labels.get(x['when']) or compact(x['when']))} counts as having {_quote(vl)}.")
 
+    # vehicle values that stand for others (e.g. ERATV's axle counters)
+    for a, b in sorted((rule.get("aliases") or {}).items()):
+        say("alias", f"The vehicle's {_quote(labels.get(a) or _local_name(a))} counts as "
+                     f"{_quote(labels.get(b) or _local_name(b))}.")
+
     # a record filter (e.g. the load capability speed)
     rf = rule.get("record_filter")
     if rf:
@@ -759,7 +764,10 @@ def _scope(rule: dict, train: Train) -> list[int]:
 def _norm(rule: dict, v: Any) -> Any:
     if rule["kind"] == "number":
         return _number(v, rule["key"])
-    return _terms(v, rule["key"], rule["kind"])
+    vals = _terms(v, rule["key"], rule["kind"])
+    # a value that stands for another one (atlas:valueAlias): the train combines the one it stands for
+    al = rule.get("aliases") or {}
+    return list(dict.fromkeys(al.get(y, y) if isinstance(y, str) else y for y in vals))
 
 
 def _apply(by: str, vals: list) -> Any:

@@ -122,6 +122,10 @@ class CompatRule:
     # (atlas:impliedValue): [{"facet": key, "when": IRI, "value": IRI}], e.g. a track with
     # era:notApplicable era:etcs counts as ETCS level N.
     implied: list[dict] = field(default_factory=list)
+    # A vehicle value that stands for another one in the comparison (atlas:valueAlias
+    # [ atlas:value ; atlas:sameAs ]): {value: same_as}, e.g. ERATV's "axle counters" is
+    # RINF's "wheel detector".
+    aliases: dict[str, str] = field(default_factory=dict)
     # A numeric rule compared with a facet of concepts: the number each concept stands
     # for (atlas:termValue, e.g. the axle load limit of an EN 15528 line category).
     term_values: dict[str, float] = field(default_factory=dict)
@@ -788,6 +792,13 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
                                                                or constraint != "hasValue" or not without_matches):
             raise ShapeError(f"compatibility.{key}: atlas:withoutValue must be an IRI, on a sh:hasValue rule "
                              f"compared by value, with atlas:withoutMatches IRIs")
+        aliases = {}
+        for an in r.objs(prop, ATLAS + "valueAlias"):
+            a, b = _iri(r.one(an, ATLAS + "value")), _iri(r.one(an, ATLAS + "sameAs"))
+            if not a or not b or kind != "terms":
+                raise ShapeError(f"compatibility.{key}: atlas:valueAlias needs atlas:value and atlas:sameAs IRIs, "
+                                 f"on a rule compared by value")
+            aliases[a] = b
         combine_over = {None: "all", ATLAS + "AllVehicles": "all", ATLAS + "RaisedPantographs": "pantograph",
                         ATLAS + "LeadingCab": "leading", ATLAS + "TailVehicle": "tail",
                         ATLAS + "Train": "train"}.get(_iri(r.one(prop, ATLAS + "combineOver")))
@@ -815,6 +826,7 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             missing_reason=r.label(prop, ATLAS + "missingReason"), section_facets=section_facets,
             without_value=without_value, without_label=r.label(prop, ATLAS + "withoutLabel"),
             without_matches=without_matches if without_value else [], term_values=term_values, implied=implied,
+            aliases=aliases,
             path_factor=float(r.lit(prop, ATLAS + "pathFactor")) if r.lit(prop, ATLAS + "pathFactor") else None,
             options=options, record=record, record_filter=record_filter, braking=braking, linked_class=linked_class,
             combine_over=combine_over, combine_by=combine_by, group=r.label(prop, ATLAS + "group"),

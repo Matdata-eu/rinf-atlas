@@ -206,6 +206,14 @@ PostGIS is read.
   categories that do not, and unknown when it has none of them (UK RA, HS17).
   With a maximum speed filled in, only the categories whose load capability
   speed is at least that speed count (`atlas:recordFilter`).
+- Track values that are not a concept of any ERA code list (2,357 tracks with
+  `train-detection/N`, `load-capability-line-categories/C3` where the list's C3
+  is `/50`) are fixed while the vehicle check index is read: one with the
+  `skos:notation` of a concept of the same list counts as that concept, any
+  other counts as no value (unknown, not a value no vehicle has). Lists whose
+  vocabulary is not loaded are left alone. A vehicle value can stand for
+  another with `atlas:valueAlias` (ERATV's "axle counters" is RINF's "wheel
+  detector"); the picker offers neither the odd track values nor the aliases.
 - Rows picked by speed (load capability, raised pantographs: `atlas:selectBy`)
   are picked at the lower of the vehicle's maximum speed and the track's
   highest maximum permitted speed (`atlas:speedFacet`; a track without one
