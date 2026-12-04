@@ -765,6 +765,7 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
         sfb = (fb | set(b["speed_facets"])) if track else set()
         sv = profile.get(b["speed_from"]) if b.get("speed_from") else None
         svn = None if cx.is_empty(sv) else cx._number(sv, b["speed_from"])
+        resp = cx.braking_response(r, profile)
 
         def braking(vals, x):
             if any(y is True for y in _pooled(x, b.get("caveat_facets") or [], set(), track)):
@@ -774,7 +775,7 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             speed = min(svn, vmax if vmax is not None else math.inf) if svn is not None else vmax
             if speed is None or speed == math.inf:
                 return UNKNOWN
-            dist = (speed / 3.6) ** 2 / (2 * dec)
+            dist = cx.braking_distance(speed, dec, resp)
             return FAIL if any(_is_num(y) and y < dist for y in vals) else OK
         return check(braking)
     if c in cx._VIOLATION and r.get("term_values"):

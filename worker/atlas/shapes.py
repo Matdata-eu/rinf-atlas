@@ -752,7 +752,12 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
         if constraint == "brakingDistance":
             braking = {"speed_facets": sorted(o.value for o in r.objs(prop, ATLAS + "speedFacet") if isinstance(o, ox.Literal)),
                        "speed_from": r.lit(prop, ATLAS + "speedFrom"),
-                       "caveat_facets": sorted(o.value for o in r.objs(prop, ATLAS + "caveatFacet") if isinstance(o, ox.Literal))}
+                       "caveat_facets": sorted(o.value for o in r.objs(prop, ATLAS + "caveatFacet") if isinstance(o, ox.Literal)),
+                       # the brake response time (s) the train keeps its speed: an input
+                       # characteristic, and the time taken when it is empty
+                       "response_from": r.lit(prop, ATLAS + "responseFrom"),
+                       "response_default": _number_or_error(r.lit(prop, ATLAS + "responseDefault"),
+                                                            f"compatibility.{key}: atlas:responseDefault") or 0.0}
             if not braking["speed_facets"] or any(known.get(fk) is None or known[fk].kind != "range"
                                                   for fk in facets + braking["speed_facets"]):
                 raise ShapeError(f"compatibility.{key}: atlas:brakingDistance compares range facets and needs "
@@ -847,6 +852,7 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
         refs = [f["characteristic"] for f in (x.record or {}).get("fields", [])[1:]]
         refs += [s["characteristic"] for s in ((x.record or {}).get("select"), (x.record_filter or {}).get("select")) if s]
         refs += [x.braking["speed_from"]] if x.braking and x.braking["speed_from"] else []
+        refs += [x.braking["response_from"]] if x.braking and x.braking.get("response_from") else []
         for ref in refs:
             if ref not in by_rule or by_rule[ref].kind != "number":
                 raise ShapeError(f"compatibility.{x.key}: characteristic {ref!r} must be a numeric characteristic")
