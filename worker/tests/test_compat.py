@@ -61,6 +61,9 @@ def test_repo_rules_compile():
     tr = rules["temperatureRange"]
     assert [o["value"] for o in tr.options][-1] == ERA + "concepts/temperature-ranges/40"
     assert len(tr.options[-1]["matches"]) == 4
+    # T3 (-25 to +45 °C) covers T1 (-25 to +40 °C); T2 (-40 to +35 °C) does not
+    covers = {o["value"].rsplit("/", 1)[1]: sorted(m.rsplit("/", 1)[1] for m in o["matches"]) for o in tr.options}
+    assert covers == {"10": ["10"], "20": ["20"], "30": ["10", "30"], "40": ["10", "20", "30", "40"]}
     assert all(r.any_of is None for k, r in rules.items() if k not in (
         "etcsLevel", "etcsSystemCompatibility", "protectionLegacySystem",
         "voiceRadioCompatible", "dataRadioCompatible", "legacyRadioSystem"))
