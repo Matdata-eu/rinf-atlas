@@ -1,0 +1,57 @@
+# Every pull request names the issue it works on, so the board can follow it and the PM can
+# trace work back to the plan. Passes when the body has one of
+#   Closes|Fixes|Resolves <repo>#<n>   the pull request finishes the issue (it closes on merge)
+#   Refs|Part of|Part 2 of <repo>#<n>  one step of an issue that stays open
+# (<repo># may be left out for an issue of this repository, and Matdata-eu/ may stand in front
+# of it), or when the pull request has the label "no-issue" (pure chores, release PRs, tests QA
+# adds). Pull requests opened by bots (Dependabot, benchmark results from GitHub Actions) skip
+# the check. A number in the title alone does not count, and neither does "Follow-up to #<pr>":
+# name the issue as well.
+#
+# A pull request is often opened first and given its body a few seconds later, so when the body
+# of the event has no link the check waits 30 s and reads the body again before it fails.
+#
+# Make "PR links an issue" a required check in the branch ruleset.
+name: PR links an issue
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  link:
+    name: PR links an issue
+    if: github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const issue = /\s*:?\s+((Matdata-eu\/)?[\w.-]+)?#\d+/.source;
+            const closes = new RegExp(/\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b/.source + issue, 'i');
+            const refs = new RegExp(/\b(refs?|references|part( \d+)? of)\b/.source + issue, 'i');
+            const verdict = (pr) => {
+              const body = pr.body || '';
+              if (pr.labels.some((l) => l.name === 'no-issue')) return 'Label no-issue';
+              if (closes.test(body)) return 'Closes an issue';
+              if (refs.test(body)) return 'Refers to an issue that stays open';
+              return null;
+            };
+            let found = verdict(context.payload.pull_request);
+            if (!found) {
+              core.info('No issue link yet; reading the body again in 30 s');
+              await new Promise((done) => setTimeout(done, 30000));
+              const { data } = await github.rest.pulls.get({
+                ...context.repo,
+                pull_number: context.payload.pull_request.number,
+              });
+              found = verdict(data);
+            }
+            if (found) return core.notice(found);
+            core.setFailed('The body must say "Closes Matdata-eu/<repo>#<n>" (finishes the issue) or '
+              + '"Part of Matdata-eu/<repo>#<n>" / "Refs ..." (one step of an issue that stays open), '
+              + 'or the pull request must carry the label no-issue.');
