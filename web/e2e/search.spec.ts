@@ -214,3 +214,45 @@ test('a link with a search keeps its own map view', async ({ page, errors: _ }) 
   await page.waitForTimeout(1500);
   expect(mapView(page.url())).toEqual([6, 49.7, 6.1]);
 });
+
+test('a search sends a few map tiles at a time and drops the tiles of a search left behind', async ({ page, errors: _ }) => {
+  // Slow tiles, as TripleTrail answers a search-filtered tile on a large network (#150).
+  await page.route(/\/tt\/prod\/tiles\/all\//, async (route) => {
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.continue().catch(() => { /* dropped by the app meanwhile */ });
+  });
+  // Tiles in flight as the page sees them (an aborted fetch settles at once, its request event later).
+  await page.addInitScript(() => {
+    const w = window as unknown as { tilesInFlight: number; tilesMost: number };
+    w.tilesInFlight = 0; w.tilesMost = 0;
+    const orig = window.fetch;
+    window.fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!url.includes('/tiles/all/')) return orig(input, init);
+      w.tilesMost = Math.max(w.tilesMost, ++w.tilesInFlight);
+      let open = true;
+      const settle = () => { if (open) { open = false; w.tilesInFlight--; } };
+      init?.signal?.addEventListener('abort', settle);
+      const p = orig(input, init).then((res) => {
+        const body = res.arrayBuffer.bind(res);
+        res.arrayBuffer = () => body().finally(settle);
+        if (!res.ok) settle();
+        return res;
+      }, (e) => { settle(); throw e; });
+      return p;
+    };
+  });
+  const started: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/tt/prod/tiles/all/')) started.push(r.url()); });
+  const tilesOf = (q: string) => started.filter((u) => u.includes(`q=${q}`)).length;
+
+  await openApp(page, 'q=Bettembourg&map=6/49.7/6.1');
+  await expect.poll(() => tilesOf('Bettembourg')).toBeGreaterThan(0);
+  await page.locator('#q').fill('Luxembourg');
+  await expect.poll(() => tilesOf('Luxembourg'), { timeout: 15_000 }).toBeGreaterThan(0);
+  const old = tilesOf('Bettembourg');
+  await expect.poll(() => tilesOf('Luxembourg'), { timeout: 15_000 }).toBeGreaterThan(3);
+  // No tile of the search left behind starts once the new one is on the map.
+  expect(tilesOf('Bettembourg')).toBe(old);
+  expect(await page.evaluate(() => (window as unknown as { tilesMost: number }).tilesMost)).toBeLessThanOrEqual(3);
+});
