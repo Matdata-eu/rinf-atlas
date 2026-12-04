@@ -640,6 +640,7 @@ app.include_router(extra_layers.router)
 app.include_router(profile2.router)
 app.include_router(compat2.router)
 STARTUP.append(compat2.warm)  # the vehicle check index, read before anyone asks for it
+STARTUP.append(profile2.warm)  # the national lines and their sections, for line profiles
 app.include_router(views2.router)
 app.include_router(exports2.router)
 app.include_router(quick2.router)

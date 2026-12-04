@@ -280,7 +280,10 @@ The `api` container also reads `.env` itself, so `ATLAS_PROFILE_MAX_SECTIONS`
 (3000 sections per line profile) can be set there too, as can
 `ATLAS_COMPAT_WARM` (`1`: read the vehicle check index when the api starts and
 after each data change, in the background; `0` reads it on the first check) and
-`ATLAS_COMPAT_REFRESH_SECONDS` (60: how often the api looks for changed data).
+`ATLAS_COMPAT_REFRESH_SECONDS` (60: how often the api looks for changed data),
+`ATLAS_PROFILE_WARM` (`1`: read the national lines and their sections in the
+background as well) and `ATLAS_PROFILE_THREADS` (8: questions a line profile
+asks TripleTrail at the same time).
 
 To publish a privacy statement for your instance, put a page at
 `site/privacy.html` (start from `site/privacy.example.html`); the app then
