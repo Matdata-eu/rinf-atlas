@@ -189,6 +189,15 @@ PostGIS is read.
   a track without an ETCS level stays unknown. A track that declares ETCS
   not applicable (`era:notApplicable era:etcs`, indexed as the
   "notApplicable" facet) counts as level N through `atlas:impliedValue`.
+- Train protection is ETCS or a class B system: the two rules share
+  `atlas:anyOf "trainProtection"`, so a track passes them when it passes
+  either one the vehicle has filled in (the best result of the two counts).
+  "No ETCS installed" is no alternative: such a vehicle is still checked on
+  both rules on their own (a track that requires ETCS stays red).
+  A vehicle with ETCS level 2 and, say, PZB is compatible with a PZB-only
+  track and with an ETCS level 2 track without PZB. The per-track
+  explanation then shows the other rule as "Not needed: compatible through
+  …", with its own result in `own_result`.
 - RINF has no numeric axle load or mass per metre for a track, only its
   EN 15528 line categories. The axle load (t) and mass per metre (t/m) rules
   compare numbers with that facet through `atlas:termValue`, the limit each

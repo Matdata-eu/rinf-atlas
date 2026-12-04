@@ -631,6 +631,18 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
                        f"{ml}, and not compatible with a {where} whose values are all others: that {where} "
                        f"requires the system.")
 
+    # alternatives (atlas:anyOf), e.g. ETCS or class B train protection
+    others = [x for x in by_key.values() if rule.get("any_of") and x.get("any_of") == rule["any_of"]
+              and x["key"] != rule["key"]]
+    if others:
+        ol = _join([_quote(x.get("label") or x["key"]) for x in others], "or")
+        say("alternative", f"An alternative to {ol}: a {where} where the vehicle is compatible through {ol} "
+                           f"counts as compatible here too, so a vehicle with both systems runs where the {where} "
+                           f"has either. Only the characteristics filled in for the vehicle count"
+                           + (f", and not {_quote(rule.get('without_label') or 'the without value')}: a vehicle "
+                              f"without the system is still checked on it on its own." if rule.get("without_value")
+                              else "."))
+
     # where the value is looked up, and how results make the section's colour
     if track:
         if rule.get("section_facets"):

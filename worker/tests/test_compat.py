@@ -43,6 +43,9 @@ def test_repo_rules_compile():
     lv = ERA + "concepts/etcs-levels/"
     assert et.without_value == lv + "10" and et.without_label == "No ETCS installed"
     assert et.without_matches == [lv + "10", lv + "50", lv + "60"]
+    # ETCS and class B train protection are alternatives
+    assert et.any_of == rules["protectionLegacySystem"].any_of == "trainProtection"
+    assert all(r.any_of is None for k, r in rules.items() if k not in ("etcsLevel", "protectionLegacySystem"))
 
 
 def test_repo_rule_facets_are_indexed_on_every_track_class():
@@ -224,6 +227,12 @@ def test_without_value_needs_matches(tmp_path):
     with pytest.raises(ShapeError, match="withoutValue"):
         _write(tmp_path, 'sh:property [ sh:path ex:g ; atlas:characteristic "g" ; atlas:compareTo "gauge" ; '
                          'atlas:constraint sh:hasValue ; atlas:withoutValue ex:none ] .')
+
+
+def test_any_of_needs_two_rules(tmp_path):
+    with pytest.raises(ShapeError, match="anyOf"):
+        _write(tmp_path, 'sh:property [ sh:path ex:g ; atlas:characteristic "g" ; atlas:compareTo "gauge" ; '
+                         'atlas:constraint sh:hasValue ; atlas:anyOf "x" ] .')
 
 
 def test_repo_axle_load_and_mass_per_metre_rules():

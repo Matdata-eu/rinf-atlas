@@ -56,6 +56,11 @@
 #                      on (e.g. no ETCS, level 0, NTC). A track that only has
 #                      other values (it requires the system) is not compatible
 #   atlas:group        heading the characteristic is listed under
+#   atlas:anyOf        a key shared by alternative rules (e.g. ETCS and class B
+#                      train protection): a track passes them when it passes any
+#                      one of them the vehicle has a value for (the best result
+#                      of the group counts). A rule whose atlas:withoutValue the
+#                      vehicle picked is no alternative: it is checked on its own
 #
 # More constraints (atlas:constraint):
 #   atlas:requires     a boolean facet saying the track requires something the
@@ -255,7 +260,7 @@ shape:vehicle-compatibility
         sh:path era:etcsEquipmentOnBoardLevel ;
         atlas:characteristic "etcsLevel" ;
         rdfs:label "ETCS level on board" ;
-        rdfs:comment "Every ETCS level the on-board equipment supports; the track must have one of them. Pick \"No ETCS installed\" for a vehicle without ETCS: a track that requires ETCS (only level 1, 2 or 3) is then not compatible." ;
+        rdfs:comment "Every ETCS level the on-board equipment supports; the track must have one of them, or one of the vehicle's class B systems. Pick \"No ETCS installed\" for a vehicle without ETCS: a track that requires ETCS (only level 1, 2 or 3) is then not compatible." ;
         atlas:compareTo "etcs.etcsLevelType" ;
         atlas:constraint sh:hasValue ;
         # ERA SKOS etcs-levels: 10 = N (no ETCS; dropped from the current
@@ -273,6 +278,9 @@ shape:vehicle-compatibility
         atlas:withoutMatches <http://data.europa.eu/949/concepts/etcs-levels/10>,
             <http://data.europa.eu/949/concepts/etcs-levels/50>,
             <http://data.europa.eu/949/concepts/etcs-levels/60> ;
+        # a vehicle with ETCS and a class B system runs where the track has
+        # either: the train protection rules are alternatives
+        atlas:anyOf "trainProtection" ;
         atlas:combineOver atlas:LeadingCab ;
         atlas:group "Signalling" ;
         sh:order 70 ;
@@ -281,9 +289,10 @@ shape:vehicle-compatibility
         sh:path era:protectionLegacySystem ;
         atlas:characteristic "protectionLegacySystem" ;
         rdfs:label "Class B train protection" ;
-        rdfs:comment "Legacy (class B) train protection systems fitted; the track must have one of them." ;
+        rdfs:comment "Legacy (class B) train protection systems fitted; the track must have one of them, or one of the vehicle's ETCS levels." ;
         atlas:compareTo "protectionLegacySystem" ;
         atlas:constraint sh:hasValue ;
+        atlas:anyOf "trainProtection" ;
         atlas:combineOver atlas:LeadingCab ;
         atlas:group "Signalling" ;
         sh:order 80 ;
