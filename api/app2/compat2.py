@@ -180,7 +180,7 @@ def _load_facets(env: str, d: dict, classes: list[str], keys: set[str],
                 fs[key] = [v]
             elif not any(_key(x) == _key(v) for x in vals):
                 vals.append(v)
-    _code_list_values(env, out)
+    _code_list_values(env, out, _named(compat_def(env)["rules"]))
     # most features have the same values as many others: they share one dict (never changed)
     same: dict[tuple, dict[str, list]] = {}
     for iri, fs in out.items():
@@ -232,9 +232,23 @@ def _outside(env: str, iris: set[str]) -> dict[str, str | None]:
     return out
 
 
-def _code_list_values(env: str, out: dict[str, dict[str, list]]) -> None:
+def _named(x: Any) -> set[str]:
+    """The ERA concept IRIs the rules name themselves (a none or without value, the values it
+    matches, implied values, options, aliases, term values)."""
+    if isinstance(x, str):
+        return {x} if x.startswith(CONCEPTS) else set()
+    if isinstance(x, dict):
+        return _named(list(x)) | _named(list(x.values()))
+    if isinstance(x, (list, tuple, set)):
+        return {y for v in x for y in _named(v)}
+    return set()
+
+
+def _code_list_values(env: str, out: dict[str, dict[str, list]], keep: set[str] = frozenset()) -> None:
     """Values outside the code lists (_outside) count as what they stand for, or as no value
-    (a track with train-detection/N is unknown, not a train detection no vehicle has)."""
+    (a track with train-detection/N is unknown, not a train detection no vehicle has). `keep`:
+    values left as they are, as a rule names them (_named): etcs-levels/10, "no ETCS", is on
+    13,459 tracks and in no code list, and the ETCS rule compares it."""
     iris: set[str] = set()
     for fs in out.values():
         for vals in fs.values():
@@ -243,7 +257,7 @@ def _code_list_values(env: str, out: dict[str, dict[str, list]]) -> None:
                     iris.add(v)
                 elif isinstance(v, dict):
                     iris.update(y for y in v.values() if isinstance(y, str))
-    odd = _outside(env, {v for v in iris if v.startswith(CONCEPTS)})
+    odd = _outside(env, {v for v in iris if v.startswith(CONCEPTS) and v not in keep})
     if not odd:
         return
     log.info("vehicle check: %d values outside the code lists: %s", len(odd),

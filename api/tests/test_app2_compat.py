@@ -185,6 +185,18 @@ def test_values_outside_the_code_lists(client):
     assert LC + "90" in rules_lc and LC + "D4" not in rules_lc
 
 
+def test_values_the_rules_name_are_kept(monkeypatch):
+    # etcs-levels/10 ("no ETCS") is in no code list, but the ETCS rule compares it (its
+    # atlas:withoutValue): it stays, where etcs-levels/40 counts as no value
+    from app2 import compat2 as c2
+    monkeypatch.setattr(c2.m, "select", lambda env, q: [{"c": {"value": L2}, "n": {"value": "2"}}])
+    keep = c2._named(_defs()["compat"]["rules"])
+    assert LN in keep and TD + "20" in keep
+    out = {"t1": {"etcs.etcsLevelType": [LN, C + "etcs-levels/40"]}, "t2": {"etcs.etcsLevelType": [C + "etcs-levels/40"]}}
+    c2._code_list_values("prod", out, keep)
+    assert out == {"t1": {"etcs.etcsLevelType": [LN]}, "t2": {}}
+
+
 def test_bad_profile(client):
     r = client.post("/api/compatibility", json={"env": "prod", "profile": {"minimumContactWireHeight": "high"}})
     assert r.status_code == 400

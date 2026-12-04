@@ -211,7 +211,8 @@ PostGIS is read.
   is `/50`) are fixed while the vehicle check index is read: one with the
   `skos:notation` of a concept of the same list counts as that concept, any
   other counts as no value (unknown, not a value no vehicle has). Lists whose
-  vocabulary is not loaded are left alone. A vehicle value can stand for
+  vocabulary is not loaded are left alone, and so are the values a rule names
+  itself (`etcs-levels/10`, "no ETCS", is in no code list). A vehicle value can stand for
   another with `atlas:valueAlias` (ERATV's "axle counters" is RINF's "wheel
   detector"); the picker offers neither the odd track values nor the aliases.
 - Rows picked by speed (load capability, raised pantographs: `atlas:selectBy`)
