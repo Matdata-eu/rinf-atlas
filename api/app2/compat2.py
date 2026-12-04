@@ -180,6 +180,7 @@ def _load_facets(env: str, d: dict, classes: list[str], keys: set[str],
                 fs[key] = [v]
             elif not any(_key(x) == _key(v) for x in vals):
                 vals.append(v)
+    _code_list_values(env, out)
     # most features have the same values as many others: they share one dict (never changed)
     same: dict[tuple, dict[str, list]] = {}
     for iri, fs in out.items():
@@ -188,6 +189,87 @@ def _load_facets(env: str, d: dict, classes: list[str], keys: set[str],
                 vals.sort(key=lambda v: json.dumps(v, sort_keys=True))
         out[iri] = same.setdefault(tuple(sorted((k, tuple(map(_key, vs))) for k, vs in fs.items())), fs)
     return out
+
+
+CONCEPTS = "http://data.europa.eu/949/concepts/"
+_SKOS = "http://www.w3.org/2004/02/skos/core#"
+
+
+def _outside(env: str, iris: set[str]) -> dict[str, str | None]:
+    """Of these ERA concept IRIs, those that are not a concept of any scheme ("outside the code
+    list", e.g. train-detection/N, load-capability-line-categories/C3), with what each counts as:
+    the concept of the same list whose skos:notation is its local name (C3 is /50), or None (no
+    value). Only lists the data has concepts of are judged, so without the vocabulary nothing changes."""
+    by_list: dict[str, set[str]] = defaultdict(set)
+    for v in iris:
+        if v.startswith(CONCEPTS) and "/" in v[len(CONCEPTS):]:
+            by_list[v.rsplit("/", 1)[0] + "/"].add(v)
+    if not by_list:
+        return {}
+    starts = " || ".join(f'STRSTARTS(STR(?c), "{x}")' for x in sorted(by_list) if '"' not in x and "\\" not in x)
+    if not starts:
+        return {}
+    q = (f"SELECT ?c ?n WHERE {{ ?c <{_SKOS}inScheme> ?s . OPTIONAL {{ ?c <{_SKOS}notation> ?n }} "
+         f"FILTER({starts}) }}")
+    known: set[str] = set()
+    notation: dict[tuple[str, str], str] = {}
+    try:
+        rows = m.select(env, q)
+    except HTTPException as e:
+        log.warning("vehicle check: code lists not read (%s), values taken as they are", e.detail)
+        return {}
+    for b in rows:
+        c = b["c"]["value"]
+        known.add(c)
+        if "n" in b:
+            notation.setdefault((c.rsplit("/", 1)[0] + "/", b["n"]["value"]), c)
+    out: dict[str, str | None] = {}
+    for lst, vs in by_list.items():
+        if not any(k.startswith(lst) for k in known):
+            continue  # the vocabulary of this list is not loaded: judge nothing
+        for v in vs - known:
+            out[v] = notation.get((lst, v.rsplit("/", 1)[1]))
+    return out
+
+
+def _code_list_values(env: str, out: dict[str, dict[str, list]]) -> None:
+    """Values outside the code lists (_outside) count as what they stand for, or as no value
+    (a track with train-detection/N is unknown, not a train detection no vehicle has)."""
+    iris: set[str] = set()
+    for fs in out.values():
+        for vals in fs.values():
+            for v in vals:
+                if isinstance(v, str):
+                    iris.add(v)
+                elif isinstance(v, dict):
+                    iris.update(y for y in v.values() if isinstance(y, str))
+    odd = _outside(env, {v for v in iris if v.startswith(CONCEPTS)})
+    if not odd:
+        return
+    log.info("vehicle check: %d values outside the code lists: %s", len(odd),
+             ", ".join(f"{k} -> {v or 'no value'}" for k, v in sorted(odd.items(), key=lambda kv: kv[0])[:20]))
+
+    def fix(vals: list) -> list:
+        res = []
+        for v in vals:
+            if isinstance(v, str) and v in odd:
+                v = odd[v]
+            elif isinstance(v, dict) and any(isinstance(y, str) and y in odd for y in v.values()):
+                v = Rec({k: (odd[y] if isinstance(y, str) and y in odd else y) for k, y in v.items()})
+                v = Rec({k: y for k, y in v.items() if y is not None})
+            if v is not None and not any(_key(x) == _key(v) for x in res):
+                res.append(v)
+        return res
+    for iri, fs in out.items():
+        for k in list(fs):
+            vals = fs[k]
+            if any(isinstance(v, str) and v in odd or isinstance(v, dict) and any(
+                    isinstance(y, str) and y in odd for y in v.values()) for v in vals):
+                fixed = fix(vals)
+                if fixed:
+                    fs[k] = fixed
+                else:
+                    del fs[k]
 
 
 def _members(env: str, d: dict, cls: str, narrower: dict[str, list[str]]) -> list[str]:
@@ -693,6 +775,9 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             return FAIL if any(bad(y, num) for y in nums) else OK
         return check(numeric, head=False)
     vals_ = cx._terms(v, key, r["kind"])
+    # a vehicle value that stands for another one (atlas:valueAlias, e.g. ERATV's axle counters)
+    al = r.get("aliases") or {}
+    vals_ = vals_ + [al[y] for y in vals_ if isinstance(y, str) and y in al and al[y] not in vals_]
     if r.get("options"):
         ok_vals, maybe_vals = cx.option_sets(r, vals_)
         if all(o["any"] for o in r["options"] if o["value"] in vals_):
@@ -884,7 +969,8 @@ def _counts(idx: Index, cdef: dict, r: dict) -> tuple[list[dict], int]:
 RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatype", "unit", "facets", "applies_to",
                "when_missing", "none_value", "none_from", "missing_reason", "without_value", "without_label",
                "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
-               "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of")
+               "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of",
+               "aliases")
 
 
 @router.get("/api/compatibility/rules")
@@ -942,12 +1028,14 @@ def _rules(env: str, idx: Index) -> dict:
                 n = sum(x["n"] for x in rows if isinstance(x["value"], str) and x["value"] in wm)
                 vals = [{"value": wv, "n": n, "without": True}] + [x for x in vals if x["value"] != wv]
             seen = {x["value"] for x in vals if not isinstance(x["value"], bool)}
-            vals += [{"value": x, "n": 0} for x in lists.get(r["key"], []) if x not in seen]
+            vals += [{"value": x, "n": 0} for x in lists.get(r["key"], [])
+                     if x not in seen and x not in (r.get("aliases") or {})]
             item["values"] = vals
             iris |= {x["value"] for x in vals if isinstance(x["value"], str)}
         out.append(item)
     labels = p2.labels(env, iris | {r["none_value"] for r in cdef["rules"] if r.get("none_value")}
-                       | {x for r in cdef["rules"] for x in r.get("without_matches") or []})
+                       | {x for r in cdef["rules"] for x in r.get("without_matches") or []}
+                       | {x for r in cdef["rules"] for kv in (r.get("aliases") or {}).items() for x in kv})
     class_labels = {c["class"]: c["label"] for c in d["classes"]}
     by_key = {r["key"]: r for r in cdef["rules"]}
     for r, item in zip(cdef["rules"], out):

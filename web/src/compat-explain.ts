@@ -11,6 +11,8 @@ const TOPICS: Record<string, string> = {
   none: 'Vehicles that can do without it',
   without: 'Vehicles without the system',
   implied: 'Values implied by other data',
+  alias: 'Vehicle values that stand for others',
+  filter: 'Rows that apply',
   alternative: 'Alternative systems',
   fallback: 'Where the value comes from',
   rollup: 'Colour of the section of line',
