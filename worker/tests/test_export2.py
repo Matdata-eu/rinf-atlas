@@ -3,7 +3,7 @@ in api/tests/test_app2_exports.py, with the api that queues them."""
 import struct
 
 import httpx
-import pyoxigraph as ox
+import tripletrail as ox
 from atlas.exporter2 import TTStore, bounds, point_on, wkb, wkt
 
 LINE = {"type": "LineString", "coordinates": [[6.1, 49.6], [6.15, 49.65], [6.2, 49.7]]}

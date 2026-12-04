@@ -81,7 +81,7 @@ def withdraw(state: State, tid: str, why: str | None) -> None:
 
 def refresh_vocab(state: State, store_for_env, envs: list[str]) -> bool:
     """The ERATV mapping from the first environment whose dataset has it, kept as a setting.
-    `store_for_env(env)`: a pyoxigraph-like store on that dataset (atlas.exporter2.TTStore)."""
+    `store_for_env(env)`: a Store-like front on that dataset (atlas.exporter2.TTStore)."""
     for env in envs:
         v = vocab_mod.load(store_for_env(env))
         if v.is_empty():

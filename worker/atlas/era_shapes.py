@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
-import pyoxigraph as ox
+import tripletrail as ox
 
 from . import mirror
 from .config import Quality, Settings

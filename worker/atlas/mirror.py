@@ -1,4 +1,4 @@
-"""Local RDF mirror per environment (embedded Oxigraph).
+"""Local RDF mirror per environment (embedded TripleTrail store).
 
 Holds the vocabulary graphs and every provider graph, so facet extraction and
 re-indexing after a shape change never query ERA.
@@ -12,7 +12,7 @@ import re
 import threading
 from pathlib import Path
 
-import pyoxigraph as ox
+import tripletrail as ox
 
 log = logging.getLogger(__name__)
 
@@ -44,22 +44,21 @@ def replace_graph(s: ox.Store, graph: str, ntriples: Path) -> None:
     src = prepare(ntriples, graph, drop_long=False)
     try:
         try:
-            s.bulk_load(path=str(src), format=ox.RdfFormat.N_TRIPLES, to_graph=g, lenient=True)
-        except MemoryError:
-            # A literal larger than Oxigraph's 16 MB parser buffer (seen: digital
-            # schematic overviews as huge WKT strings). Drop such triples and retry.
+            s.bulk_load(path=str(src), format=ox.RdfFormat.N_TRIPLES, to_graph=g)
+        except (SyntaxError, ValueError, RuntimeError) as e:
+            # An invalid IRI or literal in a provider file. The store's loader validates
+            # everything, so parse leniently (no IRI checks)
+            # and add the triples to the graph.
+            log.warning("%s: strict load failed (%s); loading leniently", graph, e)
             clear_graph(s, g)
-            if src != ntriples:
-                src.unlink(missing_ok=True)
-            src = prepare(ntriples, graph, drop_long=True)
-            s.bulk_load(path=str(src), format=ox.RdfFormat.N_TRIPLES, to_graph=g, lenient=True)
+            s.bulk_extend(ox.Quad(t.subject, t.predicate, t.object, g)
+                          for t in ox.parse(path=str(src), format=ox.RdfFormat.N_TRIPLES, lenient=True))
     finally:
         if src != ntriples:
             src.unlink(missing_ok=True)
-    s.flush()
 
 
-MAX_LINE = 1 << 20  # triples longer than 1 MB are dropped when the parser chokes
+MAX_LINE = 1 << 20  # triples longer than 1 MB are dropped with drop_long=True
 
 
 def prepare(ntriples: Path, graph: str, drop_long: bool) -> Path:
@@ -107,7 +106,7 @@ DELETE_BATCH = 100_000
 def clear_graph(s: ox.Store, g: ox.NamedNode, batch: int = DELETE_BATCH) -> None:
     """Delete a named graph quad by quad.
 
-    Store.remove_graph() is a single transaction that Oxigraph holds in memory
+    Store.remove_graph() is a single transaction that the store holds in memory
     and in RocksDB's write-ahead log: a 1 GB provider graph needs several GB, and
     a store whose log outgrew the memory limit cannot even be reopened. Small
     transactions keep memory flat. Quads are read in batches from a fresh
@@ -126,7 +125,6 @@ def remove_graph(s: ox.Store, graph: str) -> None:
     g = ox.NamedNode(graph)
     if s.contains_named_graph(g):
         clear_graph(s, g)
-        s.flush()
 
 
 def select(s: ox.Store, query: str, union: bool = True):

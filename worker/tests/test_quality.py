@@ -1,8 +1,8 @@
 """Data quality layer: the SHACL validator on the mirror (no database, no network)."""
 import time
 
-import pyoxigraph as ox
 import pytest
+import tripletrail as ox
 from atlas import mirror, quality, shacl
 
 SH = shacl.SH
@@ -102,8 +102,8 @@ def test_core_and_sparql_constraints(tmp_path, skolem):
         (bad, "Name", "MaxCount", None),
         ("<http://ex/noname>", "Name", "MinCount", None),
         (bad, "Length", "Datatype", '"12"^^<http://www.w3.org/2001/XMLSchema#integer>'),
-        (bad, "Length", "MaxInclusive", '"5000"^^<http://www.w3.org/2001/XMLSchema#decimal>'),
-        (bad, "Length", "Datatype", '"5000"^^<http://www.w3.org/2001/XMLSchema#decimal>'),
+        (bad, "Length", "MaxInclusive", '"5000.0"^^<http://www.w3.org/2001/XMLSchema#decimal>'),  # as loaded
+        (bad, "Length", "Datatype", '"5000.0"^^<http://www.w3.org/2001/XMLSchema#decimal>'),
         (bad, "Kind", "Class", "<http://ex/Nope>"),
         (bad, "Kind", "Class", '"x"'),
         (bad, "Kind", "NodeKind", '"x"'),
@@ -181,9 +181,9 @@ def test_run_fingerprint_follows_exclusions():
     assert v1 != "abc" and v1 != v2
 
 
-def test_derived_datatypes_as_the_mirror_stores_them():
-    """Oxigraph stores xsd:unsignedInt as xsd:integer and xsd:dateTimeStamp as xsd:dateTime:
-    a correct value must not become a sh:datatype violation."""
+def test_derived_datatypes_are_kept():
+    """The TripleTrail store keeps xsd:unsignedInt and xsd:dateTimeStamp as loaded (Oxigraph
+    stored them as xsd:integer and xsd:dateTime): sh:datatype checks the datatype as written."""
     ttl = """
 @prefix ex: <http://ex/> . @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 ex:S a sh:NodeShape ; sh:targetClass ex:T ; sh:property ex:U, ex:D .
@@ -200,7 +200,7 @@ ex:str a ex:T ; ex:u "5" ; ex:d "2026-08-02T22:00:00Z" .
     st.load(ttl.encode(), format=ox.RdfFormat.TURTLE, to_graph=ox.NamedNode(SHAPES))
     st.load(data.encode(), format=ox.RdfFormat.TURTLE, to_graph=ox.NamedNode(G))
     assert {q.object.datatype.value.rsplit("#")[1] for q in st.quads_for_pattern(ox.NamedNode("http://ex/ok"), None, None)
-            if isinstance(q.object, ox.Literal)} == {"integer", "dateTime"}
+            if isinstance(q.object, ox.Literal)} == {"unsignedInt", "dateTimeStamp"}
     res = {(r.focus, r.shape.rsplit("/", 1)[-1]) for r in shacl.validate_graph(st, G, SHAPES, []).results}
     assert res == {("<http://ex/neg>", "U"), ("<http://ex/neg>", "D"), ("<http://ex/str>", "U"),
                    ("<http://ex/str>", "D")}
@@ -224,14 +224,14 @@ def test_remote_query_timeout(tmp_path):
     st = ox.Store(str(tmp_path / "s"))
     st.extend(ox.Quad(ox.NamedNode(f"http://ex/s{i}"), ox.NamedNode("http://ex/p"), ox.Literal(str(i)))
               for i in range(3000))
-    st.flush()
     del st
     rq = shacl.RemoteQueries(str(tmp_path / "s"))
     try:
         names, rows = rq.query("SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }", 30)
         assert names == ["n"] and shacl._unpack(rows[0][0]).value == "3000"
         with pytest.raises(shacl.QueryTimeout):
-            rq.query("SELECT (COUNT(*) AS ?n) WHERE { ?a ?b ?c . ?d ?e ?f . ?g ?h ?i }", 0.5)
+            # the FILTER keeps TripleTrail from counting the cross product without evaluating it
+            rq.query("SELECT (COUNT(*) AS ?n) WHERE { ?a ?b ?c . ?d ?e ?f . ?g ?h ?i FILTER(?c != ?i) }", 0.5)
         with pytest.raises(SyntaxError):
             rq.query("SELECT nonsense", 30)
         assert len(rq.query('SELECT ?s WHERE { ?s ?p "7" }', 30)[1]) == 1  # restarted after the kill

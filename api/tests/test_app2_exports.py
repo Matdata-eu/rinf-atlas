@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
-import pyoxigraph as ox
 import pytest
+import tripletrail as ox
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 BIN = shutil.which("tripletrail")

@@ -12,8 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
-import pyoxigraph as ox
 import pytest
+import tripletrail as ox
 from atlas import era, ingest
 from atlas import state as state_mod
 from atlas.state import State, now

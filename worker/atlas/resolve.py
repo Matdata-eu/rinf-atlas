@@ -23,7 +23,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-import pyoxigraph as ox
+import tripletrail as ox
 
 from .mirror import select
 

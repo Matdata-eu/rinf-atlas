@@ -10,7 +10,7 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
-import pyoxigraph as ox
+import tripletrail as ox
 
 SH = "http://www.w3.org/ns/shacl#"
 ATLAS = "https://rinf-atlas.matdata.eu/ns#"

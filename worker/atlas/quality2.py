@@ -32,7 +32,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-import pyoxigraph as ox
+import tripletrail as ox
 
 from . import era_shapes, mirror, shacl, tt_shacl
 from .config import Env, Settings

@@ -14,7 +14,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-import pyoxigraph as ox
+import tripletrail as ox
 
 ERA = "http://data.europa.eu/949/"
 XSD = "http://www.w3.org/2001/XMLSchema#"
