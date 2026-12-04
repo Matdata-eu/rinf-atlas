@@ -256,3 +256,29 @@ test('a search sends a few map tiles at a time and drops the tiles of a search l
   expect(tilesOf('Bettembourg')).toBe(old);
   expect(await page.evaluate(() => (window as unknown as { tilesMost: number }).tilesMost)).toBeLessThanOrEqual(3);
 });
+
+test('tiles still loading when the filters change are asked again with the new filters', async ({ page, errors: _ }) => {
+  // slow tiles, so the first ones are still loading when a class is picked
+  await page.route(/\/tt\/prod\/tiles\/all\//, async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue().catch(() => { /* aborted meanwhile */ });
+  });
+  const asked: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/tt/prod/tiles/all/')) asked.push(r.url()); });
+  const zxy = (u: string) => u.match(/\/tiles\/all\/(\d+\/\d+\/\d+)/)![1];
+  const query = (u: string) => u.slice(u.indexOf('?'));
+
+  await openApp(page, 'c=running-track&map=6/49.7/6.1');
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  const first = query(asked[0]);
+  // colour by speed (a link): only the tile URL changes
+  await page.evaluate(() => { location.hash = `${location.hash.replace(/^#/, '')}&col=running-track/maximumPermittedSpeed`; });
+  await expect.poll(() => asked.some((u) => u.includes('color.running-track=maximumPermittedSpeed'))).toBe(true);
+  // every tile asked with the first filters is asked with the new ones too (none is left
+  // with the old answer, or with none)
+  const old = new Set(asked.filter((u) => query(u) === first).map(zxy));
+  await expect.poll(() => {
+    const again = new Set(asked.filter((u) => query(u) !== first).map(zxy));
+    return [...old].filter((t) => !again.has(t));
+  }, { timeout: 20_000 }).toEqual([]);
+});
