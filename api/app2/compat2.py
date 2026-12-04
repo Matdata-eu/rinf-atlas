@@ -611,7 +611,7 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             if slower:
                 return f"Compatible up to {slower:g}: no row covers a {f} of {s:g}{why}"
             if c != "record":
-                return f"The rows for a {f} of {s:g}{why} apply" if capped or x.facets.get(sel_facet) else None
+                return f"The rows for a {f} of {s:g}{why} apply" if x.facets.get(sel_facet) else None
             rows = sorted((row for row in own(x, s)[0] if isinstance(row, dict)),
                           key=lambda row: (f not in row, row.get(f, 0)))
             if not rows:
