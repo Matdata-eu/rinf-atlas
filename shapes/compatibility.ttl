@@ -531,11 +531,12 @@ shape:vehicle-compatibility
         rdfs:comment "EN 50125-1 temperature range the vehicle is designed for (TSI OPE Appendix D1); it must cover the track's: T1 -25 to +40 °C, T2 -40 to +35 °C, T3 -25 to +45 °C, TRX -40 to +50 °C." ;
         atlas:compareTo "temperatureRange" ;
         atlas:constraint sh:in ;
+        # a range covers the track ranges that lie within it: T3 covers T1, TRX all four.
         # the option values are the ERA concepts, so a vehicle type's era:temperatureRange
         # (ERATV 4.3.1) imports and exports as is
         atlas:option [ atlas:value tr:10 ; rdfs:label "T1 (-25 to +40 °C)" ; sh:order 1 ; atlas:matches tr:10 ] ,
             [ atlas:value tr:20 ; rdfs:label "T2 (-40 to +35 °C)" ; sh:order 2 ; atlas:matches tr:20 ] ,
-            [ atlas:value tr:30 ; rdfs:label "T3 (-25 to +45 °C)" ; sh:order 3 ; atlas:matches tr:30 ] ,
+            [ atlas:value tr:30 ; rdfs:label "T3 (-25 to +45 °C)" ; sh:order 3 ; atlas:matches tr:10, tr:30 ] ,
             [ atlas:value tr:40 ; rdfs:label "TRX (-40 to +50 °C)" ; sh:order 4 ; atlas:matches tr:10, tr:20, tr:30, tr:40 ] ;
         atlas:group "Climate" ;
         sh:order 130 ;
