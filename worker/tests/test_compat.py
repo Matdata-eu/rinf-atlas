@@ -54,6 +54,13 @@ def test_repo_rules_compile():
     assert {k for k, r in rules.items() if r.any_of == "radio"} == {
         "voiceRadioCompatible", "dataRadioCompatible", "legacyRadioSystem"}
     assert rules["voiceRadioCompatible"].all_of == rules["dataRadioCompatible"].all_of == "gsmr"
+    # TSI OPE Appendix D1 checks (#162)
+    assert rules["minimumHorizontalRadius"].constraint == "minInclusive"
+    assert rules["minimumHorizontalRadius"].unknown_values == [0]
+    assert rules["automaticDroppingDevice"].constraint == "requires"
+    tr = rules["temperatureRange"]
+    assert [o["value"] for o in tr.options][-1] == ERA + "concepts/temperature-ranges/40"
+    assert len(tr.options[-1]["matches"]) == 4
     assert all(r.any_of is None for k, r in rules.items() if k not in (
         "etcsLevel", "etcsSystemCompatibility", "protectionLegacySystem",
         "voiceRadioCompatible", "dataRadioCompatible", "legacyRadioSystem"))

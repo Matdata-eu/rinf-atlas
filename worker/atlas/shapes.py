@@ -180,9 +180,9 @@ class CompatRule:
     # it passes only when all of them pass (e.g. the ETCS level and the ETCS system
     # compatibility; class B is the other alternative). Default: the rule on its own.
     all_of: str | None = None
-    # atlas:unknownValue: track values that say nothing (e.g. ESC "Not Defined"); they count as
-    # no value, and the vehicle cannot pick them.
-    unknown_values: list[str] = field(default_factory=list)
+    # atlas:unknownValue: track values that say nothing (an IRI such as ESC "Not Defined", or a
+    # literal such as a radius of 0); they count as no value, and the vehicle cannot pick them.
+    unknown_values: list = field(default_factory=list)
 
 
 @dataclass
@@ -840,7 +840,7 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             vehicle_default=_number_or_error(vehicle_default, f"compatibility.{key}: atlas:vehicleDefault"),
             length_from=r.lit(prop, ATLAS + "lengthFrom"), any_of=r.lit(prop, ATLAS + "anyOf"),
             all_of=r.lit(prop, ATLAS + "allOf"),
-            unknown_values=sorted(x for x in (_iri(o) for o in r.objs(prop, ATLAS + "unknownValue")) if x),
+            unknown_values=sorted((_term(o) for o in r.objs(prop, ATLAS + "unknownValue")), key=str),
             source=rule_turtle(st, node, prop)))
     by_rule = {x.key: x for x in rules}
     for x in rules:

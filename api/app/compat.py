@@ -672,7 +672,8 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
                               f"without the system is still checked on it on its own." if rule.get("without_value")
                               else "."))
     if rule.get("unknown_values"):
-        ul = _join([_quote(labels.get(x) or _local_name(x)) for x in rule["unknown_values"]], "or")
+        ul = _join([_quote(labels.get(x) or _local_name(x)) if isinstance(x, str) else _quote(str(x))
+                    for x in rule["unknown_values"]], "or")
         say("unknown", f"A {where} value {ul} says nothing about the {where}: it counts as no value.")
 
     # where the value is looked up, and how results make the section's colour
