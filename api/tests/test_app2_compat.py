@@ -29,6 +29,11 @@ AC25, NONE = C + "energy-supply-systems/AC25", C + "contact-line-systems/40"
 FIRE_B = C + "rolling-stock-fire/eratv/20"
 L2, LN = C + "etcs-levels/30", C + "etcs-levels/10"
 PZB, KVB = C + "train-protection-legacy-systems/01", C + "train-protection-legacy-systems/02"
+ESC_A, ESC_B = C + "etcs-system-compatibilities/248", C + "etcs-system-compatibilities/269"
+ESC_UNDEF = C + "etcs-system-compatibilities/10"
+RSC_V, RSC_D = C + "radio-system-compatibilities-voice/20", C + "radio-system-compatibilities-data/20"
+RSC_V_UNDEF = C + "radio-system-compatibilities-voice/10"
+RADIO_B = C + "legacy-radio-systems/26"
 
 
 def _defs() -> dict:
@@ -47,16 +52,17 @@ DATA = f"""PREFIX era: <{ERA}> PREFIX skos: <http://www.w3.org/2004/02/skos/core
 INSERT DATA {{ GRAPH <{G}> {{
   <http://ex/S1> a era:SectionOfLine . <http://ex/S2> a era:SectionOfLine . <http://ex/S3> a era:SectionOfLine .
   <http://ex/T1> a era:RunningTrack ; era:isPartOf <http://ex/S1> ; era:wheelSetGauge <{STD}> ;
-     era:maximumPermittedSpeed 160 ; era:etcs [ era:etcsLevelType <{L2}> ] ;
+     era:maximumPermittedSpeed 160 ; era:etcs [ era:etcsLevelType <{L2}> ; era:etcsSystemCompatibility <{ESC_A}> ] ;
+     era:voiceRadioCompatible <{RSC_V}> ; era:dataRadioCompatible <{RSC_D}> ;
      era:trainDetectionSystem [ era:trainDetectionSystemType <{C}train-detection/20> ] ;
      era:contactLineSystem [ era:energySupplySystem <{AC25}> ; era:minimumContactWireHeight 5.0 ] ;
      era:trackLoadCapability [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/D4> ; era:loadCapabilitySpeed 100 ] ,
                              [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/C2> ; era:loadCapabilitySpeed 160 ] .
   <http://ex/X1> a era:Tunnel ; era:isPartOf <http://ex/T1> ; era:rollingStockFireCategory <{C}rolling-stock-fire/30> .
   <http://ex/S1> era:hasPart <http://ex/T2> .
-  <http://ex/T2> a era:RunningTrack ; era:wheelSetGauge <{STD}> .
+  <http://ex/T2> a era:RunningTrack ; era:wheelSetGauge <{STD}> ; era:voiceRadioCompatible <{RSC_V_UNDEF}> .
   <http://ex/T3> a era:RunningTrack ; era:isPartOf <http://ex/S2> ; era:wheelSetGauge <{IBERIAN}> ;
-     era:notApplicable era:etcs ; era:protectionLegacySystem <{PZB}> ;
+     era:notApplicable era:etcs ; era:protectionLegacySystem <{PZB}> ; era:legacyRadioSystem <{RADIO_B}> ;
      era:trainDetectionSystem [ era:trainDetectionSystemType <{TD}10> ] , [ era:trainDetectionSystemType <{TD}N> ] .
 }}
   GRAPH <{ERA}graph/vocab> {{
@@ -195,6 +201,42 @@ def test_values_the_rules_name_are_kept(monkeypatch):
     out = {"t1": {"etcs.etcsLevelType": [LN, C + "etcs-levels/40"]}, "t2": {"etcs.etcsLevelType": [C + "etcs-levels/40"]}}
     c2._code_list_values("prod", out, keep)
     assert out == {"t1": {"etcs.etcsLevelType": [LN]}, "t2": {}}
+
+
+def test_etcs_counts_with_its_system_compatibility(client):
+    # T1 is level 2 with ESC A: a level 2 vehicle without that ESC is not compatible with it
+    # (S1 stays yellow through T2, which has no ETCS data)
+    assert check(client, {"etcsLevel": [L2], "etcsSystemCompatibility": [ESC_A]})["green"] == ["http://ex/S1"]
+    e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1", "profile": {
+        "etcsLevel": [L2], "etcsSystemCompatibility": [ESC_B]}}).json()
+    t1 = next(t for t in e["tracks"] if t["iri"] == "http://ex/T1")
+    assert t1["status"] == "red" and {x["key"]: x["result"] for x in t1["results"]} == {
+        "etcsLevel": "ok", "etcsSystemCompatibility": "fail"}
+    # ... unless class B does it (T3 has PZB): the ESC is part of the ETCS alternative only
+    both = {"etcsLevel": [L2], "etcsSystemCompatibility": [ESC_B], "protectionLegacySystem": [PZB]}
+    assert check(client, both) == {"green": ["http://ex/S2"], "yellow": ["http://ex/S1", "http://ex/S3"], "red": []}
+    e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S2", "profile": both}).json()
+    by = {x["key"]: x for x in e["tracks"][0]["results"]}
+    assert by["etcsSystemCompatibility"]["alternative"] == "protectionLegacySystem"
+    assert by["etcsSystemCompatibility"]["note"] == "Not needed: compatible through Class B train protection"
+
+
+def test_radio_alternatives_and_undefined_values(client):
+    gsmr = {"voiceRadioCompatible": [RSC_V], "dataRadioCompatible": [RSC_D]}
+    # T1 has both RSC; T2 says voice RSC "Not Defined" (no value: unknown); T3 has a class B radio only
+    assert check(client, gsmr) == {"green": ["http://ex/S1"], "yellow": ["http://ex/S2", "http://ex/S3"], "red": []}
+    assert check(client, {**gsmr, "legacyRadioSystem": [RADIO_B]})["green"] == ["http://ex/S1", "http://ex/S2"]
+    e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1",
+                                                        "profile": {"voiceRadioCompatible": [RSC_V]}}).json()
+    t2 = next(t for t in e["tracks"] if t["iri"] == "http://ex/T2")
+    (v,) = t2["results"]
+    assert v["result"] == "unknown" and v["note"] == "Not defined by the infrastructure manager: counts as no value"
+    # "Not Defined" is no choice for a vehicle
+    rules = {r["key"]: r for r in client.get("/api/compatibility/rules", params={"env": "prod"}).json()["rules"]}
+    assert RSC_V_UNDEF not in [x["value"] for x in rules["voiceRadioCompatible"]["values"]]
+    assert rules["etcsLevel"]["all_of"] == "etcs" and rules["voiceRadioCompatible"]["any_of"] == "radio"
+    topics = [s["topic"] for s in rules["etcsSystemCompatibility"]["explanation"]["steps"]]
+    assert "together" in topics and "alternative" in topics and "unknown" in topics
 
 
 def test_bad_profile(client):

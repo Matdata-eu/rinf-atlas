@@ -552,6 +552,7 @@ class PyCheck:
     any_of: str | None = None  # the rule's atlas:anyOf: alternatives, the best of them counts
     # the row selection at the train's speed (atlas:selectBy) said in a line, for the detail
     note: Callable[[Feat], str | None] | None = None
+    all_of: str | None = None  # its atlas:allOf: the checks of one alternative, the worst of them counts
 
 
 def _pooled(x: Feat, keys: list[str], fallback: set[str], track: bool) -> list:
@@ -665,9 +666,14 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
     wv0 = r.get("without_value")
     alt = r.get("any_of") if not (wv0 and wv0 in (v if isinstance(v, list) else [v])) else None
 
+    # track values that say nothing (atlas:unknownValue, e.g. "Not Defined") count as none
+    uv = set(r.get("unknown_values") or [])
+
     def check(fn: Callable[[list, Feat], int], head: bool = True) -> PyCheck:
         def at(x: Feat, s: float | None) -> tuple[int, list, bool]:
             vals, other = own(x, s)
+            if uv:
+                vals = [y for y in vals if not (isinstance(y, str) and y in uv)]
             return (missing(x) if head and not vals else fn(vals, x)), vals, other
 
         def full(x: Feat) -> tuple[int, list | None, tuple | None]:
@@ -716,7 +722,8 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             return (f"The row without a {f} applies" if at_ is None
                     else f"The row for a {f} up to {at_:g} applies (at {s:g}{why})")
 
-        return PyCheck(key, r["applies_to"], lambda x: full(x)[:2], bypass, alt, note if sel_speed is not None else None)
+        return PyCheck(key, r["applies_to"], lambda x: full(x)[:2], bypass, alt, note if sel_speed is not None else None,
+                       (r.get("all_of") or key) if alt else None)
 
     vl = v if isinstance(v, list) else [v]
     if c == "requires":
@@ -821,12 +828,20 @@ def effective(c: PyCheck, raw: int) -> int:
 
 
 def alternatives(checks: list[PyCheck], results: list[int]) -> dict[str, tuple[int, str]]:
-    """Per atlas:anyOf group the best effective result of its checks and the check that gave it
-    (e.g. ETCS or class B train protection: a track with either system the vehicle has passes)."""
-    best: dict[str, tuple[int, str]] = {}
+    """Per atlas:anyOf group the best result of its alternatives and the check that gave it (e.g.
+    ETCS or class B train protection: a track with either system the vehicle has passes). An
+    alternative is the checks with the same atlas:allOf key (e.g. the ETCS level and the ETCS
+    system compatibility) and counts as the worst of them: that check is the one returned."""
+    branch: dict[tuple[str, str], tuple[int, str]] = {}
     for c, res in zip(checks, results):
-        if c.any_of and (c.any_of not in best or res < best[c.any_of][0]):
-            best[c.any_of] = (res, c.key)
+        if c.any_of:
+            k = (c.any_of, c.all_of or c.key)
+            if k not in branch or res > branch[k][0]:
+                branch[k] = (res, c.key)
+    best: dict[str, tuple[int, str]] = {}
+    for (g, _), (res, key) in branch.items():
+        if g not in best or res < best[g][0]:
+            best[g] = (res, key)
     return best
 
 
@@ -984,7 +999,7 @@ RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatyp
                "when_missing", "none_value", "none_from", "missing_reason", "without_value", "without_label",
                "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
                "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of",
-               "aliases")
+               "aliases", "all_of", "unknown_values")
 
 
 @router.get("/api/compatibility/rules")
@@ -1044,11 +1059,14 @@ def _rules(env: str, idx: Index) -> dict:
             seen = {x["value"] for x in vals if not isinstance(x["value"], bool)}
             vals += [{"value": x, "n": 0} for x in lists.get(r["key"], [])
                      if x not in seen and x not in (r.get("aliases") or {})]
+            # values that say nothing (atlas:unknownValue) are no choice for a vehicle
+            uv = set(r.get("unknown_values") or [])
+            vals = [x for x in vals if x["value"] not in uv]
             item["values"] = vals
             iris |= {x["value"] for x in vals if isinstance(x["value"], str)}
         out.append(item)
     labels = p2.labels(env, iris | {r["none_value"] for r in cdef["rules"] if r.get("none_value")}
-                       | {x for r in cdef["rules"] for x in r.get("without_matches") or []}
+                       | {x for r in cdef["rules"] for x in (r.get("without_matches") or []) + (r.get("unknown_values") or [])}
                        | {x for r in cdef["rules"] for kv in (r.get("aliases") or {}).items() for x in kv})
     class_labels = {c["class"]: c["label"] for c in d["classes"]}
     by_key = {r["key"]: r for r in cdef["rules"]}
@@ -1154,6 +1172,9 @@ def compatibility_explain(req: cx.ExplainRequest):
                 item["bypass"] = nr["none_value"]
             else:
                 note = (c.note(x) if c.note else None) or cx.check_note(rule, row, profile, vals, raw, rules)
+                uv = set(rule.get("unknown_values") or [])
+                if not note and vals and uv and all(isinstance(y, str) and y in uv for y in vals):
+                    note = "Not defined by the infrastructure manager: counts as no value"
                 if note:
                     item["note"] = note
             src = (sources or {}).get(c.key)

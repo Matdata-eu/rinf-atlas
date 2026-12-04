@@ -198,6 +198,14 @@ PostGIS is read.
   track and with an ETCS level 2 track without PZB. The per-track
   explanation then shows the other rule as "Not needed: compatible through
   …", with its own result in `own_result`.
+- An alternative can be several rules that must all pass (`atlas:allOf`):
+  ETCS counts only when the track's ETCS level **and** its ETCS system
+  compatibility (ESC) are among the vehicle's, as TSI OPE Appendix D1 asks;
+  class B stays the other alternative. Radio works the same way: GSM-R
+  (voice and data radio system compatibility, RSC) or a class B radio
+  (`atlas:anyOf "radio"`). Track values that say nothing, such as ESC or RSC
+  "Not Defined", are listed as `atlas:unknownValue`: they count as no value
+  (unknown), and a vehicle cannot pick them.
 - RINF has no numeric axle load or mass per metre for a track, only its
   EN 15528 line categories. The axle load (t) and mass per metre (t/m) rules
   compare numbers with that facet through `atlas:termValue`, the limit each

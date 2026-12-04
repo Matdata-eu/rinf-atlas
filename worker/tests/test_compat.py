@@ -45,7 +45,18 @@ def test_repo_rules_compile():
     assert et.without_matches == [lv + "10", lv + "50", lv + "60"]
     # ETCS and class B train protection are alternatives
     assert et.any_of == rules["protectionLegacySystem"].any_of == "trainProtection"
-    assert all(r.any_of is None for k, r in rules.items() if k not in ("etcsLevel", "protectionLegacySystem"))
+    # ETCS is one alternative of two rules: the level and the ETCS system compatibility
+    esc = rules["etcsSystemCompatibility"]
+    assert esc.any_of == "trainProtection" and et.all_of == esc.all_of == "etcs"
+    assert rules["protectionLegacySystem"].all_of is None
+    assert esc.unknown_values == [ERA + "concepts/etcs-system-compatibilities/10"]
+    # GSM-R (voice and data RSC) or a class B radio
+    assert {k for k, r in rules.items() if r.any_of == "radio"} == {
+        "voiceRadioCompatible", "dataRadioCompatible", "legacyRadioSystem"}
+    assert rules["voiceRadioCompatible"].all_of == rules["dataRadioCompatible"].all_of == "gsmr"
+    assert all(r.any_of is None for k, r in rules.items() if k not in (
+        "etcsLevel", "etcsSystemCompatibility", "protectionLegacySystem",
+        "voiceRadioCompatible", "dataRadioCompatible", "legacyRadioSystem"))
 
 
 def test_repo_rule_facets_are_indexed_on_every_track_class():
@@ -227,6 +238,18 @@ def test_without_value_needs_matches(tmp_path):
     with pytest.raises(ShapeError, match="withoutValue"):
         _write(tmp_path, 'sh:property [ sh:path ex:g ; atlas:characteristic "g" ; atlas:compareTo "gauge" ; '
                          'atlas:constraint sh:hasValue ; atlas:withoutValue ex:none ] .')
+
+
+def test_all_of_needs_any_of_and_two_alternatives(tmp_path):
+    with pytest.raises(ShapeError, match="allOf needs atlas:anyOf"):
+        _write(tmp_path, 'sh:property [ sh:path ex:g ; atlas:characteristic "g" ; atlas:compareTo "gauge" ; '
+                         'atlas:constraint sh:hasValue ; atlas:allOf "x" ] .')
+    # two rules, one alternative: nothing to choose from
+    with pytest.raises(ShapeError, match="two alternatives"):
+        _write(tmp_path, 'sh:property [ sh:path ex:g ; atlas:characteristic "g" ; atlas:compareTo "gauge" ; '
+                         'atlas:constraint sh:hasValue ; atlas:anyOf "x" ; atlas:allOf "a" ] ; '
+                         'sh:property [ sh:path ex:h ; atlas:characteristic "h" ; atlas:compareTo "gauge" ; '
+                         'atlas:constraint sh:hasValue ; atlas:anyOf "x" ; atlas:allOf "a" ] .')
 
 
 def test_any_of_needs_two_rules(tmp_path):
