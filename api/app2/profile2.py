@@ -12,10 +12,14 @@ The ordering and the strip cells are 1.x's own code (app/profile.py).
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 import re
+import threading
+import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 
 from app import profile as pf
 from fastapi import APIRouter, HTTPException, Query
@@ -24,6 +28,18 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import main as m
 
 router = APIRouter()
+log = logging.getLogger("atlas.api2.profile")
+# A profile asks TripleTrail a dozen small questions; most do not depend on each other, so they go
+# out together: while the data is not in memory each one can take a second.
+_pool = ThreadPoolExecutor(max_workers=int(os.environ.get("ATLAS_PROFILE_THREADS", "8")), thread_name_prefix="profile")
+# jobs that themselves wait on _pool run here, so that they can never hold every _pool thread
+_jobs = ThreadPoolExecutor(max_workers=8, thread_name_prefix="profile-job")
+
+
+def _together(*fns):
+    """The results of fns, run at the same time."""
+    futures = [_pool.submit(fn) for fn in fns]
+    return [f.result() for f in futures]
 
 SECTION_CLASS = "section-of-line"
 TRACK_CLASSES = ["running-track", "track"]
@@ -201,8 +217,7 @@ def positions(env: str, d: dict, cls: str, iris: list[str]) -> dict[str, dict]:
 def op_points(env: str, d: dict, iris: set[str]) -> dict[str, dict]:
     """Operational points: {IRI: {iri, id, label, lon, lat}} (id: the IRI; 2.0 has no numeric ids)."""
     iris = {i for i in iris if i and not i.startswith("?")}
-    pos = positions(env, d, OP_CLASS, sorted(iris))
-    lab = labels(env, iris)
+    pos, lab = _together(lambda: positions(env, d, OP_CLASS, sorted(iris)), lambda: labels(env, iris))
     out = {}
     for i in iris:
         g = pos.get(i)
@@ -225,17 +240,21 @@ def _num(v) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
 
 
-def sections(env: str, d: dict, iris: list[str]) -> dict[str, dict]:
-    """{IRI: {iri, label, graph_iri, a, b, len, geometry}} for sections of line."""
+def sections(env: str, d: dict, iris: list[str], extra: list[dict] = ()) -> dict[str, dict]:
+    """{IRI: {iri, label, graph_iri, a, b, len, geometry, facets}} for sections of line (`facets`:
+    their values of the `extra` facets as well, read in the same question)."""
     if not iris:
         return {}
-    vals = facet_values(env, iris, _section_facets(d))
-    geo = positions(env, d, SECTION_CLASS, iris)
-    lab = labels(env, set(iris))
-    graphs: dict[str, str] = {}
-    for chunk in _chunks(list(dict.fromkeys(iris))):
-        for r in m.select(env, f"SELECT ?f ?g WHERE {{ {_values_block('f', chunk)} GRAPH ?g {{ ?f a ?c }} {m.NOT_REPORTS} }}"):
-            graphs.setdefault(r["f"]["value"], r["g"]["value"])
+    def graphs_of() -> dict[str, str]:
+        out: dict[str, str] = {}
+        for chunk in _chunks(list(dict.fromkeys(iris))):
+            q = f"SELECT ?f ?g WHERE {{ {_values_block('f', chunk)} GRAPH ?g {{ ?f a ?c }} {m.NOT_REPORTS} }}"
+            for r in m.select(env, q):
+                out.setdefault(r["f"]["value"], r["g"]["value"])
+        return out
+    vals, geo, lab, graphs = _together(lambda: facet_values(env, iris, _section_facets(d) + list(extra)),
+                                       lambda: positions(env, d, SECTION_CLASS, iris),
+                                       lambda: labels(env, set(iris)), graphs_of)
     out = {}
     for i in iris:
         if i not in graphs:
@@ -243,7 +262,7 @@ def sections(env: str, d: dict, iris: list[str]) -> dict[str, dict]:
         v = vals.get(i, {})
         out[i] = {"iri": i, "id": i, "label": lab.get(i) or m._local(i), "graph_iri": graphs[i],
                   "a": _first(v, "opStart"), "b": _first(v, "opEnd"), "len": _num(_first(v, LENGTH_KEY)),
-                  "geometry": geo.get(i)}
+                  "geometry": geo.get(i), "facets": v}
     return out
 
 
@@ -260,11 +279,49 @@ def _class_iri(d: dict, cls: str) -> str:
 
 
 def sections_of_line(env: str, d: dict, line: str) -> list[str]:
+    return line_sections(env, d).get(line, [])
+
+
+def line_sections(env: str, d: dict) -> dict[str, list[str]]:
+    """{national line id: [section IRIs]} of the environment, read in one go and kept until the
+    data changes: asking TripleTrail for one line's sections took 1 to 5 s on a cold store."""
     f = _facet(d, LINE_KEY, [SECTION_CLASS])
     if not f:
-        return []
-    q = f"SELECT DISTINCT ?f WHERE {{ ?f a <{_class_iri(d, SECTION_CLASS)}> ; {f['path']} {m.lit(line)} }}"
-    return [r["f"]["value"] for r in m.select(env, q)]
+        return {}
+
+    def load():
+        out: dict[str, list[str]] = defaultdict(list)
+        rows = m.select_tsv(env, f"SELECT DISTINCT ?f ?v WHERE {{ ?f a <{_class_iri(d, SECTION_CLASS)}> ; {f['path']} ?v }}")
+        next(rows, None)
+        for r in rows:
+            if len(r) < 2 or not r[0].startswith("<"):
+                continue
+            b = m._tsv_term(r[1])
+            if b and b["type"] == "literal":
+                out[b["value"]].append(r[0][1:-1])
+        return dict(out)
+    return m.cached(("line-sections", env, data_version(env), f["path"]), 24 * 3600, load)
+
+
+def warm() -> None:
+    """Started with the api: reads the national lines and their sections now and after each data
+    change, so that neither a profile nor the line search waits for them."""
+    if os.environ.get("ATLAS_PROFILE_WARM", "1").strip().lower() in ("0", "false", "no", "off"):
+        return
+
+    def loop():
+        while True:
+            for env in list(m._envs):
+                try:
+                    d = m.defs(env)
+                    line_sections(env, d)
+                    all_lines(env, d)
+                except HTTPException as e:  # the worker has not published the shapes yet
+                    log.debug("national lines of %s not read: %s", env, e.detail)
+                except Exception:
+                    log.exception("reading the national lines of %s", env)
+            time.sleep(float(os.environ.get("ATLAS_COMPAT_REFRESH_SECONDS", "60")))
+    threading.Thread(target=loop, name="profile-lines-warm", daemon=True).start()
 
 
 def route_edges(env: str, d: dict) -> list[pf.Edge]:
@@ -290,6 +347,7 @@ def tracks_of(env: str, d: dict, section_iris: list[str], keys: list[str]) -> di
     track_classes = [c for c in TRACK_CLASSES if _class(d, c)]
     out: dict[str, list[dict]] = defaultdict(list)
     found: dict[str, set[str]] = defaultdict(set)
+    queries: list[str] = []
     for cls in track_classes:
         c = _class(d, cls)
         rules = (c.get("position_rules") or {}).get("geometry_from") or []
@@ -297,14 +355,14 @@ def tracks_of(env: str, d: dict, section_iris: list[str], keys: list[str]) -> di
             continue
         path = "|".join(f"({_path(p)})" for p in rules)
         for chunk in _chunks(section_iris):
-            q = f"""{PREFIX_SPARQL}SELECT DISTINCT ?s ?t WHERE {{ {_values_block('s', chunk)}
-  ?t a <{c['class_iri']}> ; {path} ?s }}"""
-            for r in m.select(env, q):
-                found[r["s"]["value"]].add(r["t"]["value"])
+            queries.append(f"""{PREFIX_SPARQL}SELECT DISTINCT ?s ?t WHERE {{ {_values_block('s', chunk)}
+  ?t a <{c['class_iri']}> ; {path} ?s }}""")
+    for rows in _together(*[(lambda q=q: m.select(env, q)) for q in queries]):
+        for r in rows:
+            found[r["s"]["value"]].add(r["t"]["value"])
     all_tracks = sorted({t for ts in found.values() for t in ts})
     facets = [_facet(d, k, track_classes) for k in keys + [DIRECTION_KEY]]
-    vals = facet_values(env, all_tracks, facets)
-    lab = labels(env, set(all_tracks))
+    vals, lab = _together(lambda: facet_values(env, all_tracks, facets), lambda: labels(env, set(all_tracks)))
     for s, ts in found.items():
         rows = [{"iri": t, "label": lab.get(t) or m._local(t), "facets": vals.get(t, {})} for t in ts]
         out[s] = sorted(rows, key=lambda r: (r["label"], r["iri"]))
@@ -369,48 +427,6 @@ def profile(req: ProfileRequest):
     m._env(req.env)
     env = req.env
     d = m.defs(env)
-    line_info = None
-    missing: list[str] = []
-    if req.line:
-        rows = sections(env, d, sections_of_line(env, d, req.line))
-        per_graph: dict[str, int] = defaultdict(int)
-        for r in rows.values():
-            per_graph[r["graph_iri"]] += 1
-        providers = {x["graph"]: x.get("provider") for x in m.datasets_of(env)}
-        graph = req.graph if req.graph in per_graph else max(sorted(per_graph), key=lambda g: per_graph[g], default=None)
-        rows = {k: r for k, r in rows.items() if r["graph_iri"] == graph}
-        line_info = {"id": req.line, "graph_iri": graph, "provider": providers.get(graph),
-                     "alternatives": [{"graph_iri": g, "provider": providers.get(g), "sections": n}
-                                      for g, n in sorted(per_graph.items(), key=lambda x: -x[1])]}
-        mode = "line"
-    elif req.sections:
-        rows = sections(env, d, list(dict.fromkeys(req.sections)))
-        missing = [s for s in req.sections if s not in rows]
-        mode = "sections"
-    elif req.from_ and req.to:
-        steps = pf.route(route_edges(env, d), [req.from_, *req.via, req.to])
-        if steps is None:
-            raise HTTPException(404, "no connected sections of line between these operational points")
-        rows = sections(env, d, [s.edge.key for s in steps])
-        mode = "route"
-    else:
-        raise HTTPException(400, "give a line, a list of sections, or from and to")
-
-    truncated = False
-    if mode == "route":
-        steps = [pf.Step(_edge(rows[s.edge.key]), s.reversed) for s in steps if s.edge.key in rows]
-    else:
-        edges = [_edge(r) for r in rows.values()]
-        ops = op_points(env, d, {n for e in edges for n in (e.a, e.b) if n})
-        coords = {k: (v["lon"], v["lat"]) for k, v in ops.items() if v["lon"] is not None}
-        steps = pf.default_orientation(pf.order_sections(edges, coords), coords)
-    if req.reverse:
-        steps = pf.reverse_steps(steps)
-    if len(steps) > MAX_PROFILE_SECTIONS:
-        steps, truncated = steps[:MAX_PROFILE_SECTIONS], True
-    ops = op_points(env, d, {n for s in steps for n in (s.edge.a, s.edge.b) if n})
-    coords = {k: (v["lon"], v["lat"]) for k, v in ops.items() if v["lon"] is not None}
-
     track_classes = [c for c in TRACK_CLASSES if _class(d, c)]
     kinds = {f["key"]: f["kind"] for f in d["facets"]}
     wanted = DEFAULT_PROFILE_PARAMS if req.params is None else req.params
@@ -422,10 +438,57 @@ def profile(req: ProfileRequest):
                   next(f for f in d["facets"] if f["key"] == k))
         params.append({"key": k, "label": fd["label"], "kind": fd["kind"], "unit": fd.get("unit")})
     keys = [p["key"] for p in params]
+    # the sections' own values of the parameters come with the rest of what is read of them
+    extra = [f for f in (_facet(d, k, [SECTION_CLASS]) for k in keys) if f]
 
-    iris = [s.edge.key for s in steps]
-    sec_vals = facet_values(env, iris, [_facet(d, k, [SECTION_CLASS]) for k in keys])
-    tracks = tracks_of(env, d, iris, keys)
+    line_info = None
+    missing: list[str] = []
+    if req.line:
+        rows = sections(env, d, sections_of_line(env, d, req.line), extra)
+        per_graph: dict[str, int] = defaultdict(int)
+        for r in rows.values():
+            per_graph[r["graph_iri"]] += 1
+        providers = {x["graph"]: x.get("provider") for x in m.datasets_of(env)}
+        graph = req.graph if req.graph in per_graph else max(sorted(per_graph), key=lambda g: per_graph[g], default=None)
+        rows = {k: r for k, r in rows.items() if r["graph_iri"] == graph}
+        line_info = {"id": req.line, "graph_iri": graph, "provider": providers.get(graph),
+                     "alternatives": [{"graph_iri": g, "provider": providers.get(g), "sections": n}
+                                      for g, n in sorted(per_graph.items(), key=lambda x: -x[1])]}
+        mode = "line"
+    elif req.sections:
+        rows = sections(env, d, list(dict.fromkeys(req.sections)), extra)
+        missing = [s for s in req.sections if s not in rows]
+        mode = "sections"
+    elif req.from_ and req.to:
+        steps = pf.route(route_edges(env, d), [req.from_, *req.via, req.to])
+        if steps is None:
+            raise HTTPException(404, "no connected sections of line between these operational points")
+        rows = sections(env, d, [s.edge.key for s in steps], extra)
+        mode = "route"
+    else:
+        raise HTTPException(400, "give a line, a list of sections, or from and to")
+
+    # the tracks of the sections are read while the operational points are
+    tracks_job = _jobs.submit(tracks_of, env, d, list(rows), keys)
+    truncated = False
+    edges = [_edge(r) for r in rows.values()]
+    ops = op_points(env, d, {n for e in edges for n in (e.a, e.b) if n})
+    coords = {k: (v["lon"], v["lat"]) for k, v in ops.items() if v["lon"] is not None}
+    if mode == "route":
+        steps = [pf.Step(_edge(rows[s.edge.key]), s.reversed) for s in steps if s.edge.key in rows]
+    else:
+        steps = pf.default_orientation(pf.order_sections(edges, coords), coords)
+    if req.reverse:
+        steps = pf.reverse_steps(steps)
+    if len(steps) > MAX_PROFILE_SECTIONS:
+        steps, truncated = steps[:MAX_PROFILE_SECTIONS], True
+    ends = {n for s in steps for n in (s.edge.a, s.edge.b) if n}
+    if ends - ops.keys():  # ordering may add placeholders of its own (they stay unknown)
+        ops |= op_points(env, d, ends - ops.keys())
+    coords = {k: (v["lon"], v["lat"]) for k, v in ops.items() if v["lon"] is not None}
+
+    sec_vals = {k: r["facets"] for k, r in rows.items()}
+    tracks = tracks_job.result()
 
     label_iris: set[str] = set()
     for s in steps:
