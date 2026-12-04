@@ -445,6 +445,7 @@ class PyCheck:
     applies_to: str
     run: Callable[[Feat], tuple[int, list | None]]  # raw result, the compared values when not the facets
     bypass: bool = False
+    any_of: str | None = None  # the rule's atlas:anyOf: alternatives, the best of them counts
 
 
 def _pooled(x: Feat, keys: list[str], fallback: set[str], track: bool) -> list:
@@ -534,12 +535,18 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             return absent
         return absent if not _pooled(x, nr["facets"], set(nr.get("section_facets") or []), track) else UNKNOWN
 
+    # an alternative only with a system of its own: a vehicle that picked "No ETCS installed"
+    # passes the ETCS rule where the track does not require ETCS, which says nothing about
+    # its class B systems (that rule stays a check of its own)
+    wv0 = r.get("without_value")
+    alt = r.get("any_of") if not (wv0 and wv0 in (v if isinstance(v, list) else [v])) else None
+
     def check(fn: Callable[[list, Feat], int], head: bool = True) -> PyCheck:
         def run(x: Feat) -> tuple[int, list | None]:
             vals, other = own(x)
             res = missing(x) if head and not vals else fn(vals, x)
             return res, (vals if other else None)
-        return PyCheck(key, r["applies_to"], run, bypass)
+        return PyCheck(key, r["applies_to"], run, bypass, alt)
 
     vl = v if isinstance(v, list) else [v]
     if c == "requires":
@@ -646,6 +653,26 @@ def effective(c: PyCheck, raw: int) -> int:
     return OK if c.bypass else raw
 
 
+def alternatives(checks: list[PyCheck], results: list[int]) -> dict[str, tuple[int, str]]:
+    """Per atlas:anyOf group the best effective result of its checks and the check that gave it
+    (e.g. ETCS or class B train protection: a track with either system the vehicle has passes)."""
+    best: dict[str, tuple[int, str]] = {}
+    for c, res in zip(checks, results):
+        if c.any_of and (c.any_of not in best or res < best[c.any_of][0]):
+            best[c.any_of] = (res, c.key)
+    return best
+
+
+def combined(checks: list[PyCheck], results: list[int]) -> int:
+    """The worst of the effective results, each atlas:anyOf group counting as its best check."""
+    best = alternatives(checks, results)
+    return max((best[c.any_of][0] if c.any_of else res for c, res in zip(checks, results)), default=OK)
+
+
+def result_of(checks: list[PyCheck], x: Feat) -> int:
+    return combined(checks, [effective(c, c.run(x)[0]) for c in checks])
+
+
 # ---------- statuses ----------
 def _feat(idx: Index, cls: str, iri: str, sol: str | None) -> Feat:
     return Feat(idx.track.get(cls, {}).get(iri, {}), idx.section.get(sol, {}) if sol and idx.uses_section else {},
@@ -672,7 +699,8 @@ def _sig(x: Feat) -> str:
 
 def statuses(idx: Index, checks: list[PyCheck], one: str | None = None) -> dict[str, int]:
     """{section IRI: 0/1/2} (status_sql): per section the best of its tracks (each the worst of
-    its track checks; unknown without tracks), and the worst of that and the section checks."""
+    its track checks, alternatives (atlas:anyOf) counting as their best; unknown without tracks),
+    and the worst of that and the section checks."""
     track = [c for c in checks if c.applies_to == "track"]
     section = [c for c in checks if c.applies_to == "section"]
     memo: dict[int, int] = {}
@@ -681,7 +709,7 @@ def statuses(idx: Index, checks: list[PyCheck], one: str | None = None) -> dict[
         w = memo.get(i)
         if w is None:
             x = idx.combos[i]
-            w = memo[i] = max(effective(c, c.run(x)[0]) for c in track)
+            w = memo[i] = result_of(track, x)
         return w
     out: dict[str, int] = {}
     for s in ([one] if one else idx.sections):
@@ -691,7 +719,7 @@ def statuses(idx: Index, checks: list[PyCheck], one: str | None = None) -> dict[
             st = min(combo(i) for i in ids) if ids else UNKNOWN
         if section:
             x = Feat(idx.section.get(s, {}))
-            st = max([st] + [effective(c, c.run(x)[0]) for c in section])
+            st = max(st, result_of(section, x))
         out[s] = st
     return out
 
@@ -788,7 +816,7 @@ def _counts(idx: Index, cdef: dict, r: dict) -> tuple[list[dict], int]:
 RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatype", "unit", "facets", "applies_to",
                "when_missing", "none_value", "none_from", "missing_reason", "without_value", "without_label",
                "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
-               "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from")
+               "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of")
 
 
 @router.get("/api/compatibility/rules")
@@ -933,16 +961,24 @@ def compatibility_explain(req: cx.ExplainRequest):
         return vals + [y for y in _implied_of(rule, x.facets) if y not in vals]
 
     def results(x: Feat, cs: list[PyCheck]) -> tuple[list[dict], int]:
-        out, worst = [], OK
+        out = []
         row = {"facets": x.facets, "section_facets": x.section}
-        for c in cs:
+        runs = [c.run(x) for c in cs]
+        effs = [effective(c, raw) for c, (raw, _) in zip(cs, runs)]
+        best = alternatives(cs, effs)
+        for c, (raw, other), eff in zip(cs, runs, effs):
             rule = rules[c.key]
-            raw, other = c.run(x)
             vals = other if other is not None else facet_values(x, rule, rule["facets"])
-            worst = max(worst, effective(c, raw))
-            item = {"key": c.key, "result": cx.RESULT[effective(c, raw)], "values": vals}
+            alt = best.get(c.any_of) if c.any_of else None
+            item = {"key": c.key, "result": cx.RESULT[eff], "values": vals}
             nr = cx.none_rule(rule, rules)
-            if not vals and nr and rule.get("missing_reason") and not facet_values(x, nr, nr["facets"]):
+            if alt and alt[0] < eff:
+                # another system of the vehicle does it (e.g. class B where it has no ETCS level)
+                item["result"], item["own_result"], item["alternative"] = cx.RESULT[alt[0]], cx.RESULT[eff], alt[1]
+                al = rules[alt[1]].get("label") or alt[1]
+                item["note"] = (f"Not needed: compatible through {al}" if alt[0] == OK
+                                else f"Not compatible on its own; {al} is unknown")
+            elif not vals and nr and rule.get("missing_reason") and not facet_values(x, nr, nr["facets"]):
                 item["note"] = rule["missing_reason"]
             elif c.bypass and raw != OK:
                 item["bypass"] = nr["none_value"]
@@ -955,7 +991,7 @@ def compatibility_explain(req: cx.ExplainRequest):
                 item["source"] = {"entered": bool(src.get("entered")), "text": cx.combine_phrase(rule),
                                   "from": [req.train.vehicles[g].name or f"vehicle {g + 1}" for g in src["from"]]}
             out.append(item)
-        return out, worst
+        return out, combined(cs, effs)
 
     tracks = []
     if track:

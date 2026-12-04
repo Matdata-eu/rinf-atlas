@@ -11,6 +11,7 @@ const TOPICS: Record<string, string> = {
   none: 'Vehicles that can do without it',
   without: 'Vehicles without the system',
   implied: 'Values implied by other data',
+  alternative: 'Alternative systems',
   fallback: 'Where the value comes from',
   rollup: 'Colour of the section of line',
   empty: 'Not filled in',
@@ -40,6 +41,7 @@ function facts(r: CompatRule, rules: CompatRules | null): HTMLElement {
     r.none_from ? row('None from', rules?.rules.find((x) => x.key === r.none_from)?.label ?? r.none_from) : null,
     r.missing_reason ? row('Missing reason', r.missing_reason) : null,
     r.without_value ? row('Without value', r.without_label ?? r.without_value) : null,
+    r.any_of ? row('Alternative to', rules?.rules.filter((x) => x.any_of === r.any_of && x.key !== r.key).map((x) => x.label).join(', ') ?? r.any_of) : null,
     r.without_matches?.length ? row('Without matches', (r.without_matches).map((x) =>
       r.values?.find((v) => v.value === x)?.label ?? x.replace(/\/$/, '').split('/').pop()).join(', ')) : null,
     r.section_facets?.length ? row('Section fallback', r.section_facets.join(', ')) : null,

@@ -168,6 +168,9 @@ class CompatRule:
     vehicle_default: float | None = None
     # combine_by "spacing": the characteristic with each vehicle's length (atlas:lengthFrom)
     length_from: str | None = None
+    # Rules with the same atlas:anyOf key are alternatives (e.g. ETCS and class B train
+    # protection): a track passes them when it passes any one the vehicle has a value for.
+    any_of: str | None = None
 
 
 @dataclass
@@ -494,7 +497,7 @@ def compact_path(path: str) -> str:
 _ORDER = [SH + "path", ATLAS + "characteristic", RDFS + "label", RDFS + "comment", ATLAS + "compareTo",
           ATLAS + "constraint", ATLAS + "appliesTo", ATLAS + "whenMissing", ATLAS + "noneValue",
           ATLAS + "noneFrom", ATLAS + "missingReason", ATLAS + "withoutValue", ATLAS + "withoutLabel",
-          ATLAS + "withoutMatches", ATLAS + "impliedValue", ATLAS + "termValue", SH + "datatype", ATLAS + "unit", SH + "order"]
+          ATLAS + "withoutMatches", ATLAS + "impliedValue", ATLAS + "anyOf", ATLAS + "termValue", SH + "datatype", ATLAS + "unit", SH + "order"]
 
 
 def _turtle_term(st: ox.Store, t, indent: str) -> str:
@@ -801,7 +804,7 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             options=options, record=record, record_filter=record_filter, braking=braking, linked_class=linked_class,
             combine_over=combine_over, combine_by=combine_by, group=r.label(prop, ATLAS + "group"),
             vehicle_default=_number_or_error(vehicle_default, f"compatibility.{key}: atlas:vehicleDefault"),
-            length_from=r.lit(prop, ATLAS + "lengthFrom"),
+            length_from=r.lit(prop, ATLAS + "lengthFrom"), any_of=r.lit(prop, ATLAS + "anyOf"),
             source=rule_turtle(st, node, prop)))
     by_rule = {x.key: x for x in rules}
     for x in rules:
@@ -814,6 +817,14 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
     for x in rules:
         if x.none_from and not (x.none_from in by_rule and by_rule[x.none_from].none_value):
             raise ShapeError(f"compatibility.{x.key}: atlas:noneFrom {x.none_from!r} must name a rule with atlas:noneValue")
+    alternatives: dict[str, list[CompatRule]] = {}
+    for x in rules:
+        if x.any_of:
+            alternatives.setdefault(x.any_of, []).append(x)
+    for g, xs in alternatives.items():
+        if len(xs) < 2 or len({x.applies_to for x in xs}) > 1 or any(x.constraint == "input" for x in xs):
+            raise ShapeError(f"compatibility: atlas:anyOf {g!r} needs at least two compared rules that apply "
+                             f"to the same class")
     rules.sort(key=lambda x: (x.order, x.key))
     return CompatSet(track_classes=track_classes, section_class=section_class, rules=rules)
 

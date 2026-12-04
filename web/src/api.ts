@@ -386,6 +386,7 @@ export interface CompatRule {
   missing_reason?: string | null;
   /** A value meaning "the vehicle does not have the system" (e.g. no ETCS); listed first in values with without: true. */
   without_value?: string | null;
+  any_of?: string | null;
   without_label?: string | null;
   /** The track values a vehicle without the system runs on (e.g. no ETCS, level 0, NTC). */
   without_matches?: string[];
@@ -462,6 +463,8 @@ export interface CompatResponse {
 export type CompatResult = 'ok' | 'unknown' | 'fail';
 export interface CompatCheck {
   key: string; result: CompatResult; values: { value: TermValue; label: string }[]; note?: string; bypass?: string;
+  /** set when another system of the vehicle (atlas:anyOf, e.g. class B for ETCS) gave the result: its key, and this check's own result */
+  alternative?: string; own_result?: CompatResult;
   /** For a train: how its value was found and the vehicles that set it. */
   source?: { entered: boolean; text: string; from: string[] };
 }

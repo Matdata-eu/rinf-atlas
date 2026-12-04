@@ -1,7 +1,8 @@
 """2.0 vehicle check (api/app2/compat2.py): the repo's rules over a small network in a real TripleTrail.
 
-S1 has track T1 (standard gauge, 25 kV, a tunnel, two load capability rows, 160 km/h) and, by
-era:hasPart, T2 (standard gauge, not electrified); S2 has T3 (Iberian gauge); S3 has no track.
+S1 has track T1 (standard gauge, 25 kV, ETCS level 2, a tunnel, two load capability rows,
+160 km/h) and, by era:hasPart, T2 (standard gauge, not electrified); S2 has T3 (Iberian gauge,
+no ETCS, class B PZB); S3 has no track.
 """
 import importlib
 import json
@@ -26,6 +27,8 @@ G = f"{ERA}graph/0082"
 STD, IBERIAN = C + "nominal-track-gauges/30", C + "nominal-track-gauges/70"
 AC25, NONE = C + "energy-supply-systems/AC25", C + "contact-line-systems/40"
 FIRE_B = C + "rolling-stock-fire/eratv/20"
+L2, LN = C + "etcs-levels/30", C + "etcs-levels/10"
+PZB, KVB = C + "train-protection-legacy-systems/01", C + "train-protection-legacy-systems/02"
 
 
 def _defs() -> dict:
@@ -43,14 +46,15 @@ DATA = f"""PREFIX era: <{ERA}>
 INSERT DATA {{ GRAPH <{G}> {{
   <http://ex/S1> a era:SectionOfLine . <http://ex/S2> a era:SectionOfLine . <http://ex/S3> a era:SectionOfLine .
   <http://ex/T1> a era:RunningTrack ; era:isPartOf <http://ex/S1> ; era:wheelSetGauge <{STD}> ;
-     era:maximumPermittedSpeed 160 ;
+     era:maximumPermittedSpeed 160 ; era:etcs [ era:etcsLevelType <{L2}> ] ;
      era:contactLineSystem [ era:energySupplySystem <{AC25}> ; era:minimumContactWireHeight 5.0 ] ;
      era:trackLoadCapability [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/D4> ; era:loadCapabilitySpeed 100 ] ,
                              [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/C2> ; era:loadCapabilitySpeed 160 ] .
   <http://ex/X1> a era:Tunnel ; era:isPartOf <http://ex/T1> ; era:rollingStockFireCategory <{C}rolling-stock-fire/30> .
   <http://ex/S1> era:hasPart <http://ex/T2> .
   <http://ex/T2> a era:RunningTrack ; era:wheelSetGauge <{STD}> .
-  <http://ex/T3> a era:RunningTrack ; era:isPartOf <http://ex/S2> ; era:wheelSetGauge <{IBERIAN}> .
+  <http://ex/T3> a era:RunningTrack ; era:isPartOf <http://ex/S2> ; era:wheelSetGauge <{IBERIAN}> ;
+     era:notApplicable era:etcs ; era:protectionLegacySystem <{PZB}> .
 }} }}"""
 
 
@@ -126,6 +130,37 @@ def test_linked_tunnel(client):
     assert check(client, {"fireCategory": [FIRE_B]})["green"] == ["http://ex/S1", "http://ex/S2"]
 
 
+def test_train_protection_alternatives(client):
+    # ETCS and class B are alternatives: a vehicle with level 2 and PZB runs on T1 (level 2,
+    # no class B) and on T3 (no ETCS, PZB only)
+    both = {"etcsLevel": [L2], "protectionLegacySystem": [PZB]}
+    assert check(client, both) == {"green": ["http://ex/S1", "http://ex/S2"], "yellow": ["http://ex/S3"], "red": []}
+    # with level 2 only, T3 (ETCS not applicable: level N) is not compatible
+    assert check(client, {"etcsLevel": [L2]})["red"] == ["http://ex/S2"]
+    # with PZB only, T1 and T2 have no class B: unknown
+    assert check(client, {"protectionLegacySystem": [PZB]}) == {
+        "green": ["http://ex/S2"], "yellow": ["http://ex/S1", "http://ex/S3"], "red": []}
+    # level 2 and KVB: T3 has neither
+    assert check(client, {"etcsLevel": [L2], "protectionLegacySystem": [KVB]})["red"] == ["http://ex/S2"]
+    # "No ETCS installed" is no alternative: it passes T3 (no ETCS), which still needs PZB; on S1
+    # T1 requires ETCS and T2 has no data
+    assert check(client, {"etcsLevel": [LN], "protectionLegacySystem": [KVB]}) == {
+        "green": [], "yellow": ["http://ex/S1", "http://ex/S3"], "red": ["http://ex/S2"]}
+    assert check(client, {"etcsLevel": [LN], "protectionLegacySystem": [PZB]})["green"] == ["http://ex/S2"]
+
+
+def test_explain_alternative(client):
+    both = {"etcsLevel": [L2], "protectionLegacySystem": [PZB]}
+    e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S2", "profile": both}).json()
+    assert e["status"] == "green"
+    (t3,) = e["tracks"]
+    by = {x["key"]: x for x in t3["results"]}
+    assert t3["status"] == "green" and by["protectionLegacySystem"]["result"] == "ok"
+    etcs = by["etcsLevel"]
+    assert (etcs["result"], etcs["own_result"], etcs["alternative"]) == ("ok", "fail", "protectionLegacySystem")
+    assert etcs["note"] == "Not needed: compatible through Class B train protection"
+
+
 def test_bad_profile(client):
     r = client.post("/api/compatibility", json={"env": "prod", "profile": {"minimumContactWireHeight": "high"}})
     assert r.status_code == 400
@@ -159,6 +194,8 @@ def test_rules(client):
     assert energy[0]["value"] == NONE and energy[0]["count"] == 2  # tracks without a contact line
     assert rules["minimumContactWireHeight"]["range"] == {"min": 5.0, "max": 5.0, "count": 1}
     assert all(x["explanation"] for x in r["rules"])
+    assert rules["etcsLevel"]["any_of"] == rules["protectionLegacySystem"]["any_of"] == "trainProtection"
+    assert any(s["topic"] == "alternative" for s in rules["etcsLevel"]["explanation"]["steps"])
 
 
 def test_combine(client):
