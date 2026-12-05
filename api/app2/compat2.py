@@ -35,9 +35,12 @@ from typing import Any, Callable
 
 from app import compat as cx
 from fastapi import APIRouter, HTTPException
+from pydantic import Field
 
 from . import main as m
 from . import profile2 as p2
+
+OP_CLASS = p2.OP_CLASS
 
 router = APIRouter()
 log = logging.getLogger("atlas.api2.compat")
@@ -127,6 +130,9 @@ class Index:
     # their values, so a profile is evaluated once per distinct combination
     combos: list = field(default_factory=list)     # [Feat]
     combos_of: dict[str, list[int]] = field(default_factory=dict)  # section IRI -> combo ids
+    # the tracks (and sidings) of operational points (rinf-atlas#165): OP IRI -> combo ids
+    op_combos_of: dict[str, list[int]] = field(default_factory=dict)
+    op_tracks: dict[str, int] = field(default_factory=dict)  # OP IRI -> how many tracks
     distinct: dict[tuple, list] = field(default_factory=dict)      # _distinct, per kind of feature
 
 
@@ -474,6 +480,24 @@ def _build(env: str, version: str) -> Index:
                 idx.combos.append(x)
             ids.append(seen[k])
         idx.combos_of[s] = sorted(set(ids))
+    # operational points: their tracks without a section (the section checks are not theirs)
+    op_of: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    if p2._class(d, OP_CLASS):
+        for cls in cdef["track_classes"]:
+            for t, op in _from_links(env, d, cls, OP_CLASS, narrower):
+                if t in track[cls]:
+                    op_of[op].add((cls, t))
+    for op, ts in op_of.items():
+        ids = []
+        for cls, t in sorted(ts, key=lambda x: (x[1], x[0])):
+            x = _feat(idx, cls, t, None)
+            k = _same(x)
+            if k not in seen:
+                seen[k] = len(idx.combos)
+                idx.combos.append(x)
+            ids.append(seen[k])
+        idx.op_combos_of[op] = sorted(set(ids))
+        idx.op_tracks[op] = len({t for _, t in ts})
     idx.loaded_s = round(time.time() - t0, 2)
     return idx
 
@@ -1024,6 +1048,26 @@ def ranges(idx: Index, checks: list[PyCheck], one: str | None = None) -> dict[st
     return out
 
 
+def op_ranges(idx: Index, checks: list[PyCheck], ops: list[str]) -> dict[str, tuple[int, int] | None]:
+    """{operational point IRI: (best, worst) of its tracks, or None without indexed tracks}
+    (rinf-atlas#165). Only the track checks: the section checks are about sections of line."""
+    track = [c for c in checks if c.applies_to == "track"]
+    memo: dict[int, int] = {}
+    out: dict[str, tuple[int, int] | None] = {}
+    for op in ops:
+        ids = idx.op_combos_of.get(op)
+        if not ids or not track:
+            out[op] = None
+            continue
+        rs = []
+        for i in ids:
+            if i not in memo:
+                memo[i] = result_of(track, idx.combos[i])
+            rs.append(memo[i])
+        out[op] = (_best(rs), _worst(rs))
+    return out
+
+
 def statuses(idx: Index, checks: list[PyCheck], one: str | None = None) -> dict[str, int]:
     """{section IRI: status} (status_sql): the best of its tracks, see ranges."""
     return {s: b for s, (b, _) in ranges(idx, checks, one).items()}
@@ -1254,6 +1298,31 @@ def compatibility(req: cx.CompatRequest):
     return {**hit, "profile": profile, "sources": sources} if sources is not None else hit
 
 
+class PointsRequest(cx.CompatRequest):
+    iris: list[str] = Field(default_factory=list, max_length=5000)
+
+
+@router.post("/api/compatibility/points")
+def compatibility_points(req: PointsRequest):
+    """Status of operational points from their tracks and sidings (rinf-atlas#165), for the
+    route view of the line profile: {iri: {status, worst?}} or {iri: null} without indexed tracks."""
+    m._env(req.env)
+    cdef = compat_def(req.env)
+    profile, _ = _profile_of(cdef, req)
+    checks, _ = _compile(cdef, profile)
+    idx = index(req.env)
+    out: dict[str, dict | None] = {}
+    for op, rg in op_ranges(idx, checks, list(dict.fromkeys(req.iris))).items():
+        if rg is None:
+            out[op] = None
+            continue
+        best, worst = rg
+        out[op] = {"status": STATUS[best], "tracks": idx.op_tracks.get(op, 0)}
+        if worst != best:
+            out[op]["worst"] = STATUS[worst]
+    return {"env": req.env, "points": out}
+
+
 @router.post("/api/compatibility/explain")
 def compatibility_explain(req: cx.ExplainRequest):
     """Why one section of line has its status: each characteristic per track (and section)."""
@@ -1328,10 +1397,17 @@ def compatibility_explain(req: cx.ExplainRequest):
         for cls, t in members:
             if t not in best or best[t] in broader:
                 best[t] = cls
-        lab = p2.labels(env, set(best))
+        # the direction a track is run in, where RINF says (rinf-atlas#165): a label only
+        d = m.defs(env)
+        fd = p2._facet(d, p2.DIRECTION_KEY, cdef["track_classes"])
+        dirs = p2.facet_values(env, list(best), [fd]) if fd and best else {}
+        dir_of = {t: (v.get(p2.DIRECTION_KEY) or [None])[0] for t, v in dirs.items()}
+        lab = p2.labels(env, set(best) | {x for x in dir_of.values() if isinstance(x, str)})
         for t, cls in best.items():
             res, worst = results(_feat(idx, cls, t, iri), track)
+            dv = dir_of.get(t)
             tracks.append({"id": t, "iri": t, "label": lab.get(t), "class": cls, "status": STATUS[worst],
+                           "direction": (lab.get(dv) or m._local(dv)) if isinstance(dv, str) else None,
                            "results": res})
         tracks.sort(key=lambda x: (x["label"] or "", x["iri"], x["class"]))
     sec = results(Feat(idx.section.get(iri, {})), section)[0] if section else []
@@ -1381,4 +1457,5 @@ def compatibility_index(env: str):
     return {"version": hashlib.sha1(idx.version.encode()).hexdigest()[:12], "load_seconds": idx.loaded_s,
             "sections": len(idx.sections), "tracks": {c: len(v) for c, v in idx.track.items()},
             "linked": {c: len(v) for c, v in idx.linked.items()},
-            "section_links": sum(len(v) for v in idx.tracks_of.values())}
+            "section_links": sum(len(v) for v in idx.tracks_of.values()),
+            "operational_points": len(idx.op_tracks), "op_links": sum(idx.op_tracks.values())}

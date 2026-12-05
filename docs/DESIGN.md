@@ -196,8 +196,16 @@ PostGIS is read.
   sections and the detail says how many of its tracks have the section's
   status. A train in normal operation uses the track of its direction (TSI
   OPE asks for compatibility with the routes the train is planned on), so a
-  green section with red stripes is not a route a train can count on. Not
-  yet: `era:trackDirection` and a status for operational points.
+  green section with red stripes is not a route a train can count on. The
+  detail names each track's `era:trackDirection` where RINF gives it; the
+  map does not colour per direction (architect, 2026-12-05: two colours per
+  section would mostly repeat the same status).
+- Operational points (rinf-atlas#165). The index also reads the tracks and
+  sidings that are part of an operational point; a point takes the best of
+  them (track checks only), with its worst where it differs
+  (`/api/compatibility/points`). The line profile shows them, with the
+  sections, in a "Vehicle check" row while the check is on, and lists the
+  points without a compatible track. The map has no coloured points yet.
 - Parameters are looked up wherever RINF puts them. The facets a rule
   compares are indexed on every track class, also where that class's own
   facet shape does not list them (a track typed `era:Track` gets the
