@@ -615,7 +615,7 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
         v = profile.get(r["key"])
         if r["constraint"] == "input":
             if not cx.is_empty(v):
-                cx._number(v, r["key"])
+                cx._input_value(r, v)
             continue
         if cx.is_empty(v):
             continue
@@ -1060,7 +1060,8 @@ RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatyp
                "when_missing", "none_value", "none_from", "missing_reason", "without_value", "without_label",
                "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
                "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of",
-               "aliases", "also_fits", "all_of", "unknown_values", "check", "category", "derogable")
+               "aliases", "also_fits", "all_of", "unknown_values", "check", "category", "derogable",
+               "technical_unless")
 
 
 @router.get("/api/compatibility/rules")

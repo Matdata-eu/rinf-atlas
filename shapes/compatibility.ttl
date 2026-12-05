@@ -818,7 +818,20 @@ shape:vehicle-compatibility
             [ atlas:value atlas:BrakeService ; rdfs:label "Service and emergency brake" ; sh:order 3 ;
                 atlas:matches mb:10 ; atlas:maybe mb:20 ; atlas:pathValue true ] ;
         atlas:group "Brakes" ;
+        # a failure is technical when the train cannot switch it off (#184)
+        atlas:technicalUnless "magneticBrakePrevention" ;
         sh:order 400 ;
+    ] ;
+    sh:property [
+        sh:path era:hasMagneticBrakePrevention ;
+        atlas:characteristic "magneticBrakePrevention" ;
+        rdfs:label "Magnetic track brake can be switched off" ;
+        rdfs:comment "Whether every vehicle fitted with the magnetic track brake can switch it off where the track does not allow it (TSI OPE Appendix D1). Not checked on its own: it says whether a failure of the magnetic track brake is technical (no) or operational (yes)." ;
+        atlas:input true ;
+        sh:datatype xsd:boolean ;
+        atlas:combineBy atlas:All ;
+        atlas:group "Brakes" ;
+        sh:order 405 ;
     ] ;
     sh:property [
         sh:path era:hasEddyCurrentBrake ;
@@ -835,7 +848,20 @@ shape:vehicle-compatibility
             [ atlas:value atlas:BrakeService ; rdfs:label "Service and emergency brake" ; sh:order 3 ;
                 atlas:matches ecb:10 ; atlas:maybe ecb:20 ; atlas:pathValue true ] ;
         atlas:group "Brakes" ;
+        # a failure is technical when the train cannot switch it off (#184)
+        atlas:technicalUnless "eddyCurrentBrakePrevention" ;
         sh:order 410 ;
+    ] ;
+    sh:property [
+        sh:path era:hasEddyCurrentBrakePrevention ;
+        atlas:characteristic "eddyCurrentBrakePrevention" ;
+        rdfs:label "Eddy current brake can be switched off" ;
+        rdfs:comment "Whether every vehicle fitted with the eddy current brake can switch it off where the track does not allow it (TSI OPE Appendix D1). Not checked on its own: it says whether a failure of the eddy current brake is technical (no) or operational (yes)." ;
+        atlas:input true ;
+        sh:datatype xsd:boolean ;
+        atlas:combineBy atlas:All ;
+        atlas:group "Brakes" ;
+        sh:order 415 ;
     ] ;
     sh:property [
         sh:path era:hasRegenerativeBrake ;
@@ -852,5 +878,19 @@ shape:vehicle-compatibility
                 atlas:matches regb:10 ; atlas:maybe regb:20 ; atlas:pathValue true ] ;
         atlas:combineOver atlas:RaisedPantographs ;
         atlas:group "Brakes" ;
+        # a failure is technical when the train cannot switch it off (#184)
+        atlas:technicalUnless "regenerativeBrakePrevention" ;
         sh:order 420 ;
+    ] ;
+    sh:property [
+        sh:path era:hasRegenerativeBrakePrevention ;
+        atlas:characteristic "regenerativeBrakePrevention" ;
+        rdfs:label "Regenerative brake can be switched off" ;
+        rdfs:comment "Whether every vehicle fitted with the regenerative brake can switch it off where the track does not allow it (TSI OPE Appendix D1). Not checked on its own: it says whether a failure of the regenerative brake is technical (no) or operational (yes)." ;
+        atlas:input true ;
+        sh:datatype xsd:boolean ;
+        atlas:combineBy atlas:All ;
+        atlas:combineOver atlas:RaisedPantographs ;
+        atlas:group "Brakes" ;
+        sh:order 425 ;
     ] .

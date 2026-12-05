@@ -535,3 +535,27 @@ def test_a_specific_check_turns_a_pass_into_unknown():
     assert note.startswith("Specific check needed") and "(223.224 and 224.100)" in note
     steps = cx.explain_rule(rules["gaugingProfile"], rules, ["track"], "section")["steps"]
     assert "needs a specific check" in next(s["text"] for s in steps if s["topic"] == "check")
+
+
+def test_a_brake_failure_is_technical_unless_the_train_can_switch_it_off():
+    """rr:technicalUnless in rinf-routing (atlas:technicalUnless, #184)."""
+    from app import compat as cx
+    rules = _defs()["compat"]["rules"]
+    by_key = {r["key"]: r for r in rules}
+    mb = "http://data.europa.eu/949/concepts/magnetic-braking/"
+    f = {"magneticBraking": [mb + "50"]}
+    service = [ATLAS + "BrakeService"]
+    assert _run({"magneticBrake": service, "magneticBrakePrevention": [False]}, f) == {"magneticBrake": 2}
+    with pytest.raises(cx.ProfileError, match="true or false"):
+        _run({"magneticBrake": service, "magneticBrakePrevention": 1}, f)
+    note = lambda p: cx.check_note(by_key["magneticBrake"], {"facets": f}, p, [mb + "50"], 2, by_key)  # noqa: E731
+    assert note({"magneticBrake": service, "magneticBrakePrevention": [False]}).startswith("Technical")
+    assert note({"magneticBrake": service, "magneticBrakePrevention": [True]}).startswith("Operational")
+    assert note({"magneticBrake": service}).startswith("Brake isolation not stated")
+    # only the vehicles fitted with the brake count for the input
+    train = cx.Train.model_validate({"vehicles": [
+        {"values": {"magneticBrake": [ATLAS + "BrakeNotFitted"], "magneticBrakePrevention": [False]}},
+        {"values": {"magneticBrake": service, "magneticBrakePrevention": [True]}}]})
+    assert cx.combine(rules, train)[0]["magneticBrakePrevention"] == [True]
+    steps = cx.explain_rule(by_key["magneticBrake"], by_key, ["track"], "section")["steps"]
+    assert any(s["topic"] == "technical" for s in steps)
