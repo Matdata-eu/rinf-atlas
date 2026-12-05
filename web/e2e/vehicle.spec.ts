@@ -38,11 +38,12 @@ test('vehicle check colours the sections of line by their IRIs', async ({ page, 
   expect(res.red.length).toBe(sections);
   expect(res.red[0]).toMatch(/^http/);
   await expect(legend).toBeVisible();
-  await expect.poll(counts).toEqual([0, 0, sections]);
+  // green, yellow, orange (with conditions, rinf-atlas#163), red
+  await expect.poll(counts).toEqual([0, 0, 0, sections]);
 
   // A standard-gauge one is not red everywhere, and every section is counted once.
   await profiles.selectOption({ index: 0 });
-  await expect.poll(async () => (await counts())[2]).toBeLessThan(sections);
+  await expect.poll(async () => (await counts())[3]).toBeLessThan(sections);
   expect((await counts()).reduce((a, b) => a + b, 0)).toBe(sections);
 });
 

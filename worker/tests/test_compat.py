@@ -70,6 +70,15 @@ def test_repo_rules_compile():
         "voiceRadioCompatible", "dataRadioCompatible", "legacyRadioSystem"))
 
 
+def test_repo_rules_say_what_a_failure_means():
+    """rinf-atlas#163: operational rules and derogable technical ones leave a vehicle compatible
+    with conditions; the rest are technical (default) and not derogable."""
+    rules = {r.key: r for r in load_shapes(ROOT / "shapes").compat.rules}
+    assert rules["quiet"].category == "operational" and not rules["quiet"].derogable
+    assert rules["gaugingProfile"].category == "technical" and rules["gaugingProfile"].derogable
+    assert rules["wheelSetGauge"].category == "technical" and not rules["wheelSetGauge"].derogable
+
+
 def test_repo_rule_facets_are_indexed_on_every_track_class():
     shapes = load_shapes(ROOT / "shapes")
     by_key = {c.key: c for c in shapes.classes}

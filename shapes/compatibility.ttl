@@ -32,6 +32,7 @@
         <https://rinf-atlas.matdata.eu/ns#alsoFits> [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/gaugings/40> ; <https://rinf-atlas.matdata.eu/ns#fits> <http://data.europa.eu/949/concepts/gaugings/10> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/gaugings/10> ; <https://rinf-atlas.matdata.eu/ns#fits> <http://data.europa.eu/949/concepts/gaugings/20> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/gaugings/20> ; <https://rinf-atlas.matdata.eu/ns#fits> <http://data.europa.eu/949/concepts/gaugings/30> ] ;
         <https://rinf-atlas.matdata.eu/ns#checkFacet> "gaugingCheckLocation", "gaugingTransversalDocument" ;
         <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the infrastructure manager names gauging check locations or a transversal document here ({check})." ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "energySupplySystem" ;
@@ -132,6 +133,7 @@
         <https://rinf-atlas.matdata.eu/ns#unknownValue> "0"^^<http://www.w3.org/2001/XMLSchema#integer> ;
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
         <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Sum> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
         <https://rinf-atlas.matdata.eu/ns#noneFrom> "energySupplySystem" ;
         <https://rinf-atlas.matdata.eu/ns#missingReason> "No contact line" ;
     ] ,
@@ -150,6 +152,7 @@
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
         <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Sum> ;
         <https://rinf-atlas.matdata.eu/ns#vehicleDefault> "1"^^<http://www.w3.org/2001/XMLSchema#integer> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "pantographSpacing" ;
@@ -175,6 +178,7 @@
         <https://rinf-atlas.matdata.eu/ns#compareTo> "automaticDroppingDeviceRequired" ;
         <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#requires> ;
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "etcsLevel" ;
@@ -286,6 +290,7 @@
         <https://rinf-atlas.matdata.eu/ns#recordFilter> [ <https://rinf-atlas.matdata.eu/ns#facet> "trackLoadCapability" ; <https://rinf-atlas.matdata.eu/ns#field> "category" ; <https://rinf-atlas.matdata.eu/ns#selectBy> [ <https://rinf-atlas.matdata.eu/ns#name> "speed" ; <https://rinf-atlas.matdata.eu/ns#characteristic> "maxSpeed" ; <https://rinf-atlas.matdata.eu/ns#speedFacet> "maximumPermittedSpeed" ] ] ;
         <https://rinf-atlas.matdata.eu/ns#checkFacet> "structureCheckLocation" ;
         <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the infrastructure manager names structure check locations here ({check})." ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "service" ;
@@ -314,6 +319,7 @@
         <https://rinf-atlas.matdata.eu/ns#checkFacet> "structureCheckLocation" ;
         <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the infrastructure manager names structure check locations here ({check})." ;
         <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
         <https://rinf-atlas.matdata.eu/ns#estimateWithout> "massPerMetre" ;
         <https://rinf-atlas.matdata.eu/ns#estimateNote> "Axle load alone is only an estimate: EN 15528 also takes the mass per metre and the axle spacing. Enter the mass per metre too for a wagon; for a locomotive or multiple unit, use the line category ERATV gives." ;
     ] ,
@@ -332,6 +338,7 @@
         <https://rinf-atlas.matdata.eu/ns#checkFacet> "structureCheckLocation" ;
         <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the infrastructure manager names structure check locations here ({check})." ;
         <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "trainLength" ;
@@ -345,6 +352,7 @@
         <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#minInclusive> ;
         <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Sum> ;
         <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
         <https://rinf-atlas.matdata.eu/ns#missingReason> "RINF publishes no freight length limit here" ;
         <https://rinf-atlas.matdata.eu/ns#whenMissing> <https://rinf-atlas.matdata.eu/ns#NotApplicable> ;
         <https://rinf-atlas.matdata.eu/ns#notApplicableWhen> [ <https://rinf-atlas.matdata.eu/ns#characteristic> "service" ; <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#PassengerService> ] ;
@@ -385,6 +393,7 @@
         <https://rinf-atlas.matdata.eu/ns#compareTo> "temperatureRange" ;
         <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
         <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/temperature-ranges/10> ; <http://www.w3.org/2000/01/rdf-schema#label> "T1 (-25 to +40 °C)" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/10> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/temperature-ranges/20> ; <http://www.w3.org/2000/01/rdf-schema#label> "T2 (-40 to +35 °C)" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/20> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/temperature-ranges/30> ; <http://www.w3.org/2000/01/rdf-schema#label> "T3 (-25 to +45 °C)" ; <http://www.w3.org/ns/shacl#order> 3 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/10> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/30> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/temperature-ranges/40> ; <http://www.w3.org/2000/01/rdf-schema#label> "TRX (-40 to +50 °C)" ; <http://www.w3.org/ns/shacl#order> 4 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/10> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/20> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/30> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/40> ] ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "maxSpeed" ;
@@ -420,6 +429,7 @@
         <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the infrastructure manager publishes more braking requirements." ;
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#Train> ;
         <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "emergencyStoppingDistance" ;
@@ -483,6 +493,7 @@
         <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#minInclusive> ;
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#Train> ;
         <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "trainIntegrity" ;
@@ -495,6 +506,7 @@
         <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#requires> ;
         <https://rinf-atlas.matdata.eu/ns#impliedValue> [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/10> ; <https://rinf-atlas.matdata.eu/ns#value> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/20> ; <https://rinf-atlas.matdata.eu/ns#value> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/50> ; <https://rinf-atlas.matdata.eu/ns#value> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/60> ; <https://rinf-atlas.matdata.eu/ns#value> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "notApplicable" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/etcs> ; <https://rinf-atlas.matdata.eu/ns#value> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ] ;
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#LeadingCab> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "safeConsistLength" ;
@@ -508,6 +520,7 @@
         <https://rinf-atlas.matdata.eu/ns#impliedValue> [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/10> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/00> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/20> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/00> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/50> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/00> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/60> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/00> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "notApplicable" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/etcs> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/00> ] ;
         <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/00> ; <http://www.w3.org/2000/01/rdf-schema#label> "Not available" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/safe-consist-length/00> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/02> ; <http://www.w3.org/2000/01/rdf-schema#label> "SIL 2" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/safe-consist-length/00> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/safe-consist-length/02> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/04> ; <http://www.w3.org/2000/01/rdf-schema#label> "SIL 4" ; <http://www.w3.org/ns/shacl#order> 3 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/safe-consist-length/00> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/safe-consist-length/02> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/safe-consist-length/04> ] ;
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#LeadingCab> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
         <https://rinf-atlas.matdata.eu/ns#valueAlias> [ <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/safe-consist-length/00> ; <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#SafeConsistLengthNone> ], [ <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/safe-consist-length/02> ; <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#SafeConsistLengthSil2> ], [ <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/safe-consist-length/04> ; <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#SafeConsistLengthSil4> ] ;
     ] ,
     [
@@ -520,6 +533,7 @@
         <https://rinf-atlas.matdata.eu/ns#compareTo> "contactLineSystem.currentLimitationRequired" ;
         <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#requires> ;
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
         <https://rinf-atlas.matdata.eu/ns#noneFrom> "energySupplySystem" ;
         <https://rinf-atlas.matdata.eu/ns#missingReason> "No contact line" ;
     ] ,
@@ -534,6 +548,7 @@
         <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#requires> ;
         <https://rinf-atlas.matdata.eu/ns#impliedValue> [ <https://rinf-atlas.matdata.eu/ns#facet> "notApplicable" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/redLightsRequired> ; <https://rinf-atlas.matdata.eu/ns#value> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ] ;
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#TailVehicle> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "quiet" ;
@@ -544,6 +559,7 @@
         <http://www.w3.org/ns/shacl#path> <https://rinf-atlas.matdata.eu/ns#quietVehicle> ;
         <https://rinf-atlas.matdata.eu/ns#compareTo> "isQuietRoute" ;
         <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#requires> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "fireCategory" ;
@@ -557,6 +573,7 @@
         <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
         <https://rinf-atlas.matdata.eu/ns#impliedValue> [ <https://rinf-atlas.matdata.eu/ns#facet> "notApplicable" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/rollingStockFireCategory> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/rolling-stock-fire/30> ] ;
         <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/rolling-stock-fire/eratv/20> ; <http://www.w3.org/2000/01/rdf-schema#label> "Category B" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/rolling-stock-fire/30> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/rolling-stock-fire/10> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/rolling-stock-fire/20> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/rolling-stock-fire/eratv/10> ; <http://www.w3.org/2000/01/rdf-schema#label> "Category A" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/rolling-stock-fire/30> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/rolling-stock-fire/10> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/rolling-stock-fire/eratv/no-category-acceptable-in-unnels-shorter-then-1km> ; <http://www.w3.org/2000/01/rdf-schema#label> "No category" ; <http://www.w3.org/ns/shacl#order> 3 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/rolling-stock-fire/30> ] ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "magneticBrake" ;
@@ -568,6 +585,7 @@
         <https://rinf-atlas.matdata.eu/ns#compareTo> "magneticBraking" ;
         <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
         <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeNotFitted> ; <http://www.w3.org/2000/01/rdf-schema#label> "Not fitted" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#anyTrack> true ; <https://rinf-atlas.matdata.eu/ns#pathValue> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeEmergencyOnly> ; <http://www.w3.org/2000/01/rdf-schema#label> "Emergency brake only" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/magnetic-braking/10> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/magnetic-braking/40> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/magnetic-braking/20> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/magnetic-braking/30> ; <https://rinf-atlas.matdata.eu/ns#pathValue> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeService> ; <http://www.w3.org/2000/01/rdf-schema#label> "Service and emergency brake" ; <http://www.w3.org/ns/shacl#order> 3 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/magnetic-braking/10> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/magnetic-braking/20> ; <https://rinf-atlas.matdata.eu/ns#pathValue> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ] ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
         <https://rinf-atlas.matdata.eu/ns#technicalUnless> "magneticBrakePrevention" ;
     ] ,
     [
@@ -591,6 +609,7 @@
         <https://rinf-atlas.matdata.eu/ns#compareTo> "eddyCurrentBraking" ;
         <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
         <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeNotFitted> ; <http://www.w3.org/2000/01/rdf-schema#label> "Not fitted" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#anyTrack> true ; <https://rinf-atlas.matdata.eu/ns#pathValue> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeEmergencyOnly> ; <http://www.w3.org/2000/01/rdf-schema#label> "Emergency brake only" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/eddy-current-braking/10> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/eddy-current-braking/30> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/eddy-current-braking/20> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/eddy-current-braking/40> ; <https://rinf-atlas.matdata.eu/ns#pathValue> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeService> ; <http://www.w3.org/2000/01/rdf-schema#label> "Service and emergency brake" ; <http://www.w3.org/ns/shacl#order> 3 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/eddy-current-braking/10> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/eddy-current-braking/20> ; <https://rinf-atlas.matdata.eu/ns#pathValue> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ] ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
         <https://rinf-atlas.matdata.eu/ns#technicalUnless> "eddyCurrentBrakePrevention" ;
     ] ,
     [
@@ -615,6 +634,7 @@
         <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
         <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeNotFitted> ; <http://www.w3.org/2000/01/rdf-schema#label> "Not used" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#anyTrack> true ; <https://rinf-atlas.matdata.eu/ns#pathValue> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeService> ; <http://www.w3.org/2000/01/rdf-schema#label> "Used" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/regenerative-braking/10> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/regenerative-braking/20> ; <https://rinf-atlas.matdata.eu/ns#pathValue> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ] ;
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
         <https://rinf-atlas.matdata.eu/ns#technicalUnless> "regenerativeBrakePrevention" ;
         <https://rinf-atlas.matdata.eu/ns#noneFrom> "energySupplySystem" ;
         <https://rinf-atlas.matdata.eu/ns#missingReason> "No contact line" ;

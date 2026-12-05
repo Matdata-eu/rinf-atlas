@@ -39,7 +39,7 @@ test('vehicle check colours sections by compatibility', async ({ page, errors: _
   await panel.getByRole('button', { name: 'Accept and continue' }).click();
 
   const legend = page.getByRole('region', { name: 'Vehicle compatibility legend' });
-  const counts = async () => (await legend.locator('.compat-rows .count').allInnerTexts()).map(Number);
+  const counts = async () => (await legend.locator('.compat-rows li:not(.compat-some-row) .count').allInnerTexts()).map(Number);
 
   // An Iberian-gauge train fits none of the standard-gauge sample.
   const profiles = panel.getByLabel('Vehicle profile');
@@ -47,12 +47,13 @@ test('vehicle check colours sections by compatibility', async ({ page, errors: _
   await profiles.selectOption(iberian!);
   await panel.getByText('Show compatibility on the map').click();
   await expect(legend).toBeVisible();
-  await expect.poll(counts).toEqual([0, 0, sections]);
+  // green, yellow, orange (with conditions, rinf-atlas#163), red
+  await expect.poll(counts).toEqual([0, 0, 0, sections]);
   await expect(page).toHaveURL(/[#&]veh=/);
 
   // A standard-gauge one is not red everywhere, and every section is counted once.
   await profiles.selectOption({ index: 0 });
-  await expect.poll(async () => (await counts())[2]).toBeLessThan(sections);
+  await expect.poll(async () => (await counts())[3]).toBeLessThan(sections);
   expect((await counts()).reduce((a, b) => a + b, 0)).toBe(sections);
 
   await legend.getByRole('button', { name: 'Turn the vehicle check off' }).click();

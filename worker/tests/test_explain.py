@@ -88,6 +88,13 @@ def test_section_fallback_and_rollup():
     assert "not checked" in t["empty"]
 
 
+def test_what_a_failure_means():
+    """rinf-atlas#163: operational and derogable rules say they leave conditions, technical ones nothing."""
+    assert "planning" in explain(rule(category="operational"))["category"]
+    assert "exceptional transport" in explain(rule(derogable=True))["category"]
+    assert "category" not in explain(rule())
+
+
 def test_section_rule():
     t = explain(rule(applies_to="section"))
     assert t["compare"].startswith("The section of line must offer") and "not per track" in t["rollup"]

@@ -192,6 +192,14 @@ class CompatRule:
     # compatible, with the atlas:checkMessage ({check}: the values). {"facets": [key],
     # "ignore": [value], "message": str | None}
     check: dict | None = None
+    # What a failure means (atlas:category, atlas:derogable, as rr:category and rr:derogable in
+    # rinf-routing; rinf-atlas#163): "technical" (default) means the vehicle cannot run there,
+    # unless derogable: then the infrastructure manager can accept it on request (an exceptional
+    # transport). "operational" means it can run under a condition the railway undertaking handles
+    # in its planning (lower speed, brake switched off, shorter train). Only a failed technical rule
+    # that is not derogable makes a track not compatible; the others make it compatible with conditions.
+    category: str = "technical"
+    derogable: bool = False
     # atlas:technicalUnless (rr:technicalUnless in rinf-routing): the key of a boolean input. A
     # failure is technical when the train says false (a fitted vehicle cannot switch the brake
     # off), operational when true, and the detail says that nothing is stated when empty. Only
@@ -534,7 +542,7 @@ def compact_path(path: str) -> str:
 _ORDER = [SH + "path", ATLAS + "characteristic", RDFS + "label", RDFS + "comment", ATLAS + "compareTo",
           ATLAS + "constraint", ATLAS + "appliesTo", ATLAS + "whenMissing", ATLAS + "noneValue",
           ATLAS + "noneFrom", ATLAS + "missingReason", ATLAS + "withoutValue", ATLAS + "withoutLabel",
-          ATLAS + "withoutMatches", ATLAS + "impliedValue", ATLAS + "anyOf", ATLAS + "allOf", ATLAS + "unknownValue", ATLAS + "termValue", SH + "datatype", ATLAS + "unit", SH + "order"]
+          ATLAS + "withoutMatches", ATLAS + "impliedValue", ATLAS + "anyOf", ATLAS + "allOf", ATLAS + "unknownValue", ATLAS + "termValue", ATLAS + "category", ATLAS + "derogable", SH + "datatype", ATLAS + "unit", SH + "order"]
 
 
 def _turtle_term(st: ox.Store, t, indent: str) -> str:
@@ -623,6 +631,18 @@ def _index_compat_facets(shapes: ShapeSet) -> None:
             f = defs[0][1]
             rule.infra.append({"key": fk, "label": f.label, "path": compact_path(f.path),
                                "classes": [c.key for c, _ in defs], "kind": f.kind, "unit": f.unit})
+
+
+_CATEGORIES = {ATLAS + "Technical": "technical", ATLAS + "Operational": "operational"}
+
+
+def _category(o, key: str) -> str:
+    """atlas:category as "technical" (also when absent) or "operational"."""
+    if o is None:
+        return "technical"
+    if o.value not in _CATEGORIES:
+        raise ShapeError(f"compatibility.{key}: atlas:category must be atlas:Technical or atlas:Operational")
+    return _CATEGORIES[o.value]
 
 
 def _number_or_error(v: str | None, what: str) -> float | None:
@@ -916,6 +936,8 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             length_from=r.lit(prop, ATLAS + "lengthFrom"), any_of=r.lit(prop, ATLAS + "anyOf"),
             all_of=r.lit(prop, ATLAS + "allOf"),
             unknown_values=sorted((_term(o) for o in r.objs(prop, ATLAS + "unknownValue")), key=str),
+            category=_category(r.one(prop, ATLAS + "category"), key),
+            derogable=r.lit(prop, ATLAS + "derogable") in ("true", "1"),
             check=check, technical_unless=r.lit(prop, ATLAS + "technicalUnless"),
             estimate_without=r.lit(prop, ATLAS + "estimateWithout"), estimate_note=r.lit(prop, ATLAS + "estimateNote"),
             not_applicable_when=not_applicable_when,

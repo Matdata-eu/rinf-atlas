@@ -118,7 +118,7 @@ def check(client, profile) -> dict:
     r = client.post("/api/compatibility", json={"env": "prod", "profile": profile})
     assert r.status_code == 200, r.text
     j = r.json()
-    return {c: sorted(j[c]) for c in ("green", "yellow", "red")}
+    return {c: sorted(j[c]) for c in ("green", "yellow", "red") + (("orange",) if j["orange"] else ())}
 
 
 def test_index(client):
@@ -255,10 +255,20 @@ def test_curve_radius_temperature_and_dropping_device(client):
     assert r["http://ex/T1"]["minimumHorizontalRadius"]["result"] == "fail"
     assert r["http://ex/T2"]["minimumHorizontalRadius"]["result"] == "unknown"
     # a T2 vehicle is not made for T1's range; a TRX vehicle covers every range
-    assert t1({"temperatureRange": [T2_RANGE]})["http://ex/T1"]["temperatureRange"]["result"] == "fail"
+    # derogable (rinf-atlas#163): an exceptional transport request, compatible with conditions
+    tr = t1({"temperatureRange": [T2_RANGE]})["http://ex/T1"]["temperatureRange"]
+    assert tr["result"] == "conditions" and tr["derogable"] is True and "exceptional transport" in tr["condition"]
     assert check(client, {"temperatureRange": [TRX]})["green"] == ["http://ex/S1"]
     # T1 requires an automatic dropping device
-    assert t1({"automaticDroppingDevice": [False]})["http://ex/T1"]["automaticDroppingDevice"]["result"] == "fail"
+    # operational (rinf-atlas#163): the railway undertaking handles it, compatible with conditions
+    dd = t1({"automaticDroppingDevice": [False]})["http://ex/T1"]["automaticDroppingDevice"]
+    assert dd["result"] == "conditions" and dd["category"] == "operational" and "operational condition" in dd["condition"]
+    e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1",
+                                                        "profile": {"automaticDroppingDevice": [False]}}).json()
+    assert {t["iri"]: t["status"] for t in e["tracks"]}["http://ex/T1"] == "orange"
+    # a section takes its best track (T2 has no range: unknown), and the answer has the colour
+    j = client.post("/api/compatibility", json={"env": "prod", "profile": {"temperatureRange": [T2_RANGE]}}).json()
+    assert j["orange"] == [] and j["counts"]["orange"] == 0 and "http://ex/S1" in j["yellow"]
     assert check(client, {"automaticDroppingDevice": [True]})["green"] == ["http://ex/S1", "http://ex/S2"]
 
 
@@ -349,7 +359,25 @@ def _run(profile, facets, section=None, linked=None):
     rules = _defs()["compat"]["rules"]
     checks, _ = c2.compile_profile(rules, profile)
     x = c2.Feat(facets, section or {}, linked or {})
-    return {c.key: c2.effective(c, c.run(x)[0]) for c in checks}
+    # the rule's own result: a failure stays a failure here, whatever its category
+    return {c.key: c2.OK if c.bypass else c.run(x)[0] for c in checks}
+
+
+def test_a_failure_by_category():
+    """rinf-atlas#163: only a failed technical rule that is not derogable makes a track not
+    compatible; an operational or derogable one leaves it compatible with conditions, between
+    unknown and not compatible."""
+    from app2 import compat2 as c2
+    rules = {r["key"]: r for r in _defs()["compat"]["rules"]}
+    assert rules["wheelSetGauge"]["category"] == "technical" and not rules["wheelSetGauge"]["derogable"]
+    assert rules["gaugingProfile"]["derogable"] and rules["quiet"]["category"] == "operational"
+    checks, _ = c2.compile_profile(list(rules.values()), {"quiet": False, "wheelSetGauge": [STD]})
+    by = {c.key: c for c in checks}
+    assert c2.effective(by["quiet"], c2.FAIL) == c2.CONDITIONS
+    assert c2.effective(by["wheelSetGauge"], c2.FAIL) == c2.FAIL
+    assert c2.combined(checks, [c2.CONDITIONS, c2.UNKNOWN]) == c2.CONDITIONS
+    assert c2.combined(checks, [c2.CONDITIONS, c2.FAIL]) == c2.FAIL
+    assert c2.combined(checks, [c2.OK, c2.UNKNOWN]) == c2.UNKNOWN
 
 
 def test_record_row_at_the_vehicle_speed():
@@ -448,7 +476,8 @@ def test_declared_stopping_distance():
 
     def run(profile, facets):
         checks, _ = c2.compile_profile(rules, profile)
-        return {c.key: c2.effective(c, c.run(c2.Feat(facets, {}, {}))[0]) for c in checks}["brakingDeceleration"]
+        # the rule's own result: braking is operational (#163), so a failure shows as orange
+        return {c.key: c.run(c2.Feat(facets, {}, {}))[0] for c in checks}["brakingDeceleration"]
 
     f = {"maximumBrakingDistance": [1000], "maximumPermittedSpeed": [160]}
     at = {"maxSpeed": 160, "brakingDeceleration": 0.5}
@@ -612,6 +641,12 @@ def test_a_brake_failure_is_technical_unless_the_train_can_switch_it_off():
     assert cx.combine(rules, train)[0]["magneticBrakePrevention"] == [True]
     steps = cx.explain_rule(by_key["magneticBrake"], by_key, ["track"], "section")["steps"]
     assert any(s["topic"] == "technical" for s in steps)
+    # with #163 the input decides the category: "cannot switch it off" fails technically (red)
+    from app2 import compat2 as c2
+    cat = lambda p: next(c for c in c2.compile_profile(rules, p)[0] if c.key == "magneticBrake").category  # noqa: E731
+    assert cat({"magneticBrake": service, "magneticBrakePrevention": [True]}) == "operational"
+    assert cat({"magneticBrake": service, "magneticBrakePrevention": [False]}) == "technical"
+    assert cat({"magneticBrake": service}) == "operational"  # not stated: the rule's own category
 
 
 def test_contact_strip_material():

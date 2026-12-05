@@ -43,6 +43,23 @@ router = APIRouter()
 log = logging.getLogger("atlas.api2.compat")
 
 OK, UNKNOWN, FAIL = cx.OK, cx.UNKNOWN, cx.FAIL
+# Compatible with conditions (rinf-atlas#163): a failed operational rule (the railway undertaking
+# handles it in its planning) or a failed derogable one (an exceptional transport the
+# infrastructure manager can accept on request). Between unknown and not compatible: RANK orders
+# the results, worst last; the 1.x values above keep their numbers.
+CONDITIONS = 3
+RANK = {OK: 0, UNKNOWN: 1, CONDITIONS: 2, FAIL: 3}
+STATUS = {**cx.STATUS, CONDITIONS: "orange"}
+RESULT = {**cx.RESULT, CONDITIONS: "conditions"}
+COLOURS = ("green", "yellow", "orange", "red")
+
+
+def _worst(xs) -> int:
+    return max(xs, key=RANK.__getitem__, default=OK)
+
+
+def _best(xs) -> int:
+    return min(xs, key=RANK.__getitem__)
 TERMS_LIMIT = 200
 _CMP = {"minInclusive": lambda x, v: x < v, "maxInclusive": lambda x, v: x > v,
         "minExclusive": lambda x, v: x <= v, "maxExclusive": lambda x, v: x >= v}  # the track value violates
@@ -559,6 +576,10 @@ class PyCheck:
     # the row selection at the train's speed (atlas:selectBy) said in a line, for the detail
     note: Callable[[Feat], str | None] | None = None
     all_of: str | None = None  # its atlas:allOf: the checks of one alternative, the worst of them counts
+    # what a failure means (atlas:category, atlas:derogable): "technical" fails, "operational"
+    # and derogable ones are compatible with conditions (effective)
+    category: str = "technical"
+    derogable: bool = False
 
 
 def _pooled(x: Feat, keys: list[str], fallback: set[str], track: bool) -> list:
@@ -613,8 +634,25 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
         ew = r.get("estimate_without")
         if c is not None and ew and r.get("estimate_note") and cx.is_empty(profile.get(ew)):
             c = _with_estimate(c, r["estimate_note"])
+        if c is not None:
+            cat, der = _category(r, profile)
+            c = replace(c, category=cat, derogable=der)
         checks.append(c)
     return [c for c in checks if c is not None], ignored
+
+
+def _category(r: dict, profile: dict[str, Any]) -> tuple[str, bool]:
+    """The rule's category and derogable. With technical_unless (#184) a train that says it cannot
+    switch the system off makes a failure technical and not derogable (red); when it says it can,
+    or says nothing, the rule's own category stands (operational brakes: compatible with conditions),
+    as in PR 205."""
+    tu = r.get("technical_unless")
+    if tu:
+        said = profile.get(tu)
+        said = [] if cx.is_empty(said) else (said if isinstance(said, list) else [said])
+        if said == [False]:
+            return "technical", False
+    return r.get("category") or "technical", bool(r.get("derogable"))
 
 
 def _with_check(c: PyCheck, r: dict) -> PyCheck:
@@ -883,7 +921,21 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
 
 
 def effective(c: PyCheck, raw: int) -> int:
-    return OK if c.bypass else raw
+    if c.bypass:
+        return OK
+    return CONDITIONS if raw == FAIL and conditional(c) else raw
+
+
+def conditional(c: PyCheck) -> bool:
+    """A failure of this check leaves the vehicle compatible with conditions (rinf-atlas#163)."""
+    return c.category == "operational" or c.derogable
+
+
+def condition(c: PyCheck) -> str:
+    """What a failed conditional check asks for, in words."""
+    if c.category == "operational":
+        return "Compatible with conditions: an operational condition the railway undertaking handles in its planning"
+    return "Compatible with conditions: needs an exceptional transport request to the infrastructure manager"
 
 
 def alternatives(checks: list[PyCheck], results: list[int]) -> dict[str, tuple[int, str]]:
@@ -895,11 +947,11 @@ def alternatives(checks: list[PyCheck], results: list[int]) -> dict[str, tuple[i
     for c, res in zip(checks, results):
         if c.any_of:
             k = (c.any_of, c.all_of or c.key)
-            if k not in branch or res > branch[k][0]:
+            if k not in branch or RANK[res] > RANK[branch[k][0]]:
                 branch[k] = (res, c.key)
     best: dict[str, tuple[int, str]] = {}
     for (g, _), (res, key) in branch.items():
-        if g not in best or res < best[g][0]:
+        if g not in best or RANK[res] < RANK[best[g][0]]:
             best[g] = (res, key)
     return best
 
@@ -907,7 +959,7 @@ def alternatives(checks: list[PyCheck], results: list[int]) -> dict[str, tuple[i
 def combined(checks: list[PyCheck], results: list[int]) -> int:
     """The worst of the effective results, each atlas:anyOf group counting as its best check."""
     best = alternatives(checks, results)
-    return max((best[c.any_of][0] if c.any_of else res for c, res in zip(checks, results)), default=OK)
+    return _worst(best[c.any_of][0] if c.any_of else res for c, res in zip(checks, results))
 
 
 def result_of(checks: list[PyCheck], x: Feat) -> int:
@@ -957,10 +1009,10 @@ def statuses(idx: Index, checks: list[PyCheck], one: str | None = None) -> dict[
         st = OK
         if track:
             ids = idx.combos_of.get(s)
-            st = min(combo(i) for i in ids) if ids else UNKNOWN
+            st = _best(combo(i) for i in ids) if ids else UNKNOWN
         if section:
             x = Feat(idx.section.get(s, {}))
-            st = max(st, result_of(section, x))
+            st = _worst((st, result_of(section, x)))
         out[s] = st
     return out
 
@@ -1058,7 +1110,7 @@ RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatyp
                "when_missing", "none_value", "none_from", "missing_reason", "without_value", "without_label",
                "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
                "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of",
-               "aliases", "also_fits", "all_of", "unknown_values", "check",
+               "aliases", "also_fits", "all_of", "unknown_values", "check", "category", "derogable",
                "technical_unless", "not_applicable_when", "not_applicable_reason", "estimate_without", "estimate_note")
 
 
@@ -1172,9 +1224,9 @@ def compatibility(req: cx.CompatRequest):
     ckey = json.dumps([req.env, idx.version, profile], sort_keys=True)
     hit = _results.get(ckey)
     if hit is None:
-        ids: dict[str, list[str]] = {"green": [], "yellow": [], "red": []}
+        ids: dict[str, list[str]] = {c: [] for c in COLOURS}
         for s, st in statuses(idx, checks).items():
-            ids[cx.STATUS[st]].append(s)
+            ids[STATUS[st]].append(s)
         hit = {"env": req.env, "version": hashlib.sha1(idx.version.encode()).hexdigest()[:12],
                "checked": [c.key for c in checks], "ignored": ignored,
                "counts": {k: len(v) for k, v in ids.items()}, **ids}
@@ -1220,11 +1272,12 @@ def compatibility_explain(req: cx.ExplainRequest):
             rule = rules[c.key]
             vals = other if other is not None else facet_values(x, rule, rule["facets"])
             alt = best.get(c.any_of) if c.any_of else None
-            item = {"key": c.key, "result": cx.RESULT[eff], "values": vals}
+            item = {"key": c.key, "result": RESULT[eff], "values": vals, "category": c.category,
+                    "derogable": c.derogable}
             nr = cx.none_rule(rule, rules)
-            if alt and alt[0] < eff:
+            if alt and RANK[alt[0]] < RANK[eff]:
                 # another system of the vehicle does it (e.g. class B where it has no ETCS level)
-                item["result"], item["own_result"], item["alternative"] = cx.RESULT[alt[0]], cx.RESULT[eff], alt[1]
+                item["result"], item["own_result"], item["alternative"] = RESULT[alt[0]], RESULT[eff], alt[1]
                 al = rules[alt[1]].get("label") or alt[1]
                 item["note"] = (f"Not needed: compatible through {al}" if alt[0] == OK
                                 else f"Not compatible on its own; {al} is unknown")
@@ -1239,6 +1292,8 @@ def compatibility_explain(req: cx.ExplainRequest):
                     note = "Not defined by the infrastructure manager: counts as no value"
                 if note:
                     item["note"] = note
+            if eff == CONDITIONS:
+                item["condition"] = condition(c)
             src = (sources or {}).get(c.key)
             if src and req.train is not None:
                 item["source"] = {"entered": bool(src.get("entered")), "text": cx.combine_phrase(rule),
@@ -1258,7 +1313,7 @@ def compatibility_explain(req: cx.ExplainRequest):
         lab = p2.labels(env, set(best))
         for t, cls in best.items():
             res, worst = results(_feat(idx, cls, t, iri), track)
-            tracks.append({"id": t, "iri": t, "label": lab.get(t), "class": cls, "status": cx.STATUS[worst],
+            tracks.append({"id": t, "iri": t, "label": lab.get(t), "class": cls, "status": STATUS[worst],
                            "results": res})
         tracks.sort(key=lambda x: (x["label"] or "", x["iri"], x["class"]))
     sec = results(Feat(idx.section.get(iri, {})), section)[0] if section else []
@@ -1289,7 +1344,7 @@ def compatibility_explain(req: cx.ExplainRequest):
     for t in tracks:
         lab(t["results"])
     lab(sec)
-    out = {"iri": iri, "id": iri, "status": cx.STATUS[status], "checked": [c.key for c in checks],
+    out = {"iri": iri, "id": iri, "status": STATUS[status], "checked": [c.key for c in checks],
            "ignored": ignored, "section": sec, "tracks": tracks}
     if sources is not None:
         out["profile"] = profile

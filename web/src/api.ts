@@ -364,6 +364,8 @@ export type CompatKind = 'terms' | 'number' | 'boolean';
 export interface CompatRule {
   key: string;
   label: string;
+  /** What a failure means (rinf-atlas#163): only a technical rule that is not derogable makes a track not compatible. */
+  category?: CompatCategory; derogable?: boolean;
   comment: string | null;
   /** ERA ontology path from era:VehicleType to the characteristic (predicate IRIs). */
   path: string[];
@@ -454,24 +456,30 @@ export interface CompatRules {
 }
 /** characteristic key -> IRIs / booleans (terms, boolean) or a number. */
 export type VehicleValues = Record<string, (string | boolean)[] | number>;
-export type CompatColour = 'green' | 'yellow' | 'red';
+/** orange: compatible with conditions (rinf-atlas#163), between yellow (unknown) and red. */
+export type CompatColour = 'green' | 'yellow' | 'orange' | 'red';
 export interface CompatResponse {
   env: string;
   /** The indexed data the ids refer to: put in the tile URL of the coloured layer. */
   version?: string;
   checked: string[]; ignored: string[];
   counts: Record<CompatColour, number>;
-  green: (number | string)[]; yellow: (number | string)[]; red: (number | string)[];
+  green: (number | string)[]; yellow: (number | string)[]; orange: (number | string)[]; red: (number | string)[];
   /** For a train: its values as combined, and where they come from. */
   profile?: VehicleValues; sources?: Record<string, CompatSource>;
 }
-export type CompatResult = 'ok' | 'unknown' | 'fail';
+export type CompatResult = 'ok' | 'unknown' | 'conditions' | 'fail';
+/** What a failure of a rule means (rinf-atlas#163): technical fails, unless derogable; operational leaves conditions. */
+export type CompatCategory = 'technical' | 'operational';
 export interface CompatCheck {
   key: string; result: CompatResult; values: { value: TermValue; label: string }[]; note?: string; bypass?: string;
   /** set when another system of the vehicle (atlas:anyOf, e.g. class B for ETCS) gave the result: its key, and this check's own result */
   alternative?: string; own_result?: CompatResult;
   /** For a train: how its value was found and the vehicles that set it. */
   source?: { entered: boolean; text: string; from: string[] };
+  category?: CompatCategory; derogable?: boolean;
+  /** result "conditions": what it asks for, in words */
+  condition?: string;
 }
 export interface CompatExplain {
   iri: string; id: number | string; status: CompatColour; checked: string[]; ignored: string[];
