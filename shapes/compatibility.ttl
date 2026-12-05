@@ -58,6 +58,9 @@
 #   atlas:valueAlias   [ atlas:value <IRI> ; atlas:sameAs <IRI> ]: a vehicle value
 #                      that stands for another one (e.g. ERATV's "axle counters"
 #                      is RINF's "wheel detector"); the picker does not offer it
+#   atlas:alsoFits     [ atlas:value <IRI> ; atlas:fits <IRI> ]: a vehicle with value
+#                      also fits tracks with the other one, transitively (e.g. a GA
+#                      vehicle fits GB and GC lines); RINF Routing's rr:alsoFits
 #
 # Track values that are not a concept of any code list (e.g. train-detection/N,
 # load-capability-line-categories/C3) count as the concept of the same list whose
@@ -193,9 +196,15 @@ shape:vehicle-compatibility
         sh:path era:gaugingProfile ;
         atlas:characteristic "gaugingProfile" ;
         rdfs:label "Gauging profile" ;
-        rdfs:comment "Gauging profiles of the lines the vehicle fits on (a G1 vehicle: G1, GA, GB, GC …); the track must list one of them." ;
+        rdfs:comment "Gauging profiles the vehicle is built to; it also fits the larger ones (G1, GA, GB, GC in that order). The track must list one of them." ;
         atlas:compareTo "gaugingProfile" ;
         atlas:constraint sh:hasValue ;
+        # A vehicle built to a profile also fits the larger ones: G1 ⊂ GA ⊂ GB ⊂ GC
+        # (UIC 506, EN 15273; rinf-routing#229)
+        atlas:alsoFits
+            [ atlas:value <http://data.europa.eu/949/concepts/gaugings/40> ; atlas:fits <http://data.europa.eu/949/concepts/gaugings/10> ] ,
+            [ atlas:value <http://data.europa.eu/949/concepts/gaugings/10> ; atlas:fits <http://data.europa.eu/949/concepts/gaugings/20> ] ,
+            [ atlas:value <http://data.europa.eu/949/concepts/gaugings/20> ; atlas:fits <http://data.europa.eu/949/concepts/gaugings/30> ] ;
         atlas:group "Gauge and dimensions" ;
         sh:order 20 ;
     ] ;

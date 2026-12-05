@@ -12,6 +12,7 @@ const TOPICS: Record<string, string> = {
   without: 'Vehicles without the system',
   implied: 'Values implied by other data',
   alias: 'Vehicle values that stand for others',
+  alsoFits: 'Vehicle values that also fit others',
   filter: 'Rows that apply',
   together: 'Checked together',
   alternative: 'Alternative systems',

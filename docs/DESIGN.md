@@ -241,6 +241,10 @@ PostGIS is read.
   itself (`etcs-levels/10`, "no ETCS", is in no code list). A vehicle value can stand for
   another with `atlas:valueAlias` (ERATV's "axle counters" is RINF's "wheel
   detector"); the picker offers neither the odd track values nor the aliases.
+  A vehicle value also fits other track values with `atlas:alsoFits`,
+  transitively (gauging G1 ⊂ GA ⊂ GB ⊂ GC, as RINF Routing's `rr:alsoFits`):
+  the vehicle's values are widened before the train combines them and before
+  the check, so a GA vehicle passes on a GC line.
 - Rows picked by speed (load capability, raised pantographs: `atlas:selectBy`)
   are picked at the lower of the vehicle's maximum speed and the track's
   highest maximum permitted speed (`atlas:speedFacet`; a track without one
