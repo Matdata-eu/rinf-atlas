@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -472,6 +473,30 @@ def braking_speed(dist: float, dec: float, response: float = 0.0) -> float:
     return 3.6 * dec * (math.sqrt(response * response + 2 * dist / dec) - response)
 
 
+_GRADIENT = re.compile(r"([+-]?\d+(?:\.\d+)?)\s*\(")
+
+
+def gradients(vals: list) -> list[float]:
+    """The gradients (mm/m, as magnitudes) of RINF gradient profiles: numbers, or literals
+    "+4.0(+38.115), -2.5(39.200)", each a gradient and the km where it starts (1.1.1.1.3.6)."""
+    out: list[float] = []
+    for v in vals:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            out.append(abs(float(v)))
+        elif isinstance(v, str):
+            out += [abs(float(m)) for m in _GRADIENT.findall(v)]
+    return out
+
+
+def steepest_gradient(vals: list) -> float:
+    return max(gradients(vals), default=0.0)
+
+
+def on_gradient(dec: float, steepest: float) -> float:
+    """The mean deceleration left on a gradient of `steepest` mm/m: a - g·i/1000."""
+    return dec - 9.81 * steepest / 1000
+
+
 def braking_response(rule: dict, profile: dict[str, Any]) -> float:
     """The brake response time of the profile for a braking rule (its default when not filled in)."""
     b = rule.get("braking") or {}
@@ -611,14 +636,17 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         speed = (f"the lower of the vehicle's {_quote(sf.get('label') or sf['key'])} and the {where}'s highest {spd}"
                  if sf else f"the {where}'s highest {spd}")
         cav = _join([_quote(flabel.get(x, x)) for x in b.get("caveat_facets") or []], "or")
+        grad = _join([_quote(flabel.get(x, x)) for x in b.get("gradient_facets") or []], "or")
         rf = by_key.get(b.get("response_from") or "")
         resp = (f"plus the distance run during the {_quote(rf.get('label') or rf['key'])} ({b.get('response_default') or 0:g} s "
                 f"when not filled in) at that speed, " if rf else "")
         say("compare", f"The braking distance is estimated from {speed} at {own} (speed² / 2 × deceleration, "
                        f"{resp}speed in m/s). Every {names} value on the {where} must be at least that distance. "
-                       f"It is an estimate: it does not take the gradient or the vehicle's declared stopping "
-                       f"distances into account, so a compatible result is compatible on this estimate. Without a "
-                       f"speed the result is unknown." + (f" A {where} whose {cav} is true is unknown: its "
+                       + (f"The steepest gradient of the {where}'s {grad} lowers the deceleration by g × gradient / 1000. "
+                          if grad else "")
+                       + "It is an estimate: it does not take the vehicle's declared stopping "
+                       "distances into account, so a compatible result is compatible on this estimate. Without a "
+                       "speed the result is unknown." + (f" A {where} whose {cav} is true is unknown: its "
                                                          f"infrastructure manager has more requirements." if cav else ""))
     elif c == "hasValue":
         say("compare", f"The {where} must offer at least one of the vehicle's values (sh:hasValue): it is "
@@ -1042,8 +1070,13 @@ def check_note(rule: dict, row: dict, profile: dict[str, Any], vals: list, raw: 
             return "No speed to work out the braking distance from"
         v = min(cand)
         dec, t = _number(profile[rule["key"]], rule["key"]), braking_response(rule, profile)
+        steep = steepest_gradient([x for fk in b.get("gradient_facets") or [] for x in facets.get(fk) or []])
+        dec = on_gradient(dec, steep)
+        if dec <= 0:
+            return f"On a {steep:g} mm/m gradient the train's deceleration does not stop it"
         d = braking_distance(v, dec, t)
-        est = f"Estimated braking distance from {v:g} km/h: {d:.0f} m ({t:g} s response time)"
+        terms = f"{t:g} s response time" + (f", {steep:g} mm/m gradient" if steep else "")
+        est = f"Estimated braking distance from {v:g} km/h: {d:.0f} m ({terms})"
         limits = _numbers(vals)
         if limits and min(limits) < d:
             return f"{est}; the track allows {min(limits):g} m, met up to {braking_speed(min(limits), dec, t):.0f} km/h"

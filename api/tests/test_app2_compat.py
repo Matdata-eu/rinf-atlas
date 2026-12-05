@@ -57,6 +57,7 @@ INSERT DATA {{ GRAPH <{G}> {{
      era:voiceRadioCompatible <{RSC_V}> ; era:dataRadioCompatible <{RSC_D}> ;
      era:trainDetectionSystem [ era:trainDetectionSystemType <{C}train-detection/20> ] ;
      era:minimumHorizontalRadius 300 ; era:temperatureRange <{T1_RANGE}> ; era:automaticDroppingDeviceRequired true ;
+     era:gradientProfile "+1.0(0.745), -12.5(144.676)" ;
      era:contactLineSystem [ era:energySupplySystem <{AC25}> ; era:minimumContactWireHeight 5.0 ] ;
      era:trackLoadCapability [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/D4> ; era:loadCapabilitySpeed 100 ] ,
                              [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/C2> ; era:loadCapabilitySpeed 160 ] .
@@ -539,3 +540,27 @@ def test_contact_strip_material():
     f = {"contactStripMaterial": [csm + "20", csm + "60"]}
     assert _run({"contactStripMaterial": [csm + "eratv/plain-carbon"]}, f) == {"contactStripMaterial": 0}
     assert _run({"contactStripMaterial": [csm + "10"]}, f) == {"contactStripMaterial": 2}
+
+
+def test_the_steepest_gradient_lowers_the_deceleration():
+    """rr:gradientPath in rinf-routing (atlas:gradientFacet, #186): a - g·i/1000, either sign."""
+    from app import compat as cx
+    assert cx.gradients(["+3.0(0.001), -12.5(+144.676)", 4]) == [3.0, 12.5, 4.0]
+    f = {"maximumBrakingDistance": [1000], "maximumPermittedSpeed": [160]}
+    now = {"brakingDeceleration": 1.0, "brakeResponseTime": 0}
+    assert _run(now, f) == {"brakingDeceleration": 0}  # 988 m
+    steep = {**f, "gradientProfile": ["+1.0(0.745), -12.5(144.676)"]}  # 1.0 - 0.123 m/s²: 1127 m
+    assert _run(now, steep) == {"brakingDeceleration": 2}
+    assert _run({**now, "brakingDeceleration": 0.1}, steep) == {"brakingDeceleration": 2}  # does not stop
+    rules = {r["key"]: r for r in _defs()["compat"]["rules"]}
+    note = cx.check_note(rules["brakingDeceleration"], {"facets": steep}, now, [1000], 2, rules)
+    assert "12.5 mm/m gradient" in note
+    note = cx.check_note(rules["brakingDeceleration"], {"facets": steep}, {**now, "brakingDeceleration": 0.1}, [1000], 2, rules)
+    assert note == "On a 12.5 mm/m gradient the train's deceleration does not stop it"
+
+
+def test_the_index_keeps_the_steepest_gradient(client):
+    from app2 import compat2 as c2
+    idx = c2.index("prod")
+    t1 = next(fs for cls in idx.track.values() for iri, fs in cls.items() if iri == "http://ex/T1")
+    assert t1["gradientProfile"] == [12.5]

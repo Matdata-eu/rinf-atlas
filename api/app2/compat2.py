@@ -136,7 +136,8 @@ _I = sys.intern
 
 
 def _load_facets(env: str, d: dict, classes: list[str], keys: set[str],
-                 narrower: dict[str, list[str]], only: dict[str, set[str]] | None = None) -> dict[str, dict[str, list]]:
+                 narrower: dict[str, list[str]], only: dict[str, set[str]] | None = None,
+                 steepest: set[str] = frozenset()) -> dict[str, dict[str, list]]:
     """{IRI: {key: [values]}} of every feature of these classes, one query per facet (its path in
     the first class that has it), streamed; repeated strings are interned. `only`: the values
     that matter of a facet (IRIs), read alone (era:notApplicable names every property a track
@@ -169,6 +170,9 @@ def _load_facets(env: str, d: dict, classes: list[str], keys: set[str],
             if v is _MISSING:
                 b = m._tsv_term(raw)
                 v = _typed(b, kind) if b else None
+                if k in steepest and v is not None:
+                    # a gradient profile: only its steepest gradient is read, and most tracks share it
+                    v = cx.steepest_gradient([v])
                 typed[raw] = v = _I(v) if isinstance(v, str) else v
             if v is None:
                 continue
@@ -360,7 +364,7 @@ def _rule_keys(r: dict, by_key: dict[str, dict]) -> set[str]:
     """Every facet a rule reads, on the feature it applies to."""
     keys = set(r["facets"]) | set(r.get("section_facets") or [])
     b = r.get("braking") or {}
-    keys |= set(b.get("speed_facets") or []) | set(b.get("caveat_facets") or [])
+    keys |= set(b.get("speed_facets") or []) | set(b.get("caveat_facets") or []) | set(b.get("gradient_facets") or [])
     keys |= set((r.get("check") or {}).get("facets") or [])
     if r.get("record_filter"):
         keys.add(r["record_filter"]["facet"])
@@ -418,7 +422,8 @@ def _build(env: str, version: str) -> Index:
     sections = sorted(set(_members(env, d, sc, narrower)))
     # one facets dict per track, shared by its classes (a running track is a track too)
     only = _implied_only(cdef["rules"], by_key)
-    tf = _load_facets(env, d, cdef["track_classes"], track_keys, narrower, only)
+    steep = {fk for r in cdef["rules"] for fk in (r.get("braking") or {}).get("gradient_facets") or []}
+    tf = _load_facets(env, d, cdef["track_classes"], track_keys, narrower, only, steep)
     track = {cls: {t: tf.get(t, _EMPTY) for t in _members(env, d, cls, narrower)} for cls in cdef["track_classes"]}
     tracks_of: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for cls in cdef["track_classes"]:
@@ -796,7 +801,11 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             speed = min(svn, vmax if vmax is not None else math.inf) if svn is not None else vmax
             if speed is None or speed == math.inf:
                 return UNKNOWN
-            dist = cx.braking_distance(speed, dec, resp)
+            # the steepest gradient lowers the deceleration (rr:gradientPath, #186)
+            d = cx.on_gradient(dec, cx.steepest_gradient(_pooled(x, b.get("gradient_facets") or [], set(), track)))
+            if d <= 0:
+                return FAIL
+            dist = cx.braking_distance(speed, d, resp)
             return FAIL if any(_is_num(y) and y < dist for y in vals) else OK
         return check(braking)
     if c in cx._VIOLATION and r.get("term_values"):
