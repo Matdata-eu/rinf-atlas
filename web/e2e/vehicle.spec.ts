@@ -101,7 +101,7 @@ test('an ERA vehicle type with a magnetic track brake imports as emergency brake
     '<urn:rinf-atlas:vehicle-type:brakes> a era:VehicleType ; rdfs:label "Brakes fitted" ;',
     '  era:hasMagneticBrake true ; era:hasEddyCurrentBrake true ; era:hasRegenerativeBrake false .',
   ].join('\n');
-  await panel.locator('.compat-io input[type=file]').setInputFiles({ name: 'brakes.ttl', mimeType: 'text/turtle', buffer: Buffer.from(ttl) });
+  await panel.locator('input[type=file][accept*=".ttl"]').setInputFiles({ name: 'brakes.ttl', mimeType: 'text/turtle', buffer: Buffer.from(ttl) });
   await expect(panel.getByText('Imported 1 profile from brakes.ttl.')).toBeVisible();
   await expect(panel.locator('.compat-select')).toHaveValue('brakes');
   const head = (key: string) => panel.locator(`[data-rule="${key}"] .compat-filled`);
