@@ -161,3 +161,39 @@ def test_also_fits_is_mapped(both):
     _, shared = both
     g = "http://data.europa.eu/949/concepts/gaugings/"
     assert shared["gaugingProfile"].also_fits == {g + "40": [g + "10"], g + "10": [g + "20"], g + "20": [g + "30"]}
+
+
+def test_shapes_with_shared_rules_loads_and_is_reused(tmp_path):
+    """ATLAS_SHARED_RULES (rinf-atlas#176): a copy of shapes/ whose compatibility.ttl comes from
+    the vendored rules.ttl; the same inputs give the same copy, built once."""
+    out = shared_rules.shapes_with_shared_rules(ROOT / "shapes", VENDOR, tmp_path)
+    assert (out / "compatibility.ttl").read_text() != (ROOT / "shapes" / "compatibility.ttl").read_text()
+    keys = {r.key for r in load_shapes(out).compat.rules}
+    assert SHARED_ONLY <= keys and "service" not in keys
+    before = (out / "compatibility.ttl").stat().st_mtime_ns
+    assert shared_rules.shapes_with_shared_rules(ROOT / "shapes", VENDOR, tmp_path) == out
+    assert (out / "compatibility.ttl").stat().st_mtime_ns == before
+    assert [p.name for p in tmp_path.iterdir()] == [out.name]
+
+
+def test_shared_rules_setting(monkeypatch):
+    from atlas import config
+
+    monkeypatch.setenv("ATLAS_CONFIG", str(ROOT / "config" / "environments.yaml"))
+    settings = getattr(config.settings, "__wrapped__", config.settings)  # uncached
+    monkeypatch.delenv("ATLAS_SHARED_RULES", raising=False)
+    assert settings().shared_rules is None
+    monkeypatch.setenv("ATLAS_SHARED_RULES", str(VENDOR))
+    assert settings().shared_rules == VENDOR
+
+
+def test_ingest_installs_the_shared_rules_when_set(tmp_path):
+    from types import SimpleNamespace
+
+    from atlas.ingest import Ingest
+
+    off = SimpleNamespace(cfg=SimpleNamespace(shapes_dir=ROOT / "shapes", tmp_dir=tmp_path, shared_rules=None))
+    assert Ingest.shapes_dir(off) == ROOT / "shapes"
+    on = SimpleNamespace(cfg=SimpleNamespace(shapes_dir=ROOT / "shapes", tmp_dir=tmp_path / "t", shared_rules=VENDOR))
+    out = Ingest.shapes_dir(on)
+    assert out.parent == tmp_path / "t" and "contactStripMaterial" in {r.key for r in load_shapes(out).compat.rules}

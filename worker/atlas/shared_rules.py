@@ -17,6 +17,10 @@ so the SQL compiler, the API and the web keep working unchanged.
 
 from __future__ import annotations
 
+import hashlib
+import shutil
+from pathlib import Path
+
 import tripletrail as ox
 
 from .shapes import ATLAS, RDF, RDFS, SH, XSD, ShapeError, _Reader
@@ -439,3 +443,31 @@ def _record(rr: _Rules, n, own: list, fields: list, put, tracks: _Facets, what: 
         put(ATLAS + "recordField", "[ " + " ; ".join(parts) + " ]")
     if (sel := select()) is not None:
         put(ATLAS + "selectBy", sel)
+
+
+def shapes_with_shared_rules(shapes_dir: Path, vendor_dir: Path, work_dir: Path) -> Path:
+    """A copy of ``shapes_dir`` whose compatibility.ttl is generated from the vendored rules.ttl
+    and its overlay in ``vendor_dir`` (ATLAS_SHARED_RULES, rinf-atlas#176). The copy lives under
+    ``work_dir``, named by a digest of its inputs, so an unchanged input reuses it. Rules or terms
+    Atlas cannot evaluate yet are left out (``gaps``). Raises ShapeError if a rule does not fit
+    Atlas's facets, before anything is installed."""
+    from .shapes import load_shapes
+
+    rules = (vendor_dir / "rules.ttl").read_text(encoding="utf-8")
+    overlay = (vendor_dir / "compatibility-overlay.ttl").read_text(encoding="utf-8")
+    h = hashlib.sha256()
+    for f in sorted(shapes_dir.rglob("*.ttl")):
+        h.update(f.relative_to(shapes_dir).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
+    h.update(rules.encode() + b"\0" + overlay.encode())
+    out = work_dir / f"shapes-shared-{h.hexdigest()[:16]}"
+    if (out / "compatibility.ttl").exists():
+        return out
+    ttl = compat_turtle(rules, load_shapes(shapes_dir), overlay)
+    tmp = work_dir / f".{out.name}.tmp"
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.copytree(shapes_dir, tmp)
+    (tmp / "compatibility.ttl").write_text(ttl, encoding="utf-8")
+    load_shapes(tmp)  # the generated rules must load before they are used
+    shutil.rmtree(out, ignore_errors=True)
+    tmp.rename(out)
+    return out

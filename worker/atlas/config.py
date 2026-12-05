@@ -97,6 +97,9 @@ class Settings:
     # shacl-report's HTML viewer of each validation report, gzipped (a volume the api reads).
     report_dir: Path = Path("/data/reports")
     export_workers: int = 2
+    # rinf-atlas#176: the vendored RINF Routing rules (third_party/rinf-routing) replace
+    # shapes/compatibility.ttl when set (ATLAS_SHARED_RULES); off until the gaps are closed
+    shared_rules: Path | None = None
     export_retention_hours: float = 24
     # Features per batch an export reads from the index (small values are for tests).
     export_batch: int = 500
@@ -163,6 +166,7 @@ def settings() -> Settings:
         poll_interval_minutes=float(os.environ.get("ATLAS_POLL_MINUTES", raw.get("poll_interval_minutes", 30))),
         shapes_dir=Path(os.environ.get("ATLAS_SHAPES", "/app/shapes")),
         tmp_dir=Path(os.environ.get("ATLAS_TMP", "/data/tmp")),
+        shared_rules=Path(v) if (v := os.environ.get("ATLAS_SHARED_RULES")) else None,
         quality=quality,
         shapes_cache=Path(os.environ.get("ATLAS_SHAPES_CACHE", "/data/shapes-cache")),
         export_dir=Path(os.environ.get("ATLAS_EXPORTS", "/data/exports")),
