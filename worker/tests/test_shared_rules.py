@@ -17,6 +17,19 @@ ROOT = Path(__file__).resolve().parents[2]
 VENDOR = ROOT / "third_party" / "rinf-routing"
 SKIP = {"source", "infra", "comment", "label"}  # wording is RINF Routing's
 CL40 = "http://data.europa.eu/949/concepts/contact-line-systems/40"
+ATLAS = "https://rinf-atlas.matdata.eu/ns#"
+SCL = "http://data.europa.eu/949/concepts/safe-consist-length/"
+ETCS_NONE = [("etcs.etcsLevelType", "http://data.europa.eu/949/concepts/etcs-levels/" + c) for c in ("10", "20", "50", "60")]
+ETCS_NONE.append(("notApplicable", "http://data.europa.eu/949/etcs"))
+
+
+def _imp(facet_when, value):
+    return {"facet": facet_when[0], "when": facet_when[1], "value": value}
+
+
+def _scl(label, value, order, *codes):
+    return {"any": False, "label": label, "matches": [SCL + c for c in codes], "maybe": [], "order": order,
+            "path_value": None, "value": value}
 
 # (characteristic, field): (Atlas today, shared) -- why
 EXPECTED = {
@@ -36,15 +49,69 @@ EXPECTED = {
     ("regenerativeBrake", "missing_reason"): (None, "No contact line"),
     # Atlas gains: a vehicle stating "no class B system" (/00) makes the class B rule not applicable
     ("protectionLegacySystem", "none_value"): (None, "http://data.europa.eu/949/concepts/train-protection-legacy-systems/00"),
-    # Atlas only, until rules.ttl has a response time (rinf-atlas#178): the braking distance reads
-    # the vehicle's brakeResponseTime, else 2 s; the shared rule has no response time yet.
-    ("brakingDeceleration", "braking.response_from"): ("brakeResponseTime", None),
-    ("brakingDeceleration", "braking.response_default"): (2.0, 0.0),
+    # rules.ttl moved ahead of Atlas's own shapes; Atlas takes these over when it reads the
+    # shared file at run time (rinf-atlas#176). Vehicle paths are ERA's properties (#157); saved
+    # profiles under the old IRIs need a migration then.
+    ("brakingDeceleration", "path"): (
+        ["http://data.europa.eu/949/maximumAverageDeceleration"],
+        ["http://w3id.org/rinf-routing/ns#meanBrakingDeceleration"],
+    ),
+    ("maxDeceleration", "path"): (
+        ["https://rinf-atlas.matdata.eu/ns#maximumDeceleration"], ["http://data.europa.eu/949/maximumAverageDeceleration"]
+    ),
+    ("minWheelDiameter", "path"): (
+        ["http://data.europa.eu/949/minWheelDiameter"], ["http://data.europa.eu/949/minInServiceWheelDiameter"]
+    ),
+    ("currentLimitation", "path"): (
+        ["https://rinf-atlas.matdata.eu/ns#currentLimitation"], ["http://data.europa.eu/949/hasCurrentLimitation"]
+    ),
+    ("safeConsistLength", "path"): (
+        ["https://rinf-atlas.matdata.eu/ns#safeConsistLength"],
+        ["http://data.europa.eu/949/safeConsistLengthInformationNecessary"],
+    ),
+    ("safeConsistLength", "options"): (
+        [_scl("Not available", ATLAS + "SafeConsistLengthNone", 1, "00"),
+         _scl("SIL 2", ATLAS + "SafeConsistLengthSil2", 2, "00", "02"),
+         _scl("SIL 4", ATLAS + "SafeConsistLengthSil4", 3, "00", "02", "04")],
+        [_scl("Not available", SCL + "00", 1, "00"),
+         _scl("SIL 2", SCL + "02", 2, "00", "02"),
+         _scl("SIL 4", SCL + "04", 3, "00", "02", "04")],
+    ),
+    # #159: current limitation is not applicable without a contact line; 0 A says nothing
+    ("currentLimitation", "none_from"): (None, "energySupplySystem"),
+    ("currentLimitation", "missing_reason"): (None, "No contact line"),
+    ("maxTrainCurrent", "unknown_values"): ([], [0]),
+    # #158: ETCS level N, 0, NTC or "ETCS not applicable" imply no train integrity confirmation
+    # and no safe consist length requirement
+    ("trainIntegrity", "implied"): ([], [_imp(f, False) for f in ETCS_NONE]),
+    ("safeConsistLength", "implied"): ([], [_imp(f, SCL + "00") for f in ETCS_NONE]),
+    # #161: no freight length limit in RINF does not limit a freight train
+    ("trainLength", "missing_reason"): (None, "RINF publishes no freight length limit here"),
+    # #164: the braking distance's caveat became a specific check (rr:checkPath, see GAPS)
+    ("brakingDeceleration", "braking.caveat_facets"): (["hasAdditionalBrakingInformation"], []),
+    # The longest response time of the train's vehicles counts (Atlas: the shortest, by default)
+    ("brakeResponseTime", "combine_by"): (None, "max"),
 }
 
-# Characteristics Atlas has that rules.ttl does not have yet (rinf-atlas#178: the braking rule's
-# response time input). Remove an entry once rules.ttl gains the term and the pin moves.
-ATLAS_ONLY = {"brakeResponseTime"}
+# Characteristics rules.ttl has that Atlas does not have yet: the brake prevention inputs (#156)
+# and the contact strip material (#162). The train's service input is in GAPS.
+SHARED_ONLY = {"contactStripMaterial", "eddyCurrentBrakePrevention", "magneticBrakePrevention", "regenerativeBrakePrevention"}
+
+# rr: terms Atlas's evaluator cannot do yet, left out of the generated shape (shared_rules.gaps).
+# Each needs Atlas code before Atlas reads rules.ttl at run time (rinf-atlas#176).
+GAPS = {
+    "axleLoad": ["checkMessage", "checkPath"],
+    "brakingDeceleration": ["checkIgnore", "checkMessage", "checkPath", "gradientPath"],
+    "eddyCurrentBrake": ["technicalUnless"],
+    "gaugingProfile": ["checkMessage", "checkPath"],
+    "lineCategory": ["checkMessage", "checkPath"],
+    "magneticBrake": ["technicalUnless"],
+    "massPerMetre": ["checkMessage", "checkPath"],
+    "regenerativeBrake": ["technicalUnless"],
+    "service": ["input with choices"],
+    "trainDetectionSystemType": ["checkIgnore", "checkMessage", "checkPath"],
+    "trainLength": ["notApplicableReason", "notApplicableWhen", "whenMissing"],
+}
 
 
 @pytest.fixture(scope="module")
@@ -62,14 +129,14 @@ def both(tmp_path_factory):
 
 def test_same_characteristics(both):
     own, shared = both
-    assert set(own) - set(shared) == ATLAS_ONLY
-    assert set(shared) <= set(own)
+    assert set(own) - set(shared) == set()
+    assert set(shared) - set(own) == SHARED_ONLY
 
 
 def test_only_the_agreed_differences(both):
     own, shared = both
     found = {}
-    for key in shared:
+    for key in shared.keys() & own.keys():
         a, b = dataclasses.asdict(own[key]), dataclasses.asdict(shared[key])
         for f in a:
             if f in SKIP or a[f] == b[f]:
@@ -103,7 +170,13 @@ def test_same_iri_maps_vehicle_paths_and_option_values():
         (VENDOR / "rules.ttl").read_text(), own, (VENDOR / "compatibility-overlay.ttl").read_text()
     )
     assert "http://w3id.org/rinf-routing/ns#BrakeService" not in ttl
-    assert "<https://rinf-atlas.matdata.eu/ns#maximumDeceleration>" in ttl
+    assert "<https://rinf-atlas.matdata.eu/ns#massPerMetre>" in ttl
+    assert "<https://rinf-atlas.matdata.eu/ns#brakeResponseTime>" in ttl
+
+
+def test_gaps_are_listed():
+    """Every rr: term Atlas cannot evaluate yet is named, so none is dropped without a trace."""
+    assert shared_rules.gaps((VENDOR / "rules.ttl").read_text()) == GAPS
 
 
 def test_literals_with_newlines_and_quotes_stay_one_turtle_literal():

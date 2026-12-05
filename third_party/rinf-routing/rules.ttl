@@ -76,6 +76,10 @@ rule:gaugingProfile a compat:Rule ;
           rr:fits <http://data.europa.eu/949/concepts/gaugings/20> ] ,  # "GB"
         [ rr:value <http://data.europa.eu/949/concepts/gaugings/20> ;   # "GB"
           rr:fits <http://data.europa.eu/949/concepts/gaugings/30> ] ;  # "GC"
+    # points that need a specific gauging check: a fitting profile is not
+    # enough there (rr:checkPath, rinf-atlas#162)
+    rr:checkPath era:gaugingCheckLocation, era:gaugingTransversalDocument ;
+    rr:checkMessage "Specific check needed: the infrastructure manager names gauging check locations or a transversal document here ({check})."@en ;
     sh:message "The track's gauging profiles are {edge} and the train fits {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF has no gauging profile for this track."@en .
 
@@ -88,7 +92,9 @@ rule:minWheelDiameter a compat:Rule ;
     rr:unit "mm" ;
     rr:datatype xsd:integer ;
     rr:group "gauge" ;
-    compat:vehiclePath era:minWheelDiameter ;
+    # ERATV 4.8.2, the value TSI OPE Appendix D1 compares with fixed obtuse crossings; not
+    # era:minWheelDiameter (4.14.2.6, a train detection parameter) (rinf-atlas#157).
+    compat:vehiclePath era:minInServiceWheelDiameter ;
     compat:edgePath era:minimumWheelDiameter ;
     compat:constraint sh:maxInclusive ;
     rr:category rr:Technical ; rr:derogable false ;
@@ -181,6 +187,39 @@ rule:pantographHead a compat:Rule ;
     sh:message "The track accepts pantograph heads {edge} and the train has {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF has no pantograph head for this track."@en .
 
+# ERA's contact-strip-materials concepts: 10 copper, 20 plain carbon, 30 copper steel, 40 copper
+# alloy, 50 impregnated carbon, 60 carbon with additive material, 70 carbon with cladded copper,
+# 80 sintered copper, 90 other. RINF (1.1.1.2.3.4) lists the materials a contact line permits;
+# ERATV (4.10.10) the ones a vehicle may be fitted with, per energy supply system, partly as
+# free text (eratv/...): the clear ones are aliased to RINF's codes, the others compare as they
+# are. TSI OPE Appendix D1 checks it (rinf-atlas#162). The metallic content of impregnated
+# carbon (era:contactStripMaterialMetallicContent) is not compared yet.
+rule:contactStripMaterial a compat:Rule ;
+    rdfs:label "Contact strip material"@en ;
+    rdfs:comment "The contact line permits a contact strip material that every vehicle with a raised pantograph may be fitted with."@en ;
+    rr:key "contactStripMaterial" ;
+    rr:order 45 ;
+    rr:paramGroup "Energy"@en ;
+    rr:group "energy" ;
+    compat:vehiclePath ( era:configDependentParameter era:contactStripMaterial ) ;
+    compat:edgePath era:contactStripMaterial ;
+    compat:constraint sh:hasValue ;
+    rr:valueAlias
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/copper> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/10> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/plain-carbon> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/20> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/copper-steel> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/30> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-additive-material> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/60> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-additive-material-sk01acu> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/60> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-cladded-copper> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/70> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-cladded-copper-kasperowski-type-> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/70> ] ;
+    rr:noneFrom rule:energySupplySystem ;
+    rr:missingReason "No contact line"@en ;
+    rr:category rr:Technical ; rr:derogable false ;
+    rr:scope rr:RaisedPantographs ;
+    rr:mitigation rr:TractionChange, rr:OtherRoute ;
+    sh:message "The contact line permits contact strips of {edge} and the train has {vehicle}, set by {setBy}."@en ;
+    rr:messageWhenMissing "RINF has no permitted contact strip material for this track."@en .
+
 rule:maximumContactWireHeight a compat:Rule ;
     rdfs:label "Maximum contact wire height reached"@en ;
     rdfs:comment "The track's maximum contact wire height is not above the highest wire the pantograph reaches (m)."@en ;
@@ -231,6 +270,7 @@ rule:maxTrainCurrent a compat:Rule ;
     compat:vehiclePath ( era:configDependentParameter era:catenaryMaxRatedCurrent ) ;
     compat:edgePath ( era:contactLineSystem era:maxTrainCurrent ) ;
     compat:constraint sh:minInclusive ;
+    rr:unknownValue 0 ;  # a maximum train current of 0 A says nothing (rinf-atlas#159)
     rr:noneFrom rule:energySupplySystem ;
     rr:missingReason "No contact line"@en ;
     rr:combineBy rr:Sum ;
@@ -427,6 +467,13 @@ rule:trainDetectionSystemType a compat:Rule ;
     rr:category rr:Technical ; rr:derogable false ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:OtherRoute, rr:Transloading ;
+    # a train detection system that needs a specific check of the vehicle (and
+    # the French limitations), rinf-atlas#162
+    rr:checkPath ( era:trainDetectionSystem era:trainDetectionSystemSpecificCheck ),
+        ( era:trainDetectionSystem era:tdsFrenchTrainDetectionSystemLimitation ) ;
+    rr:checkIgnore <http://data.europa.eu/949/concepts/train-detection-specific-checks/NotApplicable>,
+        <http://data.europa.eu/949/trackside/frenchTrainDetectionSystemLimitation/N> ;
+    rr:checkMessage "Specific check needed: the train detection system asks for a specific check of the vehicle ({check})."@en ;
     sh:message "The track detects trains with {edge} and the train works with {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF has no train detection system for this track."@en .
 
@@ -461,6 +508,9 @@ rule:lineCategory a compat:Rule ;
     rr:category rr:Technical ; rr:derogable true ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:OtherRoute, rr:ReplanTrain, rr:ExceptionalTransport ;
+    # structures that need a specific check, rinf-atlas#162
+    rr:checkPath era:structureCheckLocation ;
+    rr:checkMessage "Specific check needed: the infrastructure manager names structure check locations here ({check})."@en ;
     sh:message "The track allows line category {edge} and the train needs {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF has no load capability for this track."@en .
 
@@ -491,6 +541,9 @@ rule:axleLoad a compat:Rule ;
     rr:category rr:Technical ; rr:derogable true ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:OtherRoute, rr:ReplanTrain, rr:ExceptionalTransport ;
+    # structures that need a specific check, rinf-atlas#162
+    rr:checkPath era:structureCheckLocation ;
+    rr:checkMessage "Specific check needed: the infrastructure manager names structure check locations here ({check})."@en ;
     sh:message "The track's line category {edge} allows less than the train's axle load of {vehicle} t, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF has no load capability for this track."@en .
 
@@ -520,6 +573,9 @@ rule:massPerMetre a compat:Rule ;
     rr:category rr:Technical ; rr:derogable true ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:OtherRoute, rr:ReplanTrain, rr:ExceptionalTransport ;
+    # structures that need a specific check, rinf-atlas#162
+    rr:checkPath era:structureCheckLocation ;
+    rr:checkMessage "Specific check needed: the infrastructure manager names structure check locations here ({check})."@en ;
     sh:message "The track's line category {edge} allows less than the train's mass per metre of {vehicle} t/m, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF has no load capability for this track."@en .
 
@@ -539,9 +595,14 @@ lclc:120 rule:maxAxleLoad 25.0 ; rule:maxMassPerMetre 8.8 .
 
 # ---- length and speed ----
 
+# ERA defines era:maxPermittedTrainLength as the TEN-T limit for freight trains without special
+# permission (Regulation (EU) 2024/1679): a planning limit, not a physical one, required on the
+# TEN-T freight network only. A passenger train is not concerned, a longer freight train needs a
+# special permission, and a track without the value publishes no limit (architect,
+# rinf-atlas#161). The usable length of platforms and sidings is TSI OPE's check (#105).
 rule:trainLength a compat:Rule ;
-    rdfs:label "Train length"@en ;
-    rdfs:comment "The track's maximum permitted train length is not below the train's length (m), the sum of its vehicles."@en ;
+    rdfs:label "Freight train length without special permission"@en ;
+    rdfs:comment "The track's maximum length for freight trains without special permission is not below the train's length (m), the sum of its vehicles. A passenger train is not concerned; a longer freight train needs a special permission from the infrastructure manager."@en ;
     rr:key "trainLength" ;
     rr:order 110 ;
     rr:paramGroup "Gauge and dimensions"@en ;
@@ -551,11 +612,30 @@ rule:trainLength a compat:Rule ;
     compat:edgePath era:maxPermittedTrainLength ;
     compat:constraint sh:minInclusive ;
     rr:combineBy rr:Sum ;
+    rr:notApplicableWhen [ rr:key "service" ; rr:value rr:PassengerService ] ;
+    rr:notApplicableReason "It is a passenger train"@en ;
+    rr:whenMissing rr:NotApplicable ;
+    rr:missingReason "RINF publishes no freight length limit here"@en ;
     rr:category rr:Operational ;
     rr:scope rr:AllVehicles ;
-    rr:mitigation rr:ReplanTrain, rr:OtherRoute ;
-    sh:message "The maximum train length here is {edge} m and the train is {vehicle} m."@en ;
-    rr:messageWhenMissing "RINF has no maximum train length for this track."@en .
+    rr:mitigation rr:SpecialPermission, rr:ReplanTrain, rr:OtherRoute ;
+    sh:message "Freight trains up to {edge} m run here without special permission and the train is {vehicle} m: it needs a special permission from the infrastructure manager."@en ;
+    rr:messageWhenMissing "RINF publishes no freight length limit for this track."@en .
+
+# An input: not checked on its own, read by rr:notApplicableWhen (the freight train length).
+# Empty: every rule applies.
+rule:service a rr:Input ;
+    rdfs:label "Service"@en ;
+    rdfs:comment "Whether the train is a passenger or a freight train, entered for the whole train. Rules for one service only do not concern the other; when empty every rule applies."@en ;
+    rr:key "service" ;
+    rr:order 100 ;
+    rr:paramGroup "Gauge and dimensions"@en ;
+    rr:group "length" ;
+    compat:vehiclePath rr:service ;
+    rr:option [ rr:choice rr:PassengerService ; rdfs:label "Passenger"@en ; sh:order 1 ] ,
+        [ rr:choice rr:FreightService ; rdfs:label "Freight"@en ; sh:order 2 ] ;
+    rr:combineBy rr:Union ;
+    rr:scope rr:WholeTrain .
 
 # An input: not checked on its own, read by the rules' compat:selectBy sub-rules (rr:key
 # "maxSpeed"): only the load capabilities at a speed of at least the train's apply.
@@ -573,8 +653,9 @@ rule:maxSpeed a rr:Input ;
     rr:scope rr:AllVehicles .
 
 # The braking distance from the line speed (or the train's maximum speed, if lower) at the
-# train's mean deceleration must not exceed the track's maximum braking distance
-# (rr:brakingDistance, read by the planner's evaluator only).
+# train's mean deceleration, after the brake response time and on the track's steepest
+# gradient, must not exceed the track's maximum braking distance (rr:brakingDistance, read by
+# the planner's evaluator only). An estimate (rinf-atlas#164): a pass is "on this estimate".
 rule:brakingDeceleration a compat:Rule ;
     rdfs:label "Braking distance"@en ;
     rdfs:comment "The train's braking distance at its mean braking deceleration (m/s², entered for the whole train), from the line speed or its own maximum speed if lower, does not exceed the track's maximum braking distance."@en ;
@@ -583,30 +664,56 @@ rule:brakingDeceleration a compat:Rule ;
     rr:unit "m/s²" ;
     rr:paramGroup "Speed and braking"@en ;
     rr:group "speed" ;
-    compat:vehiclePath era:maximumAverageDeceleration ;
+    # A mean service braking deceleration: ERA has no vehicle type property for it. ERATV 4.7.1
+    # era:maximumAverageDeceleration is the peak deceleration (rule maxDeceleration) and would make
+    # the braking distance optimistic (rinf-atlas#157).
+    compat:vehiclePath rr:meanBrakingDeceleration ;
     compat:edgePath era:maximumBrakingDistance ;
     compat:constraint sh:minInclusive ;
     rr:brakingDistance [
         rr:speedPath era:maximumPermittedSpeed ;
         rr:speedFrom rule:maxSpeed ;
-        rr:caveatPath era:hasAdditionalBrakingInformation ;
+        # the train keeps its speed while the brakes apply: v·t is added (2 s when not entered,
+        # the low end for passenger brakes)
+        rr:responseFrom rule:brakeResponseTime ;
+        rr:responseDefault 2.0 ;
+        # RINF 1.1.1.1.3.6: the steepest gradient lowers the deceleration by g·i/1000
+        rr:gradientPath era:gradientProfile ;
     ] ;
     rr:combineBy rr:Min ;
     rr:category rr:Operational ;
     rr:scope rr:WholeTrain ;
     rr:mitigation rr:ReplanTrain, rr:OtherRoute ;
-    sh:message "The track allows a braking distance of {edge} m and the train, braking at {vehicle} m/s², needs more, set by {setBy}."@en ;
-    rr:messageWhenMissing "RINF has no maximum braking distance for this track, no speed to compute the train's from, or the infrastructure manager publishes more braking requirements."@en .
+    # the infrastructure manager publishes more braking requirements
+    rr:checkPath era:hasAdditionalBrakingInformation ;
+    rr:checkIgnore false ;
+    rr:checkMessage "Specific check needed: the infrastructure manager publishes more braking requirements."@en ;
+    sh:message "The track allows a braking distance of {edge} m and the train, braking at {vehicle} m/s², needs more on this estimate, set by {setBy}."@en ;
+    rr:messageWhenMissing "RINF has no maximum braking distance for this track, or no speed to compute the train's from."@en .
+
+# An input: not checked on its own, read by the braking distance (rr:responseFrom).
+rule:brakeResponseTime a rr:Input ;
+    rdfs:label "Brake response time"@en ;
+    rdfs:comment "The equivalent response time of the train's brakes (s), entered for the whole train: it keeps its speed this long before the mean deceleration applies. Read by the braking distance; 2 s when empty, the low end for passenger trains (long freight trains in G mode take far more)."@en ;
+    rr:key "brakeResponseTime" ;
+    rr:order 215 ;
+    rr:paramGroup "Speed and braking"@en ;
+    rr:unit "s" ;
+    rr:datatype xsd:double ;
+    rr:group "speed" ;
+    compat:vehiclePath rr:brakeResponseTime ;  # ERA has no vehicle type property for it
+    rr:combineBy rr:Max ;
+    rr:scope rr:WholeTrain .
 
 rule:maxDeceleration a compat:Rule ;
     rdfs:label "Maximum deceleration"@en ;
-    rdfs:comment "The track's maximum train deceleration is not below the train's highest deceleration when braking (m/s²), entered for the whole train (ERA has no vehicle type property for it)."@en ;
+    rdfs:comment "The track's maximum train deceleration is not below the train's highest deceleration when braking (m/s², ERATV 4.7.1 maximum average deceleration), entered for the whole train."@en ;
     rr:key "maxDeceleration" ;
     rr:order 220 ;
     rr:paramGroup "Speed and braking"@en ;
     rr:unit "m/s²" ;
     rr:group "speed" ;
-    compat:vehiclePath rr:maximumDeceleration ;
+    compat:vehiclePath era:maximumAverageDeceleration ;  # ERATV 4.7.1 (rinf-atlas#157)
     compat:edgePath era:maximumTrainDeceleration ;
     compat:constraint sh:minInclusive ;
     rr:category rr:Operational ;
@@ -628,6 +735,13 @@ rule:trainIntegrity a compat:Rule ;
     compat:edgePath ( era:etcs era:trainIntegrityOnBoardRequired ) ;
     compat:constraint sh:in ;
     rr:requires true ;
+    # Only ETCS level 2 or 3 without trackside train detection can require it (TSI CCS): an ETCS
+    # of level N, 0, 1 or NTC, or a track that declares ETCS not applicable, does not (rinf-atlas#158).
+    rr:impliedValue [ rr:path ( era:etcs era:etcsLevelType ) ; rr:when etcsl:10 ; rr:value false ] ,
+        [ rr:path ( era:etcs era:etcsLevelType ) ; rr:when etcsl:20 ; rr:value false ] ,
+        [ rr:path ( era:etcs era:etcsLevelType ) ; rr:when etcsl:50 ; rr:value false ] ,
+        [ rr:path ( era:etcs era:etcsLevelType ) ; rr:when etcsl:60 ; rr:value false ] ,
+        [ rr:path era:notApplicable ; rr:when era:etcs ; rr:value false ] ;
     rr:category rr:Operational ;
     rr:scope rr:LeadingCab ;
     rr:mitigation rr:TractionChange, rr:OtherRoute ;
@@ -641,10 +755,14 @@ rule:currentLimitation a compat:Rule ;
     rr:order 320 ;
     rr:group "equipment" ;
     rr:paramGroup "Equipment the track may require"@en ;
-    compat:vehiclePath rr:currentLimitation ;
+    compat:vehiclePath era:hasCurrentLimitation ;  # ERATV 4.10.14 (rinf-atlas#157)
     compat:edgePath ( era:contactLineSystem era:currentLimitationRequired ) ;
     compat:constraint sh:in ;
     rr:requires true ;
+    # Like the other contact line rules: not applicable for a train with own traction on a track
+    # without a contact line (rinf-atlas#159).
+    rr:noneFrom rule:energySupplySystem ;
+    rr:missingReason "No contact line"@en ;
     rr:category rr:Operational ;
     rr:scope rr:RaisedPantographs ;
     rr:mitigation rr:TractionChange, rr:OtherRoute ;
@@ -693,14 +811,22 @@ rule:safeConsistLength a compat:Rule ;
     rr:order 310 ;
     rr:paramGroup "Equipment the track may require"@en ;
     rr:group "equipment" ;
-    compat:vehiclePath rr:safeConsistLength ;
+    # ERATV 4.13.1.10 states it for a vehicle type with the same property and code list as the track.
+    compat:vehiclePath era:safeConsistLengthInformationNecessary ;
     compat:edgePath era:safeConsistLengthInformationNecessary ;
     compat:constraint sh:in ;
-    rr:option [ rr:choice rr:SafeConsistLengthNone ; rdfs:label "Not available"@en ; sh:order 1 ;
+    # Only ETCS level 2 or 3 without trackside train detection needs it, as for train integrity
+    # (rinf-atlas#158): elsewhere the track needs none (scl:00, "N").
+    rr:impliedValue [ rr:path ( era:etcs era:etcsLevelType ) ; rr:when etcsl:10 ; rr:value scl:00 ] ,
+        [ rr:path ( era:etcs era:etcsLevelType ) ; rr:when etcsl:20 ; rr:value scl:00 ] ,
+        [ rr:path ( era:etcs era:etcsLevelType ) ; rr:when etcsl:50 ; rr:value scl:00 ] ,
+        [ rr:path ( era:etcs era:etcsLevelType ) ; rr:when etcsl:60 ; rr:value scl:00 ] ,
+        [ rr:path era:notApplicable ; rr:when era:etcs ; rr:value scl:00 ] ;
+    rr:option [ rr:choice scl:00 ; rdfs:label "Not available"@en ; sh:order 1 ;
             rr:matches scl:00 ] ,
-        [ rr:choice rr:SafeConsistLengthSil2 ; rdfs:label "SIL 2"@en ; sh:order 2 ;
+        [ rr:choice scl:02 ; rdfs:label "SIL 2"@en ; sh:order 2 ;
             rr:matches scl:00, scl:02 ] ,
-        [ rr:choice rr:SafeConsistLengthSil4 ; rdfs:label "SIL 4"@en ; sh:order 3 ;
+        [ rr:choice scl:04 ; rdfs:label "SIL 4"@en ; sh:order 3 ;
             rr:matches scl:00, scl:02, scl:04 ] ;
     rr:combineBy rr:Union ;
     rr:category rr:Operational ;
@@ -733,6 +859,21 @@ rule:automaticDroppingDevice a compat:Rule ;
 # 30 only for the emergency brake, 40 under conditions only for the emergency brake, 50 not
 # allowed. "Under conditions" is an rr:maybe: unknown.
 
+# An input: whether the vehicles can prevent the use of the brake (ERATV 4.7.4.2.2). A failure of
+# rule magneticBrake is operational for a train that can switch the brake off where the track does
+# not allow it, and technical for one that cannot (rr:technicalUnless, rinf-atlas#156).
+rule:magneticBrakePrevention a rr:Input ;
+    rdfs:label "Magnetic track brake can be switched off"@en ;
+    rdfs:comment "Whether every vehicle that uses the brake can switch it off where the track does not allow it (TSI OPE Appendix D1). Not checked on its own: without it, rule magneticBrake stays operational; with false, its failure is technical."@en ;
+    rr:key "magneticBrakePrevention" ;
+    rr:order 405 ;
+    rr:paramGroup "Brakes"@en ;
+    rr:group "brakes" ;
+    rr:datatype xsd:boolean ;
+    compat:vehiclePath era:hasMagneticBrakePrevention ;
+    rr:combineBy rr:All ;
+    rr:scope rr:AllVehicles .
+
 rule:magneticBrake a compat:Rule ;
     rdfs:label "Magnetic track brake"@en ;
     rdfs:comment "A track that does not allow a magnetic track brake, or allows it only for the emergency brake, is not for a train whose vehicles use one beyond that."@en ;
@@ -749,11 +890,27 @@ rule:magneticBrake a compat:Rule ;
         [ rr:choice rr:BrakeService ; rdfs:label "Service and emergency brake"@en ; sh:order 3 ;
             rr:matches mb:10 ; rr:maybe mb:20 ; rr:pathValue true ] ;
     rr:combineBy rr:Union ;
+    rr:technicalUnless rule:magneticBrakePrevention ;
     rr:category rr:Operational ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:ReplanTrain, rr:OtherRoute ;
     sh:message "The track allows the magnetic track brake as {edge} and the train uses it as {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF does not say whether this track allows a magnetic track brake."@en .
+
+# An input: whether the vehicles can prevent the use of the brake (ERATV 4.7.4.1.2). A failure of
+# rule eddyCurrentBrake is operational for a train that can switch the brake off where the track does
+# not allow it, and technical for one that cannot (rr:technicalUnless, rinf-atlas#156).
+rule:eddyCurrentBrakePrevention a rr:Input ;
+    rdfs:label "Eddy current brake can be switched off"@en ;
+    rdfs:comment "Whether every vehicle that uses the brake can switch it off where the track does not allow it (TSI OPE Appendix D1). Not checked on its own: without it, rule eddyCurrentBrake stays operational; with false, its failure is technical."@en ;
+    rr:key "eddyCurrentBrakePrevention" ;
+    rr:order 415 ;
+    rr:paramGroup "Brakes"@en ;
+    rr:group "brakes" ;
+    rr:datatype xsd:boolean ;
+    compat:vehiclePath era:hasEddyCurrentBrakePrevention ;
+    rr:combineBy rr:All ;
+    rr:scope rr:AllVehicles .
 
 rule:eddyCurrentBrake a compat:Rule ;
     rdfs:label "Eddy current brake"@en ;
@@ -771,11 +928,27 @@ rule:eddyCurrentBrake a compat:Rule ;
         [ rr:choice rr:BrakeService ; rdfs:label "Service and emergency brake"@en ; sh:order 3 ;
             rr:matches ecb:10 ; rr:maybe ecb:20 ; rr:pathValue true ] ;
     rr:combineBy rr:Union ;
+    rr:technicalUnless rule:eddyCurrentBrakePrevention ;
     rr:category rr:Operational ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:ReplanTrain, rr:OtherRoute ;
     sh:message "The track allows the eddy current brake as {edge} and the train uses it as {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF does not say whether this track allows an eddy current brake."@en .
+
+# An input: whether the vehicles can prevent the use of the brake (ERATV 4.7.4.3.2). A failure of
+# rule regenerativeBrake is operational for a train that can switch the brake off where the track does
+# not allow it, and technical for one that cannot (rr:technicalUnless, rinf-atlas#156).
+rule:regenerativeBrakePrevention a rr:Input ;
+    rdfs:label "Regenerative brake can be switched off"@en ;
+    rdfs:comment "Whether every vehicle that uses the brake can switch it off where the track does not allow it (TSI OPE Appendix D1). Not checked on its own: without it, rule regenerativeBrake stays operational; with false, its failure is technical."@en ;
+    rr:key "regenerativeBrakePrevention" ;
+    rr:order 425 ;
+    rr:paramGroup "Brakes"@en ;
+    rr:group "brakes" ;
+    rr:datatype xsd:boolean ;
+    compat:vehiclePath era:hasRegenerativeBrakePrevention ;
+    rr:combineBy rr:All ;
+    rr:scope rr:RaisedPantographs .
 
 rule:regenerativeBrake a compat:Rule ;
     rdfs:label "Regenerative brake"@en ;
@@ -793,6 +966,7 @@ rule:regenerativeBrake a compat:Rule ;
         [ rr:choice rr:BrakeService ; rdfs:label "Used"@en ; sh:order 2 ;
             rr:matches regb:10 ; rr:maybe regb:20 ; rr:pathValue true ] ;
     rr:combineBy rr:Union ;
+    rr:technicalUnless rule:regenerativeBrakePrevention ;
     rr:category rr:Operational ;
     rr:scope rr:RaisedPantographs ;
     rr:mitigation rr:TractionChange, rr:OtherRoute ;

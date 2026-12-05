@@ -35,7 +35,7 @@ _SCOPE = {
 _RR_ATLAS = {RR + n: ATLAS + n for n in ("Sum", "Max", "Min", "Intersection", "Union", "All", "PantographSpacing")}
 # rr:unit (as the vehicle editor shows it) -> Atlas's unit codes (QUDT)
 _UNITS = {"m": "M", "mm": "MilliM", "t": "TONNE", "t/m": "TONNE-PER-M", "km/h": "KiloM-PER-HR", "m/s²": "M-PER-SEC2",
-          "A": "A"}
+          "A": "A", "s": "SEC"}
 
 
 def _lit(value, datatype: str | None = None, lang: str | None = None) -> str:
@@ -155,6 +155,44 @@ def _nested(st, r: _Reader, term) -> str:
     return "[ " + " ; ".join(sorted(parts)) + " ]"
 
 
+# rr: terms of rules.ttl that Atlas's evaluator has no counterpart for yet. compat_turtle leaves
+# them out, and gaps() names them per rule, so the parity test lists each one (rinf-atlas#176).
+_NOT_YET = {
+    RR + "technicalUnless": "a failure is technical unless the train can switch the brake off (rinf-atlas#156)",
+    RR + "notApplicableWhen": "the rule does not concern a train with this input value (rinf-atlas#161)",
+    RR + "notApplicableReason": "the reason given with rr:notApplicableWhen (rinf-atlas#161)",
+    RR + "whenMissing": "a track without a value makes the rule not applicable (rinf-atlas#161)",
+    RR + "checkPath": "a track value that turns a pass into a specific check (rinf-atlas#162)",
+    RR + "checkIgnore": "the rr:checkPath values that need no check (rinf-atlas#162)",
+    RR + "checkMessage": "the message of a specific check (rinf-atlas#162)",
+    RR + "gradientPath": "the steepest gradient lowers the braking deceleration (rinf-atlas#164)",
+    RR + "estimateWithout": "the rule's result is an estimate without the other rule's value (rinf-atlas#166)",
+    RR + "estimateNote": "what rr:estimateWithout says (rinf-atlas#166)",
+}
+
+
+def _input_with_choices(rr: _Rules, n) -> bool:
+    """An rr:Input with rr:option (the train's service): Atlas's inputs are numbers or booleans."""
+    is_input = any(True for _ in rr.st.quads_for_pattern(n, ox.NamedNode(RDF + "type"), ox.NamedNode(RR + "Input")))
+    return is_input and rr.r.one(n, RR + "option") is not None
+
+
+def gaps(rules_ttl: str) -> dict[str, list[str]]:
+    """Per rule key, the rr: terms Atlas leaves out (_NOT_YET, also on the rule's braking node),
+    and "input with choices" for an input Atlas cannot take at all."""
+    rr = _Rules(rules_ttl)
+    out: dict[str, list[str]] = {}
+    for n in rr.rules():
+        nodes = [n, *rr.r.objs(n, RR + "brakingDistance")]
+        found = sorted({q.predicate.value.removeprefix(RR) for x in nodes
+                        for q in rr.st.quads_for_pattern(x, None, None) if q.predicate.value in _NOT_YET})
+        if _input_with_choices(rr, n):
+            found.append("input with choices")
+        if found:
+            out[rr.key_of(n)] = found
+    return out
+
+
 def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
     """The compatibility shape as Turtle: the overlay's shape with one sh:property per rule of
     ``rules_ttl``. ``shapes`` gives the indexed facets (classes and their paths)."""
@@ -171,6 +209,8 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
 
     props = []
     for n in rr.rules():
+        if _input_with_choices(rr, n):
+            continue  # see gaps()
         key = rr.key_of(n)
         what = f"rules.ttl {key}"
         p: dict[str, list[str]] = {}
@@ -297,6 +337,10 @@ def _compared(rr: _Rules, n, put, tracks: _Facets, shapes, class_of: dict, what:
             put(ATLAS + "speedFrom", _lit(r.lit(src, RR + "key")))
         if (cav := r.one(braking, RR + "caveatPath")) is not None:
             put(ATLAS + "caveatFacet", _lit(tracks.key(r.path(cav), what)))
+        if (src := r.one(braking, RR + "responseFrom")) is not None:
+            put(ATLAS + "responseFrom", _lit(r.lit(src, RR + "key")))
+        if (rd := r.one(braking, RR + "responseDefault")) is not None:
+            put(ATLAS + "responseDefault", _t(rd))
     elif r.lit(n, RR + "requires") == "true":
         put(ATLAS + "constraint", f"<{ATLAS}requires>")
     else:
