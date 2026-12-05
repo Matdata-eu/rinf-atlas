@@ -35,6 +35,15 @@ def test_check_mode_reports_an_outdated_file(tmp_path, capsys):
     assert shared_rules.main(["--shapes", str(tmp_path / "shapes"), "--vendor", str(VENDOR), "--check"]) == 0
 
 
+def test_an_rr_term_nobody_maps_is_a_gap():
+    """rinf-atlas#197: a term rules.ttl gains later is listed, not left out without a word."""
+    rules = (VENDOR / "rules.ttl").read_text().replace(
+        "rr:responseDefault 2.0 ;", "rr:responseDefault 2.0 ; rr:somethingNew true ;", 1)
+    assert shared_rules.gaps(rules) == {"brakingDeceleration": ["somethingNew"]}
+    # terms only the planner reads are no gap
+    assert not set(shared_rules.gaps((VENDOR / "rules.ttl").read_text()))
+
+
 def test_vendored_version_is_pinned():
     line = (VENDOR / "VERSION").read_text().strip()
     assert line.startswith("Matdata-eu/rinf-routing ") and line.endswith(" rules/rules.ttl")

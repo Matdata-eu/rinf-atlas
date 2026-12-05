@@ -510,6 +510,65 @@ def braking_response(rule: dict, profile: dict[str, Any]) -> float:
     return float(b.get("response_default") or 0.0) if is_empty(rv) else _number(rv, rf)
 
 
+def declared_stop(rule: dict, profile: dict[str, Any]) -> tuple[float, float, bool] | None:
+    """The stopping distance (m) the braking distance uses before the deceleration, the speed
+    (km/h) it is from, and whether it was entered: the operator's own (atlas:stoppingDistanceFrom
+    with atlas:stoppingSpeedFrom, rinf-routing#349), else the declared emergency stopping distance
+    from the maximum speed (atlas:declaredFrom, rinf-routing#316), when the profile has both."""
+    b = rule.get("braking") or {}
+    ef, es = b.get("stopping_from"), b.get("stopping_speed_from")
+    ev = profile.get(ef) if ef else None
+    esv = profile.get(es) if es else None
+    if not is_empty(ev) or not is_empty(esv):
+        if is_empty(ev) or is_empty(esv):
+            raise ProfileError(f"{ef or es}: an entered stopping distance needs both the distance (m) and the "
+                               "speed it is from (km/h)")
+        d, top = _number(ev, ef), _number(esv, es)
+        if d > 0 and top > 0:
+            return d, top, True
+    df, sf = b.get("declared_from"), b.get("speed_from")
+    dv = profile.get(df) if df else None
+    sv = profile.get(sf) if sf else None
+    if is_empty(dv) or is_empty(sv):
+        return None
+    d, top = _number(dv, df), _number(sv, sf)
+    return (d, top, False) if d > 0 and top > 0 else None
+
+
+def declared_outcome(declared: tuple[float, float, bool], speed: float, steepest: float, response: float,
+                     limit: float) -> tuple[int, str]:
+    """The braking distance result from a declared stopping distance D from the maximum speed V,
+    for a train running at ``speed`` <= V (rinf-routing#316, architect): at V on the level D
+    decides; from a lower speed a pass is safe and a fail not proven (unknown); on a gradient the
+    deceleration that gives D after the response time, less g·i/1000, gives an estimate that can
+    only pass. Mirrors RINF Routing's evaluator."""
+    dist, top, entered = declared
+    what = "Entered stopping distance" if entered else "Declared emergency stopping distance"
+    said = f"{what} from {top:g} km/h: {dist:g} m"
+    if speed > top:  # one point: it says nothing for a faster train (rinf-routing#349)
+        return UNKNOWN, (f"{said}, but the train runs up to {speed:g} km/h here: enter a stopping distance "
+                         "from that speed or more")
+    if not steepest:
+        if speed >= top:
+            return (OK, f"{said}: compatible") if dist <= limit else (FAIL, f"{said}, over the track's {limit:g} m")
+        if dist <= limit:
+            return OK, f"{said}, so less from {speed:g} km/h: compatible"
+        return UNKNOWN, (f"{said}, over the track's {limit:g} m, but the train runs at most {speed:g} km/h here "
+                         "and the stopping distance is not given for that speed")
+    vt = top / 3.6
+    if dist <= vt * response:
+        raise ProfileError(f"the {what.lower()} ({dist:g} m) is shorter than the {vt * response:.0f} m "
+                           f"the train runs in its {response:g} s response time")
+    dec = on_gradient(vt * vt / (2 * (dist - vt * response)), steepest)
+    need = braking_distance(speed, dec, response) if dec > 0 else math.inf
+    if need <= limit:
+        return OK, (f"Estimated braking distance from {speed:g} km/h from the {what.lower()} "
+                    f"({dist:g} m from {top:g} km/h): {need:.0f} m ({response:g} s response time, {steepest:g} mm/m "
+                    f"gradient): compatible on this estimate")
+    return UNKNOWN, (f"{said} on the level; on this track's {steepest:g} mm/m gradient it may exceed the track's "
+                     f"{limit:g} m, and the stopping distance is not given for a gradient")
+
+
 # QUDT unit keys (atlas:unit) as written after a number; mirrors web/src/state.ts
 UNITS = {"M": "m", "KiloM": "km", "MilliM": "mm", "CentiM": "cm", "M2": "m²", "KiloM-PER-HR": "km/h",
          "M-PER-SEC": "m/s", "M-PER-SEC2": "m/s²", "MilliM-PER-M": "mm/m", "V": "V", "KiloV": "kV", "A": "A",
@@ -643,15 +702,19 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         cav = _join([_quote(flabel.get(x, x)) for x in b.get("caveat_facets") or []], "or")
         grad = _join([_quote(flabel.get(x, x)) for x in b.get("gradient_facets") or []], "or")
         rf = by_key.get(b.get("response_from") or "")
+        dfr = by_key.get(b.get("declared_from") or "")
         resp = (f"plus the distance run during the {_quote(rf.get('label') or rf['key'])} ({b.get('response_default') or 0:g} s "
                 f"when not filled in) at that speed, " if rf else "")
         say("compare", f"The braking distance is estimated from {speed} at {own} (speed² / 2 × deceleration, "
                        f"{resp}speed in m/s). Every {names} value on the {where} must be at least that distance. "
                        + (f"The steepest gradient of the {where}'s {grad} lowers the deceleration by g × gradient / 1000. "
                           if grad else "")
-                       + "It is an estimate: it does not take the vehicle's declared stopping "
-                       "distances into account, so a compatible result is compatible on this estimate. Without a "
-                       "speed the result is unknown." + (f" A {where} whose {cav} is true is unknown: its "
+                       + "It is an estimate, so a compatible result is compatible on this estimate. Without a "
+                       "speed the result is unknown."
+                       + (f" When the vehicle has a {_quote(dfr.get('label') or dfr['key'])} and a maximum speed, that "
+                          f"distance counts instead: at the maximum speed on a {where} without gradient it decides; "
+                          "from a lower speed a distance within the track's passes and one over it is unknown; on a "
+                          "gradient the deceleration that gives it makes an estimate that can only pass." if dfr else "") + (f" A {where} whose {cav} is true is unknown: its "
                                                          f"infrastructure manager has more requirements." if cav else ""))
     elif c == "hasValue":
         say("compare", f"The {where} must offer at least one of the vehicle's values (sh:hasValue): it is "
@@ -1109,15 +1172,18 @@ def check_note(rule: dict, row: dict, profile: dict[str, Any], vals: list, raw: 
         if not cand:
             return "No speed to work out the braking distance from"
         v = min(cand)
-        dec, t = _number(profile[rule["key"]], rule["key"]), braking_response(rule, profile)
+        t = braking_response(rule, profile)
         steep = steepest_gradient([x for fk in b.get("gradient_facets") or [] for x in facets.get(fk) or []])
+        limits = _numbers(vals)
+        if (decl := declared_stop(rule, profile)) is not None:
+            return declared_outcome(decl, v, steep, t, min(limits))[1] if limits else None
+        dec = _number(profile[rule["key"]], rule["key"])
         dec = on_gradient(dec, steep)
         if dec <= 0:
             return f"On a {steep:g} mm/m gradient the train's deceleration does not stop it"
         d = braking_distance(v, dec, t)
         terms = f"{t:g} s response time" + (f", {steep:g} mm/m gradient" if steep else "")
-        est = f"Estimated braking distance from {v:g} km/h: {d:.0f} m ({terms})"
-        limits = _numbers(vals)
+        est = f"Estimated braking distance from {v:g} km/h at a mean deceleration of {_number(profile[rule['key']], rule['key']):g} m/s²: {d:.0f} m ({terms})"
         if limits and min(limits) < d:
             return f"{est}; the track allows {min(limits):g} m, met up to {braking_speed(min(limits), dec, t):.0f} km/h"
         return f"{est}: compatible on this estimate" if limits else est

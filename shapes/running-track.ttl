@@ -422,6 +422,14 @@ shape:running-track
         atlas:kind "boolean" ;
         sh:order 470 ;
     ] ;
+    sh:property [  # era:notApplicable on the contact line system: e.g. its type does not apply
+        # (RINF Routing reads "type not applicable" as not electrified, rinf-atlas#155)
+        sh:path ( era:contactLineSystem era:notApplicable ) ;
+        atlas:facet "contactLineSystem.notApplicable" ;
+        rdfs:label "Contact line parameters not applicable" ;
+        atlas:kind "terms" ;
+        sh:order 9001 ;
+    ] ;
     sh:property [  # era:notApplicable: the RINF parameters that do not apply to the track
         sh:path era:notApplicable ;
         atlas:facet "notApplicable" ;
