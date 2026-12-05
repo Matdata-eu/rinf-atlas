@@ -635,20 +635,24 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
         if c is not None and ew and r.get("estimate_note") and cx.is_empty(profile.get(ew)):
             c = _with_estimate(c, r["estimate_note"])
         if c is not None:
-            c = replace(c, category=_category(r, profile), derogable=bool(r.get("derogable")))
+            cat, der = _category(r, profile)
+            c = replace(c, category=cat, derogable=der)
         checks.append(c)
     return [c for c in checks if c is not None], ignored
 
 
-def _category(r: dict, profile: dict[str, Any]) -> str:
-    """The rule's category; with technical_unless (rinf-atlas#192) it follows the train's input: operational
-    only when the train says it can switch the system off, technical when it says no or says nothing."""
+def _category(r: dict, profile: dict[str, Any]) -> tuple[str, bool]:
+    """The rule's category and derogable. With technical_unless (#184) a train that says it cannot
+    switch the system off makes a failure technical and not derogable (red); when it says it can,
+    or says nothing, the rule's own category stands (operational brakes: compatible with conditions),
+    as in PR 205."""
     tu = r.get("technical_unless")
-    if not tu:
-        return r.get("category") or "technical"
-    said = profile.get(tu)
-    said = [] if cx.is_empty(said) else (said if isinstance(said, list) else [said])
-    return "operational" if said == [True] else "technical"
+    if tu:
+        said = profile.get(tu)
+        said = [] if cx.is_empty(said) else (said if isinstance(said, list) else [said])
+        if said == [False]:
+            return "technical", False
+    return r.get("category") or "technical", bool(r.get("derogable"))
 
 
 def _with_check(c: PyCheck, r: dict) -> PyCheck:
