@@ -432,7 +432,6 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Ch
 PREFIXES = {"era": "http://data.europa.eu/949/", "sh": "http://www.w3.org/ns/shacl#",
             "atlas": "https://rinf-atlas.matdata.eu/ns#", "xsd": "http://www.w3.org/2001/XMLSchema#",
             "rdfs": "http://www.w3.org/2000/01/rdf-schema#"}
-# QUDT unit keys (atlas:unit) as written after a number; mirrors web/src/state.ts
 def braking_distance(speed: float, dec: float, response: float = 0.0) -> float:
     """Metres from `speed` km/h to a stop at a mean deceleration `dec` m/s², the speed kept for
     `response` s while the brakes apply: v·t + v² / 2a."""
@@ -453,6 +452,7 @@ def braking_response(rule: dict, profile: dict[str, Any]) -> float:
     return float(b.get("response_default") or 0.0) if is_empty(rv) else _number(rv, rf)
 
 
+# QUDT unit keys (atlas:unit) as written after a number; mirrors web/src/state.ts
 UNITS = {"M": "m", "KiloM": "km", "MilliM": "mm", "CentiM": "cm", "M2": "m²", "KiloM-PER-HR": "km/h",
          "M-PER-SEC": "m/s", "M-PER-SEC2": "m/s²", "MilliM-PER-M": "mm/m", "V": "V", "KiloV": "kV", "A": "A",
          "TONNE": "t", "TONNE-PER-M": "t/m", "KiloGM": "kg", "DEG": "°", "SEC": "s", "HZ": "Hz", "W": "W", "KiloW": "kW", "PERCENT": "%"}
