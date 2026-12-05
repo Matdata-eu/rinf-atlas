@@ -34,6 +34,7 @@ PREFIX ecb:    <http://data.europa.eu/949/concepts/eddy-current-braking/>
 PREFIX etcsl:  <http://data.europa.eu/949/concepts/etcs-levels/>
 PREFIX regb:   <http://data.europa.eu/949/concepts/regenerative-braking/>
 PREFIX rsf:    <http://data.europa.eu/949/concepts/rolling-stock-fire/>
+PREFIX cls:    <http://data.europa.eu/949/concepts/contact-line-systems/>
 
 # ---- gauge and dimensions ----
 
@@ -163,11 +164,40 @@ rule:energySupplySystem a compat:Rule ;
         rr:when <http://data.europa.eu/949/concepts/contact-line-systems/40> ;
         rr:value <http://data.europa.eu/949/concepts/contact-line-systems/40> ;
     ] ;
+    # or says the energy supply system or the contact line does not apply to the track, or the
+    # contact line says its type does not apply (rinf-atlas#155; PROD 2026-12-05: 8,032 tracks,
+    # mostly 0054, and 1,109 contact lines). A contact line type other than "not electrified"
+    # without a voltage, or era:notYetAvailable, stays unknown.
+    rr:impliedValue [ rr:path era:notApplicable ; rr:when era:energySupplySystem ; rr:value cls:40 ] ,
+        [ rr:path era:notApplicable ; rr:when era:contactLineSystem ; rr:value cls:40 ] ,
+        [ rr:path ( era:contactLineSystem era:notApplicable ) ; rr:when era:contactLineSystemType ; rr:value cls:40 ] ;
     rr:category rr:Technical ; rr:derogable false ;
     rr:scope rr:RaisedPantographs ;
     rr:mitigation rr:TractionChange, rr:OtherRoute ;
     sh:message "The track supplies {edge} and the vehicle expects {vehicle}."@en ;
     rr:messageWhenMissing "RINF has no power supply system for this track."@en .
+
+rule:contactLineSystemType a compat:Rule ;
+    rdfs:label "Contact line type"@en ;
+    rdfs:comment "The track's contact line is of a type the vehicle collects current from: overhead line, third rail or fourth rail (TSI OPE Appendix D1, next to the voltage). Add \"Not electrified\" for a vehicle with own traction (diesel or battery): like the power supply, the rule then does not apply to it."@en ;
+    rr:key "contactLineSystemType" ;
+    rr:order 35 ;
+    rr:paramGroup "Energy"@en ;
+    rr:group "energy" ;
+    compat:vehiclePath rr:contactLineSystemType ;
+    compat:edgePath ( era:contactLineSystem era:contactLineSystemType ) ;
+    compat:constraint sh:in ;
+    compat:noneValue cls:40 ;
+    # "not electrified" is the power supply rule's to judge: here it counts as no value, which
+    # rr:noneFrom turns into not applicable
+    rr:unknownValue cls:40 ;
+    rr:noneFrom rule:energySupplySystem ;
+    rr:missingReason "No contact line"@en ;
+    rr:category rr:Technical ; rr:derogable false ;
+    rr:scope rr:RaisedPantographs ;
+    rr:mitigation rr:TractionChange, rr:OtherRoute ;
+    sh:message "The track's contact line is {edge} and the train collects current from {vehicle}, set by {setBy}."@en ;
+    rr:messageWhenMissing "RINF has no contact line type for this track."@en .
 
 rule:pantographHead a compat:Rule ;
     rdfs:label "Pantograph head"@en ;
@@ -538,6 +568,10 @@ rule:axleLoad a compat:Rule ;
         compat:constraint sh:minInclusive ;
         rr:capPath era:maximumPermittedSpeed ;
     ] ;
+    # EN 15528 places a vehicle by its axle load, mass per metre and axle spacing, and does not
+    # apply to an assessment on axle load alone (rinf-atlas#166)
+    rr:estimateWithout rule:massPerMetre ;
+    rr:estimateNote "Axle load alone is only an estimate: EN 15528 also takes the mass per metre and the axle spacing. Enter the mass per metre too for a wagon; for a locomotive or multiple unit, use the line category ERATV gives."@en ;
     rr:category rr:Technical ; rr:derogable true ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:OtherRoute, rr:ReplanTrain, rr:ExceptionalTransport ;
@@ -658,7 +692,7 @@ rule:maxSpeed a rr:Input ;
 # the planner's evaluator only). An estimate (rinf-atlas#164): a pass is "on this estimate".
 rule:brakingDeceleration a compat:Rule ;
     rdfs:label "Braking distance"@en ;
-    rdfs:comment "The train's braking distance at its mean braking deceleration (m/s², entered for the whole train), from the line speed or its own maximum speed if lower, does not exceed the track's maximum braking distance."@en ;
+    rdfs:comment "The train's braking distance, from the line speed or its own maximum speed if lower, does not exceed the track's maximum braking distance. It comes from the stopping distance entered for the train, else its declared emergency stopping distance when every vehicle has one, else its mean braking deceleration (m/s², entered for the whole train)."@en ;
     rr:key "brakingDeceleration" ;
     rr:order 210 ;
     rr:unit "m/s²" ;
@@ -677,6 +711,13 @@ rule:brakingDeceleration a compat:Rule ;
         # the low end for passenger brakes)
         rr:responseFrom rule:brakeResponseTime ;
         rr:responseDefault 2.0 ;
+        # the train's declared emergency stopping distance from its maximum speed (ERATV 4.7.5),
+        # used before the mean deceleration when the train has it (#316)
+        rr:declaredFrom rule:emergencyStoppingDistance ;
+        # the operator's own stopping distance and the speed it is from, before the declared one
+        # (#349)
+        rr:stoppingDistanceFrom rule:stoppingDistance ;
+        rr:stoppingSpeedFrom rule:stoppingDistanceSpeed ;
         # RINF 1.1.1.1.3.6: the steepest gradient lowers the deceleration by g·i/1000
         rr:gradientPath era:gradientProfile ;
     ] ;
@@ -688,8 +729,56 @@ rule:brakingDeceleration a compat:Rule ;
     rr:checkPath era:hasAdditionalBrakingInformation ;
     rr:checkIgnore false ;
     rr:checkMessage "Specific check needed: the infrastructure manager publishes more braking requirements."@en ;
-    sh:message "The track allows a braking distance of {edge} m and the train, braking at {vehicle} m/s², needs more on this estimate, set by {setBy}."@en ;
+    sh:message "The track allows a braking distance of {edge} m and the train needs more."@en ;
     rr:messageWhenMissing "RINF has no maximum braking distance for this track, or no speed to compute the train's from."@en .
+
+# An input: not checked on its own, read by the braking distance (rr:declaredFrom, #316).
+# ERATV 4.7.5 declares a stopping distance per load condition from the vehicle type's maximum
+# design speed (TSI LOC&PAS 4.2.4.5.2); a unit with several takes its longest. It counts only when
+# every vehicle declares one. Wagons rarely do: such a train enters its own stopping distance
+# (stoppingDistance, #349), or keeps the mean deceleration, or is not checked.
+rule:emergencyStoppingDistance a rr:Input ;
+    rdfs:label "Declared emergency stopping distance"@en ;
+    rdfs:comment "The stopping distance (m) with the emergency brake from the train's maximum speed, as declared for its vehicle types (ERATV 4.7.5): the longest of its vehicles', counted only when every vehicle declares one, or entered for the train. Read by the braking distance before the mean deceleration."@en ;
+    rr:key "emergencyStoppingDistance" ;
+    rr:order 212 ;
+    rr:paramGroup "Speed and braking"@en ;
+    rr:unit "m" ;
+    rr:datatype xsd:double ;
+    rr:group "speed" ;
+    compat:vehiclePath ( era:emergencyBrakeProfile era:profileStoppingDistance ) ;
+    rr:combineBy rr:Max ;
+    rr:scope rr:AllVehicles .
+
+# Inputs: the stopping distance from the operator's own brake calculation, entered for the
+# whole train with the speed it is from (#349, architect). Read by the braking distance before the
+# declared and the mean deceleration. Routing names no standard or formula for it: the operator's
+# own tool or table gives the number (Mathias: nothing from paid standards in the code).
+rule:stoppingDistance a rr:Input ;
+    rdfs:label "Stopping distance"@en ;
+    rdfs:comment "Enter the stopping distance from your own brake calculation (e.g. from the braked-weight percentage), with the speed it is from. It replaces the stopping distance declared for the vehicle types."@en ;
+    rr:key "stoppingDistance" ;
+    rr:order 213 ;
+    rr:paramGroup "Speed and braking"@en ;
+    rr:unit "m" ;
+    rr:datatype xsd:double ;
+    rr:group "speed" ;
+    compat:vehiclePath rr:stoppingDistance ;  # entered: ERA has no vehicle type property for it
+    rr:combineBy rr:Max ;
+    rr:scope rr:WholeTrain .
+
+rule:stoppingDistanceSpeed a rr:Input ;
+    rdfs:label "Stopping distance from speed"@en ;
+    rdfs:comment "The speed (km/h) the entered stopping distance is from. The distance is used only where the train runs at this speed or slower."@en ;
+    rr:key "stoppingDistanceSpeed" ;
+    rr:order 214 ;
+    rr:paramGroup "Speed and braking"@en ;
+    rr:unit "km/h" ;
+    rr:datatype xsd:double ;
+    rr:group "speed" ;
+    compat:vehiclePath rr:stoppingDistanceSpeed ;
+    rr:combineBy rr:Min ;
+    rr:scope rr:WholeTrain .
 
 # An input: not checked on its own, read by the braking distance (rr:responseFrom).
 rule:brakeResponseTime a rr:Input ;

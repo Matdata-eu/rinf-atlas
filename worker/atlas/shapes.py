@@ -205,6 +205,11 @@ class CompatRule:
     # off), operational when true, and the detail says that nothing is stated when empty. Only
     # the vehicles fitted with this rule's system count for that input.
     technical_unless: str | None = None
+    # atlas:estimateWithout: the key of another rule; without the train's value for it this
+    # rule's result is an estimate, and the detail adds estimate_note (axle load without mass per
+    # metre, rinf-atlas#166)
+    estimate_without: str | None = None
+    estimate_note: str | None = None
     # atlas:notApplicableWhen [ atlas:characteristic ; atlas:value ]: the rule does not concern a
     # train whose input (an atlas:input with atlas:option, e.g. the service) has that value; every
     # track is then compatible, with not_applicable_reason. when_missing "not_applicable": a
@@ -803,6 +808,13 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
                        # the brake response time (s) the train keeps its speed: an input
                        # characteristic, and the time taken when it is empty
                        "response_from": r.lit(prop, ATLAS + "responseFrom"),
+                       # the declared emergency stopping distance (m) from the speed_from speed,
+                       # used before the deceleration (rinf-routing#316)
+                       "declared_from": r.lit(prop, ATLAS + "declaredFrom"),
+                       # the stopping distance the operator entered and the speed it is from,
+                       # before the declared one (rinf-routing#349)
+                       "stopping_from": r.lit(prop, ATLAS + "stoppingDistanceFrom"),
+                       "stopping_speed_from": r.lit(prop, ATLAS + "stoppingSpeedFrom"),
                        "response_default": _number_or_error(r.lit(prop, ATLAS + "responseDefault"),
                                                             f"compatibility.{key}: atlas:responseDefault") or 0.0}
             if not braking["speed_facets"] or any(known.get(fk) is None or known[fk].kind != "range"
@@ -927,6 +939,7 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             category=_category(r.one(prop, ATLAS + "category"), key),
             derogable=r.lit(prop, ATLAS + "derogable") in ("true", "1"),
             check=check, technical_unless=r.lit(prop, ATLAS + "technicalUnless"),
+            estimate_without=r.lit(prop, ATLAS + "estimateWithout"), estimate_note=r.lit(prop, ATLAS + "estimateNote"),
             not_applicable_when=not_applicable_when,
             not_applicable_reason=r.label(prop, ATLAS + "notApplicableReason"),
             source=rule_turtle(st, node, prop)))
@@ -935,7 +948,7 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
         refs = [f["characteristic"] for f in (x.record or {}).get("fields", [])[1:]]
         refs += [s["characteristic"] for s in ((x.record or {}).get("select"), (x.record_filter or {}).get("select")) if s]
         refs += [x.braking["speed_from"]] if x.braking and x.braking["speed_from"] else []
-        refs += [x.braking["response_from"]] if x.braking and x.braking.get("response_from") else []
+        refs += [x.braking[k] for k in ("response_from", "declared_from", "stopping_from", "stopping_speed_from") if x.braking and x.braking.get(k)]
         for ref in refs:
             if ref not in by_rule or by_rule[ref].kind != "number":
                 raise ShapeError(f"compatibility.{x.key}: characteristic {ref!r} must be a numeric characteristic")
@@ -944,6 +957,8 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             if src is None or src.constraint != "input" or na["value"] not in {o["value"] for o in src.options}:
                 raise ShapeError(f"compatibility.{x.key}: atlas:notApplicableWhen must name an atlas:input "
                                  f"with atlas:option and one of its values")
+        if x.estimate_without and x.estimate_without not in by_rule:
+            raise ShapeError(f"compatibility.{x.key}: atlas:estimateWithout must name a rule")
         tu = x.technical_unless
         if tu and (tu not in by_rule or by_rule[tu].constraint != "input" or by_rule[tu].kind != "boolean"):
             raise ShapeError(f"compatibility.{x.key}: atlas:technicalUnless must name a boolean atlas:input")
