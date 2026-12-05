@@ -158,7 +158,9 @@ PostGIS is read.
   the agreed differences it lists (Atlas adopts unknown for missing contact
   line data, with "No contact line" only for a track stating
   `contact-line-systems/40`, and a class B rule that does not apply to a
-  vehicle without class B). Until the switch, `shapes/compatibility.ttl`
+  vehicle without class B). Characteristics Atlas has before rules.ttl does
+  (`ATLAS_ONLY`, today the braking rule's `brakeResponseTime`) are listed
+  there too, until rules.ttl gains them and the pin moves. Until the switch, `shapes/compatibility.ttl`
   stays the rule file Atlas loads.
 - The worker validates the rules against the facet shapes (`atlas
   check-shapes` lists them) and publishes them as JSON in `compat_def`; rule
