@@ -734,6 +734,8 @@ function restoreExamples() {
 
 let statusEl: HTMLElement | null = null;
 let headEls = new Map<string, HTMLElement>();
+/** Warnings under a rule whose value alone is only an estimate (rinf-atlas#166), by rule key. */
+let estimateEls = new Map<string, HTMLElement>();
 
 function renderStatus() {
   renderLegend();
@@ -783,6 +785,9 @@ function routingLinkEl(): HTMLElement | null {
 function renderEditorHeads() {
   const p = active();
   for (const r of rules?.rules ?? []) {
+    const warn = estimateEls.get(r.key);
+    // rinf-atlas#166: e.g. axle load without mass per metre is only an estimate, and only for a wagon
+    if (warn) warn.hidden = !(V.isFilled(p?.values[r.key]) && !V.isFilled(p?.values[r.estimate_without ?? '']));
     const el = headEls.get(r.key);
     if (!el) continue;
     const v = p?.values[r.key];
@@ -882,10 +887,14 @@ function ruleBlock(r: CompatRule): HTMLElement {
   const isOpen = openRules.has(r.key);
   const state = h('span', { class: 'compat-filled' });
   headEls.set(r.key, state);
+  const other = r.estimate_without ? rules?.rules.find((x) => x.key === r.estimate_without) : undefined;
+  const warn = other ? h('p', { class: 'small compat-estimate', role: 'note', hidden: true },
+    r.estimate_note || `Without ${other.label.toLowerCase()} this is only an estimate.`) : null;
+  if (warn) estimateEls.set(r.key, warn);
   const body = h('div', { class: 'facet-body' },
     r.comment ? h('p', { class: 'muted small compat-comment' }, r.comment) : null,
     r.explanation ? explainButton(r, rules, 'link') : null,
-    h('div', { class: 'compat-values' }));
+    h('div', { class: 'compat-values' }), warn);
   const root = h('section', { class: 'facet' + (isOpen ? '' : ' collapsed'), 'data-rule': r.key },
     h('button', { class: 'facet-head', 'aria-expanded': String(isOpen), onclick: () => {
       openRules.has(r.key) ? openRules.delete(r.key) : openRules.add(r.key);
@@ -931,6 +940,7 @@ function renderPane() {
   if (!accepted) { renderGate(); return; }
   const p = active();
   headEls = new Map();
+  estimateEls = new Map();
   const show = h('label', { class: 'toggle compat-show' },
     h('input', { type: 'checkbox', checked: saved.show, onchange: (e: Event) => setShow((e.target as HTMLInputElement).checked) }),
     h('strong', {}, 'Show compatibility on the map'));

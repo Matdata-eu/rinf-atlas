@@ -108,3 +108,24 @@ test('an ERA vehicle type with a magnetic track brake imports as emergency brake
   await expect(head('magneticBrake')).toHaveText('Emergency brake only');
   await expect(head('eddyCurrentBrake')).toHaveText('Emergency brake only');
 });
+
+test('axle load without mass per metre says it is only an estimate (rinf-atlas#166)', async ({ page, errors: _ }) => {
+  await openApp(page);
+  const panel = await openCheck(page);
+  const block = (label: string) => panel.locator('section.facet').filter({ has: page.getByRole('button', { name: new RegExp(`^${label}`) }) });
+  const axle = block('Axle load');
+  const mass = block('Mass per metre');
+  for (const b of [axle, mass]) {
+    if (await b.evaluate((s) => s.classList.contains('collapsed'))) await b.locator('.facet-head').click();
+  }
+  const note = axle.getByRole('note');
+  await mass.getByRole('spinbutton').fill('');
+  await axle.getByRole('spinbutton').fill('');
+  await expect(note).toBeHidden();
+  await axle.getByRole('spinbutton').fill('22.5');
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('only an estimate');
+  await expect(note).toContainText('EN 15528');
+  await mass.getByRole('spinbutton').fill('8');
+  await expect(note).toBeHidden();
+});
