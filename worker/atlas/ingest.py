@@ -27,7 +27,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import defs, era, quality2
+from . import defs, era, quality2, shared_rules
 from .config import Env, Settings
 from .shapes import load_shapes
 from .state import State, now
@@ -223,21 +223,31 @@ class Ingest:
         log.info("%s %s: loaded %d triples from %s", env.key, graph, triples, path)
         return {"triples": triples, "shapes": shapes, "validated": validated}
 
+    def shapes_dir(self) -> Path:
+        """The facet shapes to install: shapes/, with compatibility.ttl generated from the
+        vendored RINF Routing rules when ATLAS_SHARED_RULES is set (rinf-atlas#176)."""
+        vendor = getattr(self.cfg, "shared_rules", None)
+        if vendor is None:
+            return self.cfg.shapes_dir
+        self.cfg.tmp_dir.mkdir(parents=True, exist_ok=True)
+        return shared_rules.shapes_with_shared_rules(self.cfg.shapes_dir, vendor, self.cfg.tmp_dir)
+
     def install_shapes(self, env: Env, tt: TripleTrail | None = None, force: bool = False) -> bool:
         """Install the facet shapes as the dataset's shape set when they changed. True when installed."""
         tt = tt or self.tt(env)
         binary = shutil.which(self.cfg.quality.tripletrail_bin) or self.cfg.quality.tripletrail_bin
         quality = (env.quality or self.cfg.quality).enabled
-        digest = shapes_digest(self.cfg.shapes_dir, binary) + ("+quality" if quality else "")
+        shapes_dir = self.shapes_dir()
+        digest = shapes_digest(shapes_dir, binary) + ("+quality" if quality else "")
         if not force and self.state.setting(env.key, SHAPES_KEY) == digest:
             if self.state.setting(env.key, DEFS_KEY) is None:  # installed by a worker from before defs
-                self.state.set_setting(env.key, DEFS_KEY, defs.dumps(load_shapes(self.cfg.shapes_dir), quality))
+                self.state.set_setting(env.key, DEFS_KEY, defs.dumps(load_shapes(shapes_dir), quality))
                 log.info("%s published the compiled shapes for the api", env.key)
             return False
-        files = atlas_pack(self.cfg.shapes_dir, binary)
+        files = atlas_pack(shapes_dir, binary)
         if quality:  # the map's data quality facet, from the validation reports (atlas.quality2)
             files[QUALITY_SET_FILE] = QUALITY_SET
-        compiled = defs.dumps(load_shapes(self.cfg.shapes_dir), quality)  # fails on invalid shapes, before installing
+        compiled = defs.dumps(load_shapes(shapes_dir), quality)  # fails on invalid shapes, before installing
         tt.put_shapes(files, {"name": "rinf-atlas shapes", "digest": digest})
         self.state.set_setting(env.key, DEFS_KEY, compiled)
         self.state.set_setting(env.key, SHAPES_KEY, digest)
