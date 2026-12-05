@@ -564,3 +564,22 @@ def test_the_index_keeps_the_steepest_gradient(client):
     idx = c2.index("prod")
     t1 = next(fs for cls in idx.track.values() for iri, fs in cls.items() if iri == "http://ex/T1")
     assert t1["gradientProfile"] == [12.5]
+
+
+def test_the_freight_length_does_not_concern_a_passenger_train():
+    """rr:notApplicableWhen / rr:whenMissing rr:NotApplicable in rinf-routing (#185)."""
+    from app import compat as cx
+    p, fr = ATLAS + "PassengerService", ATLAS + "FreightService"
+    f = {"maxPermittedTrainLength": [500]}
+    assert _run({"trainLength": 600}, f) == {"trainLength": 2}
+    assert _run({"trainLength": 600, "service": [fr]}, f) == {"trainLength": 2}
+    assert _run({"trainLength": 600, "service": [p]}, f) == {"trainLength": 0}
+    assert _run({"trainLength": 600}, {}) == {"trainLength": 0}  # no freight length limit here
+    with pytest.raises(cx.ProfileError, match="not one of the options"):
+        _run({"trainLength": 600, "service": [ATLAS + "Other"]}, f)
+    rules = {r["key"]: r for r in _defs()["compat"]["rules"]}
+    steps = cx.explain_rule(rules["trainLength"], rules, ["track"], "section")["steps"]
+    assert any(s["topic"] == "notApplicable" and "Passenger" in s["text"] for s in steps)
+    # the service is entered for the whole train
+    train = cx.Train.model_validate({"vehicles": [{"values": {"trainLength": 300}}], "values": {"service": [p]}})
+    assert cx.combine(list(rules.values()), train)[0]["service"] == [p]

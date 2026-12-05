@@ -162,31 +162,19 @@ def _nested(st, r: _Reader, term) -> str:
 # rr: terms of rules.ttl that Atlas's evaluator has no counterpart for yet. compat_turtle leaves
 # them out, and gaps() names them per rule, so the parity test lists each one (rinf-atlas#176).
 _NOT_YET = {
-    RR + "notApplicableWhen": "the rule does not concern a train with this input value (rinf-atlas#161)",
-    RR + "notApplicableReason": "the reason given with rr:notApplicableWhen (rinf-atlas#161)",
-    RR + "whenMissing": "a track without a value makes the rule not applicable (rinf-atlas#161)",
     RR + "estimateWithout": "the rule's result is an estimate without the other rule's value (rinf-atlas#166)",
     RR + "estimateNote": "what rr:estimateWithout says (rinf-atlas#166)",
 }
 
 
-def _input_with_choices(rr: _Rules, n) -> bool:
-    """An rr:Input with rr:option (the train's service): Atlas's inputs are numbers or booleans."""
-    is_input = any(True for _ in rr.st.quads_for_pattern(n, ox.NamedNode(RDF + "type"), ox.NamedNode(RR + "Input")))
-    return is_input and rr.r.one(n, RR + "option") is not None
-
-
 def gaps(rules_ttl: str) -> dict[str, list[str]]:
-    """Per rule key, the rr: terms Atlas leaves out (_NOT_YET, also on the rule's braking node),
-    and "input with choices" for an input Atlas cannot take at all."""
+    """Per rule key, the rr: terms Atlas leaves out (_NOT_YET, also on the rule's braking node)."""
     rr = _Rules(rules_ttl)
     out: dict[str, list[str]] = {}
     for n in rr.rules():
         nodes = [n, *rr.r.objs(n, RR + "brakingDistance")]
         found = sorted({q.predicate.value.removeprefix(RR) for x in nodes
                         for q in rr.st.quads_for_pattern(x, None, None) if q.predicate.value in _NOT_YET})
-        if _input_with_choices(rr, n):
-            found.append("input with choices")
         if found:
             out[rr.key_of(n)] = found
     return out
@@ -208,8 +196,6 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
 
     props = []
     for n in rr.rules():
-        if _input_with_choices(rr, n):
-            continue  # see gaps()
         key = rr.key_of(n)
         what = f"rules.ttl {key}"
         p: dict[str, list[str]] = {}
@@ -239,6 +225,7 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
             put(SH + "path", _nested(rr.st, r, vpath))
         if is_input:
             put(ATLAS + "input", "true")
+            _options(r, n, put)  # an input with choices (the train's service)
         elif not fields:
             _compared(rr, n, put, tracks, shapes, class_of, what)
         else:
@@ -272,8 +259,15 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
             put(ATLAS + "missingReason", _lit(mr))
         if r.one(n, COMPAT + "whenMissing") is not None and r.one(n, COMPAT + "whenMissing").value == COMPAT + "Fail":
             put(ATLAS + "whenMissing", f"<{ATLAS}Incompatible>")
+        if (wm := r.one(n, RR + "whenMissing")) is not None and wm.value == RR + "NotApplicable":
+            put(ATLAS + "whenMissing", f"<{ATLAS}NotApplicable>")
+        for na in r.objs(n, RR + "notApplicableWhen"):
+            put(ATLAS + "notApplicableWhen", f"[ <{ATLAS}characteristic> {_lit(r.lit(na, RR + 'key'))} ; "
+                                             f"<{ATLAS}value> {_t(r.one(na, RR + 'value'))} ]")
+        if (nr := r.label(n, RR + "notApplicableReason")) is not None:
+            put(ATLAS + "notApplicableReason", _lit(nr))
 
-        for pred in (SH + "path", ATLAS + "option"):  # the vehicle paths and values Atlas stores
+        for pred in (SH + "path", ATLAS + "option", ATLAS + "notApplicableWhen"):  # vehicle paths and values Atlas stores
             if pred in p:
                 p[pred] = [_renamed(v, same) for v in p[pred]]
         p.update(over.get(key, {}))  # Atlas's own: replaces what the shared rule says
@@ -302,7 +296,7 @@ def _constraint_of(p: dict) -> str:
 
 def _numeric(p: dict) -> bool:
     c = _constraint_of(p)
-    return (ATLAS + "input" in p or c in (ATLAS + "brakingDistance", ATLAS + "record")
+    return (ATLAS + "input" in p and ATLAS + "option" not in p or c in (ATLAS + "brakingDistance", ATLAS + "record")
             or c.startswith(SH) and c[len(SH):] in ("minInclusive", "maxInclusive", "minExclusive", "maxExclusive"))
 
 
@@ -383,6 +377,11 @@ def _compared(rr: _Rules, n, put, tracks: _Facets, shapes, class_of: dict, what:
             ATLAS + "alsoFits",
             f"[ <{ATLAS}value> {_t(r.one(af, RR + 'value'))} ; <{ATLAS}fits> {_t(r.one(af, RR + 'fits'))} ]",
         )
+    _options(r, n, put)
+
+
+def _options(r: _Reader, n, put) -> None:
+    """rr:option as atlas:option (a rule's vehicle choices, or an input's such as the service)."""
     for on in r.objs(n, RR + "option"):
         parts = [f"<{ATLAS}value> {_t(r.one(on, RR + 'choice'))}", f"<{RDFS}label> {_lit(r.label(on, RDFS + 'label'))}"]
         if (o := r.lit(on, SH + "order")) is not None:

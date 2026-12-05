@@ -603,6 +603,10 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
             continue
         if cx.is_empty(v):
             continue
+        if cx.not_applicable(r, profile):  # e.g. the freight length for a passenger train
+            reason = r.get("not_applicable_reason") or "Not applicable to this train"
+            checks.append(PyCheck(r["key"], r["applies_to"], lambda x: (OK, None), note=lambda x, s=reason: s))
+            continue
         c = _compile_rule(r, v, profile, by_key, allowed)
         if c is not None and r.get("check") and not r.get("linked_class"):
             c = _with_check(c, r)
@@ -675,7 +679,8 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
     nr = cx.none_rule(r, by_key)
     accepted = cx.none_accepted(r, by_key, profile)
     bypass = nr is not None and bool(nr.get("none_value")) and accepted
-    absent = OK if accepted else FAIL if r.get("when_missing") == "incompatible" else UNKNOWN
+    absent = (OK if accepted or r.get("when_missing") == "not_applicable"
+              else FAIL if r.get("when_missing") == "incompatible" else UNKNOWN)
 
     def missing(x: Feat) -> int:
         if lc:
@@ -1033,7 +1038,7 @@ RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatyp
                "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
                "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of",
                "aliases", "also_fits", "all_of", "unknown_values", "check",
-               "technical_unless")
+               "technical_unless", "not_applicable_when", "not_applicable_reason")
 
 
 @router.get("/api/compatibility/rules")

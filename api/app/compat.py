@@ -137,7 +137,7 @@ def none_rule(rule: dict, by_key: dict[str, dict]) -> dict | None:
     energy supply rule for the contact line), or None when missing data is just unknown."""
     if rule.get("none_from"):
         return by_key[rule["none_from"]]
-    if rule.get("none_value") or rule.get("when_missing") == "incompatible":
+    if rule.get("none_value") or rule.get("when_missing") in ("incompatible", "not_applicable"):
         return rule
     return None
 
@@ -331,7 +331,8 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Ch
         # what a track without a value gives
         nr = none_rule(r, by_key)
         bypass = nr is not None and bool(nr.get("none_value")) and none_accepted(r, by_key, profile)
-        absent = OK if none_accepted(r, by_key, profile) else FAIL if r.get("when_missing") == "incompatible" else UNKNOWN
+        absent = (OK if none_accepted(r, by_key, profile) or r.get("when_missing") == "not_applicable"
+                  else FAIL if r.get("when_missing") == "incompatible" else UNKNOWN)
         if r.get("linked_class"):
             # no linked feature (no tunnel): nothing to comply with; linked ones without a value: unknown
             has, has_p = _has_linked(r)
@@ -345,6 +346,10 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Ch
             missing, missing_p = f"CASE WHEN jsonb_array_length({sys_vals}) = 0 THEN {absent} ELSE {UNKNOWN} END", sys_p
         head = f"CASE WHEN jsonb_array_length({own}) = 0 THEN {missing} "
         head_p = own_p + missing_p
+
+        if not_applicable(r, profile):
+            checks.append(Check(key, r["applies_to"], str(OK), []))
+            continue
 
         def add(sql: str, params: list) -> None:
             chk = r.get("check")
@@ -687,6 +692,8 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
                        f"value is unknown.")
     elif rule.get("when_missing") == "incompatible":
         say("missing", f"A {where} with no {any_names} value is not compatible{reason}.")
+    elif rule.get("when_missing") == "not_applicable":
+        say("missing", f"A {where} with no {any_names} value is compatible{reason}: the rule does not apply there.")
     else:
         say("missing", f"A {where} with no {any_names} value is unknown: the data cannot tell.")
 
@@ -723,6 +730,14 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         more = [_quote(labels.get(b) or _local_name(b)) for b in also_fits(rule, [a])[1:]]
         say("alsoFits", f"A vehicle with {_quote(labels.get(a) or _local_name(a))} also fits "
                         f"{', '.join(more[:-1]) + ' and ' + more[-1] if len(more) > 1 else more[0]}.")
+
+    # rules that do not concern some trains (e.g. the freight length for a passenger train)
+    for na in rule.get("not_applicable_when") or []:
+        src = by_key.get(na["characteristic"]) or {}
+        val = next((o["label"] for o in src.get("options") or [] if o["value"] == na["value"]), None) or str(na["value"])
+        why = f" ({rule['not_applicable_reason']})" if rule.get("not_applicable_reason") else ""
+        say("notApplicable", f"It does not concern a train whose {_quote(src.get('label') or na['characteristic'])} "
+                             f"is {_quote(val)}{why}: every {where} is then compatible.")
 
     # technical unless the train can switch the brake off
     tu = rule.get("technical_unless")
@@ -812,15 +827,31 @@ def _reads(rule: dict) -> set[str]:
         out.add(rule.get("length_from") or "trainLength")
     if rule.get("technical_unless"):
         out.add(rule["technical_unless"])
+    out |= {na["characteristic"] for na in rule.get("not_applicable_when") or []}
     return out - {rule["key"]}
 
 
 def _input_value(r: dict, v: Any) -> None:
-    """Validate an input's value: a number, or true/false for a boolean input."""
+    """Validate an input's value: a number, true/false for a boolean input, or one of its options."""
     if r.get("kind") == "boolean":
         _terms(v, r["key"], "boolean")
+    elif r.get("options"):
+        known = {o["value"] for o in r["options"]}
+        for x in _terms(v, r["key"], "terms"):
+            if x not in known:
+                raise ProfileError(f"{r['key']}: {x!r} is not one of the options")
     else:
         _number(v, r["key"])
+
+
+def not_applicable(rule: dict, profile: dict[str, Any]) -> bool:
+    """The rule does not concern the train (atlas:notApplicableWhen, e.g. a passenger train for the
+    freight length): every track is compatible."""
+    for na in rule.get("not_applicable_when") or []:
+        v = profile.get(na["characteristic"])
+        if not is_empty(v) and na["value"] in (v if isinstance(v, list) else [v]):
+            return True
+    return False
 
 
 def fitted_with(rules: list[dict], key: str) -> tuple[str, set[str]] | None:
