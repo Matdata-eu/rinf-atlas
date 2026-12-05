@@ -59,9 +59,8 @@ EXPECTED = {
     ("brakeResponseTime", "combine_by"): (None, "max"),
 }
 
-# Characteristics rules.ttl has that Atlas does not have yet: the contact strip material
-# (#162). The train's service input is in GAPS.
-SHARED_ONLY = {"contactStripMaterial"}
+# Characteristics rules.ttl has that Atlas does not have yet. The train's service input is in GAPS.
+SHARED_ONLY: set[str] = set()
 
 # rr: terms Atlas's evaluator cannot do yet, left out of the generated shape (shared_rules.gaps).
 # Each needs Atlas code before Atlas reads rules.ttl at run time (rinf-atlas#176).

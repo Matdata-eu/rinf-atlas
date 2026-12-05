@@ -531,3 +531,11 @@ def test_a_brake_failure_is_technical_unless_the_train_can_switch_it_off():
     assert cx.combine(rules, train)[0]["magneticBrakePrevention"] == [True]
     steps = cx.explain_rule(by_key["magneticBrake"], by_key, ["track"], "section")["steps"]
     assert any(s["topic"] == "technical" for s in steps)
+
+
+def test_contact_strip_material():
+    """#187: the contact line must permit one of the vehicle's strips; ERATV's wording counts as RINF's code."""
+    csm = C + "contact-strip-materials/"
+    f = {"contactStripMaterial": [csm + "20", csm + "60"]}
+    assert _run({"contactStripMaterial": [csm + "eratv/plain-carbon"]}, f) == {"contactStripMaterial": 0}
+    assert _run({"contactStripMaterial": [csm + "10"]}, f) == {"contactStripMaterial": 2}
