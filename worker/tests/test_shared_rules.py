@@ -89,3 +89,12 @@ def test_same_iri_maps_vehicle_paths_and_option_values():
     )
     assert "http://w3id.org/rinf-routing/ns#BrakeService" not in ttl
     assert "<https://rinf-atlas.matdata.eu/ns#maximumDeceleration>" in ttl
+
+
+def test_literals_with_newlines_and_quotes_stay_one_turtle_literal():
+    import tripletrail as ox
+
+    text = 'two\nlines, a "quote" and \\ a backslash'
+    st = ox.Store()
+    st.load(f"<urn:a> <urn:p> {shared_rules._lit(text)} .".encode(), format=ox.RdfFormat.TURTLE)
+    assert [q.object.value for q in st] == [text]

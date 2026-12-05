@@ -39,7 +39,7 @@ _UNITS = {"m": "M", "mm": "MilliM", "t": "TONNE", "t/m": "TONNE-PER-M", "km/h": 
 
 
 def _lit(value, datatype: str | None = None, lang: str | None = None) -> str:
-    s = str(value).replace("\\", "\\\\").replace('"', '\\"')
+    s = str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r")
     if lang:
         return f'"{s}"@{lang}'
     return f'"{s}"^^<{datatype}>' if datatype else f'"{s}"'
