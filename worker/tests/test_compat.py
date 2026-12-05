@@ -31,11 +31,12 @@ def test_repo_rules_compile():
     assert rules["pantographHead"].path == [ERA + "configDependentParameter", ERA + "vehiclePantographHead"]
     assert rules["trainLength"].kind == "number" and rules["trainLength"].constraint == "minInclusive"
     assert rules["trainDetectionSystemType"].constraint == "in"
-    # no contact line: an electric vehicle is not compatible, unless it is bi-mode
+    # missing contact line data is unknown; a track stating not electrified (/40) is no contact line
+    # for an electric vehicle, unless it is bi-mode
     es = rules["energySupplySystem"]
-    assert es.when_missing == "incompatible" and es.none_value == ERA + "concepts/contact-line-systems/40"
+    assert es.when_missing == "unknown" and es.none_value == ERA + "concepts/contact-line-systems/40"
     for k in ("pantographHead", "maximumContactWireHeight", "minimumContactWireHeight", "maxTrainCurrent"):
-        assert rules[k].when_missing == "incompatible" and rules[k].none_from == "energySupplySystem"
+        assert rules[k].when_missing == "unknown" and rules[k].none_from == "energySupplySystem"
         assert rules[k].missing_reason == "No contact line"
     assert rules["wheelSetGauge"].when_missing == "unknown"
     # no ETCS on board: runs on N, level 0 and NTC tracks only

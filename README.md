@@ -74,8 +74,10 @@ docker compose logs -f worker
 
 `ATLAS_TRIPLETRAIL_TOKEN` is required: a long random string (`openssl rand -hex 32`) that
 the worker and api send for writes. Or build from source with `docker compose up -d --build`.
-Set `ATLAS_VERSION` in `.env` to pin a release (for example `2.0.0`, or `2.0` for its latest
-patch) instead of `latest`.
+`latest` is the newest release: only version tags (`v2.0.0`) publish it, so a host that pulls
+`latest` on a schedule gets released versions only. Set `ATLAS_VERSION` in `.env` to pin a
+release (for example `2.0.0`, or `2.0` for its latest patch), or to `edge` to follow every push
+to main.
 
 Open `http://<host>:8080`. The first sync loads every provider graph of PROD and UAT into
 TripleTrail (about 40 M and 27 M triples; the largest are DB InfraGO and SNCF Réseau).
@@ -264,7 +266,6 @@ default).
 | `ATLAS_ENVS` | all | environments to load and serve (`prod,uat`) |
 | `ATLAS_ONLY_GRAPHS` | all | graphs to load (IM codes like `0088,0084` or graph IRIs) |
 | `ATLAS_POLL_MINUTES` | `30` | how often the worker checks for new datasets |
-| `ATLAS_SHARED_RULES` | empty | `/app/third_party/rinf-routing`: check vehicles with RINF Routing's shared rules instead of `shapes/compatibility.ttl` (#176; rules Atlas cannot evaluate yet are left out, see docs/DESIGN.md; saved vehicle profiles keep working, old values map to the shared ones) |
 | `ATLAS_PUBLIC_URL` | from the request | public address behind a TLS proxy (e.g. `https://rinf-atlas.example.org`), used in absolute links and for search engines |
 | `ATLAS_EXPORT_WORKERS`, `ATLAS_EXPORT_RETENTION_HOURS` | `2`, `24` | export jobs run in parallel by the worker, and how long their files are kept ([docs/export.md](docs/export.md)) |
 | `ATLAS_EXPORT_MAX_ENTITIES`, `ATLAS_EXPORT_QUEUE` | no cap, `20` | most entities in one export, and most queued plus running jobs |
@@ -275,7 +276,7 @@ default).
 | `ATLAS_SHACL_REPORT_URL` | `https://shacl-report.matdata.eu/` | shacl-report instance the UI links to (empty = no link) |
 | `ATLAS_DESCRIBE_URL` | TripleTrail's describe | "Full describe" link template, e.g. `https://describe.example.org/describe?uri={iri}&env={env}` for [RINF Describe](https://github.com/Matdata-eu/rinf-describe); `none` hides the link; `describe_url` in `environments.yaml` overrides it per environment ([docs/urls.md](docs/urls.md#outgoing-links)) |
 | `ATLAS_LAYER_*` | | keys of the extra map layers ([docs/layers.md](docs/layers.md)) |
-| `ATLAS_IMAGE`, `ATLAS_VERSION` | `ghcr.io/matdata-eu/rinf-atlas`, `latest` | published images to run |
+| `ATLAS_IMAGE`, `ATLAS_VERSION` | `ghcr.io/matdata-eu/rinf-atlas`, `latest` (the newest release) | published images to run; `edge` follows main |
 
 The `api` container also reads `.env` itself, so `ATLAS_PROFILE_MAX_SECTIONS`
 (3000 sections per line profile) can be set there too, as can

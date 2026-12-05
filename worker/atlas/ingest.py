@@ -27,7 +27,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import defs, era, quality2, shared_rules
+from . import defs, era, quality2
 from .config import Env, Settings
 from .shapes import load_shapes
 from .state import State, now
@@ -224,13 +224,9 @@ class Ingest:
         return {"triples": triples, "shapes": shapes, "validated": validated}
 
     def shapes_dir(self) -> Path:
-        """The facet shapes to install: shapes/, with compatibility.ttl generated from the
-        vendored RINF Routing rules when ATLAS_SHARED_RULES is set (rinf-atlas#176)."""
-        vendor = getattr(self.cfg, "shared_rules", None)
-        if vendor is None:
-            return self.cfg.shapes_dir
-        self.cfg.tmp_dir.mkdir(parents=True, exist_ok=True)
-        return shared_rules.shapes_with_shared_rules(self.cfg.shapes_dir, vendor, self.cfg.tmp_dir)
+        """The facet shapes to install (compatibility.ttl in it is generated from RINF Routing's
+        shared rules, rinf-atlas#176)."""
+        return self.cfg.shapes_dir
 
     def install_shapes(self, env: Env, tt: TripleTrail | None = None, force: bool = False) -> bool:
         """Install the facet shapes as the dataset's shape set when they changed. True when installed."""

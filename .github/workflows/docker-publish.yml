@@ -1,10 +1,11 @@
 name: Publish images
 
 # Builds the worker, api and web images and pushes them to GitHub Container
-# Registry: `latest` and `sha-…` on every push to main, `X.Y.Z` / `X.Y` on
-# version tags (v1.2.3). Pull requests that touch an image only build it
+# Registry: `edge` and `sha-…` on every push to main; `latest`, `X.Y.Z` and
+# `X.Y` only on version tags (v1.2.3), so a host that runs `latest` gets
+# released versions only. Pull requests that touch an image only build it
 # (both architectures) without pushing. docker-compose.yml uses these names, so
-# `docker compose pull && docker compose up -d` runs a published release.
+# `docker compose pull && docker compose up -d` runs the latest release.
 on:
   push:
     branches: [main]
@@ -58,9 +59,12 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ steps.name.outputs.image }}
+          flavor: |
+            latest=false
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=edge,branch=main
             type=sha
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
           labels: |

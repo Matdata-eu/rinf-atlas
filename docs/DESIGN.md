@@ -142,34 +142,24 @@ PostGIS is read.
   a 1435 mm vehicle is `sh:hasValue <.../nominal-track-gauges/30>` on
   `era:wheelSetGauge`, a 200 m train is `sh:minInclusive 200` on
   `era:maxPermittedTrainLength`.
-- Shared with RINF Routing (#176): the same rules live in RINF Routing's
+- Shared with RINF Routing (#176): the rules live in RINF Routing's
   `rules/rules.ttl` (compat: rules with rr: annotations), vendored pinned in
-  `third_party/rinf-routing/` (`scripts/sync-rules.sh <tag>` updates
-  `rules.ttl` and `VERSION`). `worker/atlas/shared_rules.py` turns them into
-  this shape's `sh:property` nodes: a rule's `compat:edgePath` becomes the
-  facet with that `sh:path`, and `rr:` constructs map to their `atlas:` ones
-  (`rr:capPath` to `atlas:speedFacet`, `rr:pathValue` to `atlas:pathValue`,
-  and so on). Only Atlas's own needs sit in
-  `third_party/rinf-routing/compatibility-overlay.ttl`: the shape's head,
-  per-characteristic predicates that replace generated ones, and
-  `atlas:sameIri` for the rr: vehicle paths and option values that Atlas
-  stores under atlas: IRIs. `worker/tests/test_shared_rules.py` is the parity
-  gate: the generated rules must equal `shapes/compatibility.ttl` except for
-  the agreed differences it lists (Atlas adopts unknown for missing contact
-  line data, with "No contact line" only for a track stating
-  `contact-line-systems/40`, and a class B rule that does not apply to a
-  vehicle without class B). rules.ttl has since moved ahead of Atlas: the
-  test also lists the rules Atlas lacks (`SHARED_ONLY`) and, through
-  `shared_rules.gaps()`, every rr: term Atlas's evaluator cannot do yet and
-  the generated shape leaves out (`GAPS`: a failure that is
-  technical unless the brake can be switched off, the train's service, the
-  gradient in the braking distance). Each gap needs Atlas code before the
-  switch. Specific checks (rr:checkPath) are done: `atlas:checkFacet`
-  (#183). `ATLAS_SHARED_RULES=/app/third_party/rinf-routing` makes the worker
-  install a copy of `shapes/` whose compatibility.ttl is generated from the
-  vendored rules (`shared_rules.shapes_with_shared_rules`), for trying the
-  switch. Until the switch is the default, `shapes/compatibility.ttl`
-  stays the rule file Atlas loads.
+  `third_party/rinf-routing/`. `shapes/compatibility.ttl` is generated from
+  it: `scripts/sync-rules.sh <tag>` updates `rules.ttl` and `VERSION` and
+  runs `python -m atlas.shared_rules`, which writes the file. Do not edit it.
+  `worker/atlas/shared_rules.py` turns each rule into an `sh:property` node:
+  a rule's `compat:edgePath` becomes the facet with that `sh:path`, and `rr:`
+  constructs map to their `atlas:` ones (`rr:capPath` to `atlas:speedFacet`,
+  `rr:checkPath` to `atlas:checkFacet`, `rr:technicalUnless`,
+  `rr:gradientPath`, `rr:notApplicableWhen` and so on). Atlas's own part is
+  `third_party/rinf-routing/compatibility-overlay.ttl`: the shape's head
+  (track classes), per-characteristic predicates that replace generated
+  ones (record field keys, units, aliases for values saved profiles hold),
+  and `atlas:sameIri` for the rr: vehicle paths and option values Atlas
+  stores under atlas: IRIs. It also documents the annotations.
+  `worker/tests/test_shared_rules.py` fails when the generated file is out
+  of date or when rules.ttl uses an rr: term Atlas cannot evaluate
+  (`shared_rules.gaps()`).
 - The worker validates the rules against the facet shapes (`atlas
   check-shapes` lists them) and publishes them as JSON in `compat_def`; rule
   changes need no reindex. The API compiles a profile to SQL over
