@@ -395,11 +395,50 @@ def test_braking_distance():
     from app import compat as cx
     rules = {r["key"]: r for r in _defs()["compat"]["rules"]}
     note = cx.check_note(rules["brakingDeceleration"], {"facets": f}, {"brakingDeceleration": 1.0}, [1000], 2, rules)
-    assert note == ("Estimated braking distance from 160 km/h: 1077 m (2 s response time); "
+    assert note == ("Estimated braking distance from 160 km/h at a mean deceleration of 1 m/s²: 1077 m (2 s response time); "
                     "the track allows 1000 m, met up to 154 km/h")
     assert cx.braking_distance(cx.braking_speed(1000, 1.0, 2), 1.0, 2) == pytest.approx(1000)
     note = cx.check_note(rules["brakingDeceleration"], {"facets": f}, {"brakingDeceleration": 1.2}, [1000], 0, rules)
     assert note.endswith(": compatible on this estimate")
+
+
+def test_declared_stopping_distance():
+    """rinf-routing#316 (architect): the declared emergency stopping distance, one point at the
+    train's maximum speed, comes before the mean deceleration; mirrors RINF Routing's evaluator.
+    The rules here get atlas:declaredFrom by hand until rules.ttl is re-pinned (#197)."""
+    import copy
+
+    from app import compat as cx
+    from app2 import compat2 as c2
+    rules = _defs()["compat"]["rules"]
+    by = {r["key"]: r for r in rules}
+    decl = copy.deepcopy(by["brakeResponseTime"])
+    decl.update(key="emergencyStoppingDistance", label="Declared emergency stopping distance")
+    by["brakingDeceleration"]["braking"]["declared_from"] = "emergencyStoppingDistance"
+    rules = [*rules, decl]
+    by["emergencyStoppingDistance"] = decl
+
+    def run(profile, facets):
+        checks, _ = c2.compile_profile(rules, profile)
+        return {c.key: c2.effective(c, c.run(c2.Feat(facets, {}, {}))[0]) for c in checks}["brakingDeceleration"]
+
+    f = {"maximumBrakingDistance": [1000], "maximumPermittedSpeed": [160]}
+    at = {"maxSpeed": 160, "brakingDeceleration": 0.5}
+    assert run({**at, "emergencyStoppingDistance": 950}, f) == cx.OK  # 0.5 m/s² alone would fail
+    assert run({**at, "brakingDeceleration": 2, "emergencyStoppingDistance": 1100}, f) == cx.FAIL
+    slow = {"maximumBrakingDistance": [1000], "maximumPermittedSpeed": [120]}
+    fast = {"maxSpeed": 200, "emergencyStoppingDistance": 950}
+    assert run(fast, slow) == cx.OK  # from a lower speed: shorter
+    assert run(fast, {**slow, "maximumBrakingDistance": [500]}) == cx.UNKNOWN  # a fail is not proven
+    grad = {**f, "gradientProfile": ["-10.0(+1.0)"]}
+    assert run({"maxSpeed": 160, "emergencyStoppingDistance": 800}, grad) == cx.OK
+    assert run({"maxSpeed": 160, "emergencyStoppingDistance": 990}, grad) == cx.UNKNOWN
+    # without the maximum speed: the deceleration, as before
+    assert run({"brakingDeceleration": 1.0, "emergencyStoppingDistance": 950}, f) == cx.FAIL
+    note = cx.check_note(by["brakingDeceleration"], {"facets": slow}, fast, [500], 1, by)
+    assert "no stopping distance is declared for that speed" in note
+    assert cx.check_note(by["brakingDeceleration"], {"facets": f}, {**at, "emergencyStoppingDistance": 950}, [1000], 0, by) \
+        == "Declared emergency stopping distance from 160 km/h: 950 m: compatible"
 
 
 def test_requires_and_line_category():
