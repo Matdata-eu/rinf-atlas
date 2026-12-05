@@ -36,7 +36,15 @@ EXPECTED = {
     ("regenerativeBrake", "missing_reason"): (None, "No contact line"),
     # Atlas gains: a vehicle stating "no class B system" (/00) makes the class B rule not applicable
     ("protectionLegacySystem", "none_value"): (None, "http://data.europa.eu/949/concepts/train-protection-legacy-systems/00"),
+    # Atlas only, until rules.ttl has a response time (rinf-atlas#178): the braking distance reads
+    # the vehicle's brakeResponseTime, else 2 s; the shared rule has no response time yet.
+    ("brakingDeceleration", "braking.response_from"): ("brakeResponseTime", None),
+    ("brakingDeceleration", "braking.response_default"): (2.0, 0.0),
 }
+
+# Characteristics Atlas has that rules.ttl does not have yet (rinf-atlas#178: the braking rule's
+# response time input). Remove an entry once rules.ttl gains the term and the pin moves.
+ATLAS_ONLY = {"brakeResponseTime"}
 
 
 @pytest.fixture(scope="module")
@@ -54,16 +62,23 @@ def both(tmp_path_factory):
 
 def test_same_characteristics(both):
     own, shared = both
-    assert set(own) == set(shared)
+    assert set(own) - set(shared) == ATLAS_ONLY
+    assert set(shared) <= set(own)
 
 
 def test_only_the_agreed_differences(both):
     own, shared = both
     found = {}
-    for key in own:
+    for key in shared:
         a, b = dataclasses.asdict(own[key]), dataclasses.asdict(shared[key])
         for f in a:
-            if f not in SKIP and a[f] != b[f]:
+            if f in SKIP or a[f] == b[f]:
+                continue
+            if isinstance(a[f], dict) and isinstance(b[f], dict):  # name the differing fields
+                for g in a[f].keys() | b[f].keys():
+                    if a[f].get(g) != b[f].get(g):
+                        found[(key, f"{f}.{g}")] = (a[f].get(g), b[f].get(g))
+            else:
                 found[(key, f)] = (a[f], b[f])
     assert found == EXPECTED
 
