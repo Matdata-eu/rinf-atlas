@@ -295,7 +295,7 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Ch
         v = profile.get(r["key"])
         if r["constraint"] == "input":
             if not is_empty(v):
-                _number(v, r["key"])
+                _input_value(r, v)
             continue
         if is_empty(v):
             continue
@@ -696,6 +696,13 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         say("alsoFits", f"A vehicle with {_quote(labels.get(a) or _local_name(a))} also fits "
                         f"{', '.join(more[:-1]) + ' and ' + more[-1] if len(more) > 1 else more[0]}.")
 
+    # technical unless the train can switch the brake off
+    tu = rule.get("technical_unless")
+    if tu:
+        tl = _quote((by_key.get(tu) or {}).get("label") or tu)
+        say("technical", f"A failure is technical when the train's {tl} is no (a vehicle fitted with it cannot "
+                         f"switch it off), operational when yes; only the vehicles fitted with it count.")
+
     # a specific check (e.g. structure check locations)
     chk = rule.get("check")
     if chk:
@@ -775,7 +782,42 @@ def _reads(rule: dict) -> set[str]:
         out.add(rule["braking"]["speed_from"])
     if rule.get("combine_by") == "spacing":
         out.add(rule.get("length_from") or "trainLength")
+    if rule.get("technical_unless"):
+        out.add(rule["technical_unless"])
     return out - {rule["key"]}
+
+
+def _input_value(r: dict, v: Any) -> None:
+    """Validate an input's value: a number, or true/false for a boolean input."""
+    if r.get("kind") == "boolean":
+        _terms(v, r["key"], "boolean")
+    else:
+        _number(v, r["key"])
+
+
+def fitted_with(rules: list[dict], key: str) -> tuple[str, set[str]] | None:
+    """For an input a rule names in technical_unless: that rule's key and its choices that mean
+    "not fitted" (atlas:anyTrack options). Only vehicles fitted with the system count."""
+    for r in rules:
+        if r.get("technical_unless") == key:
+            return r["key"], {o["value"] for o in r.get("options") or [] if o.get("any")}
+    return None
+
+
+def brake_note(rule: dict, profile: dict[str, Any], labels: dict[str, str] | None = None) -> str | None:
+    """For a failing rule with technical_unless: technical or operational, by the train's input."""
+    tu = rule.get("technical_unless")
+    if not tu:
+        return None
+    said = profile.get(tu)
+    said = [] if is_empty(said) else (said if isinstance(said, list) else [said])
+    name = _quote((labels or {}).get(tu) or tu)
+    if said == [False]:
+        return f"Technical: a vehicle fitted with it cannot switch it off ({name} is no)"
+    if said == [True]:
+        return f"Operational: the train can switch it off here ({name} is yes)"
+    return ("Brake isolation not stated: whether the vehicles can switch the brake off decides between "
+            "operational and technical")
 
 
 _OVER = {"all": "all vehicles", "pantograph": "the units with a raised pantograph", "leading": "the leading cab",
@@ -931,6 +973,10 @@ def combine(rules: list[dict], train: Train) -> tuple[dict[str, Any], dict[str, 
         if default is not None and sum(train.vehicles[i].count for i in scope) < 2 \
                 and all(is_empty(train.vehicles[i].values.get(key)) for i in scope):
             default = None
+        fw = fitted_with(rules, key) if r["constraint"] == "input" else None
+        if fw:  # only the vehicles fitted with the brake count (rr:technicalUnless)
+            scope = [i for i in scope if not is_empty(train.vehicles[i].values.get(fw[0]))
+                     and not set(_terms(train.vehicles[i].values[fw[0]], fw[0], "terms")) <= fw[1]]
         have, missing = [], []
         for i in scope:
             v = train.vehicles[i].values.get(key)
@@ -983,6 +1029,8 @@ def check_note(rule: dict, row: dict, profile: dict[str, Any], vals: list, raw: 
     hits = check_hits(rule, facets)
     if hits and raw != FAIL:
         return check_message(rule, hits)
+    if raw == FAIL and rule.get("technical_unless"):
+        return brake_note(rule, profile, {k: r.get("label") or k for k, r in rules.items()})
     if c == "brakingDistance":
         b = rule["braking"]
         if any(True in (facets.get(fk) or []) for fk in b.get("caveat_facets") or []):
