@@ -127,6 +127,20 @@ shape:running-track
         atlas:kind "terms" ;
         sh:order 120 ;
     ] ;
+    sh:property [  # RINF 1.1.1.1.3.1.2, 25360 instances on PROD (vehicle check: specific gauging check)
+        sh:path era:gaugingCheckLocation ;
+        atlas:facet "gaugingCheckLocation" ;
+        rdfs:label "Railway location of particular points requiring specific checks" ;
+        atlas:kind "terms" ;
+        sh:order 122 ;
+    ] ;
+    sh:property [  # RINF 1.1.1.1.3.1.3, 18721 instances on PROD (vehicle check: specific gauging check)
+        sh:path era:gaugingTransversalDocument ;
+        atlas:facet "gaugingTransversalDocument" ;
+        rdfs:label "Document with the transversal section of the particular points requiring specific checks" ;
+        atlas:kind "terms" ;
+        sh:order 124 ;
+    ] ;
     sh:property [  # RINF 1.1.1.1.3.4, 94782 instances in data
         sh:path era:profileNumberSwapBodies ;
         atlas:facet "profileNumberSwapBodies" ;
@@ -670,6 +684,13 @@ shape:running-track
         rdfs:label "Type of track circuits or axle counters to which specific checks are needed (train detection system)" ;
         atlas:kind "terms" ;
         sh:order 840 ;
+    ] ;
+    sh:property [  # RINF 1.1.1.3.7.1.4, 1756 instances on PROD
+        sh:path ( era:trainDetectionSystem era:tdsFrenchTrainDetectionSystemLimitation ) ;
+        atlas:facet "trainDetectionSystem.tdsFrenchTrainDetectionSystemLimitation" ;
+        rdfs:label "Section with train detection limitation (train detection system)" ;
+        atlas:kind "terms" ;
+        sh:order 845 ;
     ] ;
     sh:property [  # RINF 1.1.1.3.8.1, 90780 instances in data
         sh:path era:switchProtectControlWarning ;

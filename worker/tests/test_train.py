@@ -138,8 +138,8 @@ def test_braking_distance(rules, by_key):
     _sound([c])
     with pytest.raises(cx.ProfileError, match="more than 0"):
         cx.compile_profile(rules, {"brakingDeceleration": 0})
-    b = by_key["brakingDeceleration"]["braking"]
-    row = {"facets": {b["caveat_facets"][0]: [True]}}
+    chk = by_key["brakingDeceleration"]["check"]
+    row = {"facets": {chk["facets"][0]: [True]}}
     assert "more braking requirements" in cx.check_note(by_key["brakingDeceleration"], row,
                                                         {"brakingDeceleration": 0.7}, [1200], cx.UNKNOWN, by_key)
 

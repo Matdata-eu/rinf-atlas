@@ -106,11 +106,16 @@
 #                      seconds) from v = the lower of the
 #                      highest atlas:speedFacet value of the track and the
 #                      vehicle's atlas:speedFrom characteristic must not exceed
-#                      the compared facet. A track whose boolean
-#                      atlas:caveatFacet is true is unknown
+#                      the compared facet. (atlas:caveatFacet, a boolean facet
+#                      that makes a true track unknown, is kept for older shapes:
+#                      use atlas:checkFacet)
 #   atlas:input true   (no atlas:constraint, no atlas:compareTo) a value only
 #                      read by other rules, e.g. the maximum speed
 # and, with any constraint:
+#   atlas:checkFacet   facet key(s) of a specific check: a track with a value there
+#                      (other than the atlas:checkIgnore values) is unknown where
+#                      it would be compatible, with atlas:checkMessage ({check}:
+#                      the values). rr:checkPath in rinf-routing
 #   atlas:option       [ atlas:value <IRI> ; rdfs:label ; sh:order ;
 #                      atlas:matches <track values> ; atlas:maybe <track values> ;
 #                      atlas:anyTrack true ; atlas:pathValue true|false ]: the
@@ -195,6 +200,9 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:gaugingProfile ;
         atlas:characteristic "gaugingProfile" ;
+        # points that need a specific gauging check: a fitting profile is not enough there
+        atlas:checkFacet "gaugingCheckLocation", "gaugingTransversalDocument" ;
+        atlas:checkMessage "Specific check needed: the infrastructure manager names gauging check locations or a transversal document here ({check})."@en ;
         rdfs:label "Gauging profile" ;
         rdfs:comment "Gauging profiles the vehicle is built to; it also fits the larger ones (G1, GA, GB, GC in that order). The track must list one of them." ;
         atlas:compareTo "gaugingProfile" ;
@@ -351,6 +359,13 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:trainDetectionSystemType ;
         atlas:characteristic "trainDetectionSystemType" ;
+        # track circuits or axle counters that need a specific check of the vehicle (and the
+        # French limitations)
+        atlas:checkFacet "trainDetectionSystem.trainDetectionSystemSpecificCheck",
+            "trainDetectionSystem.tdsFrenchTrainDetectionSystemLimitation" ;
+        atlas:checkIgnore <http://data.europa.eu/949/concepts/train-detection-specific-checks/NotApplicable>,
+            <http://data.europa.eu/949/trackside/frenchTrainDetectionSystemLimitation/N> ;
+        atlas:checkMessage "Specific check needed: the train detection system asks for a specific check of the vehicle ({check})."@en ;
         rdfs:label "Train detection systems" ;
         rdfs:comment "Train detection systems the vehicle is compatible with; every system on the track must be one of them." ;
         atlas:compareTo "trainDetectionSystem.trainDetectionSystemType" ;
@@ -407,6 +422,9 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:compatibleWithLineCategory ;
         atlas:characteristic "lineCategory" ;
+        # structures that need a specific check (rr:checkPath in rinf-routing, rinf-atlas#183)
+        atlas:checkFacet "structureCheckLocation" ;
+        atlas:checkMessage "Specific check needed: the infrastructure manager names structure check locations here ({check})."@en ;
         rdfs:label "Load capability line categories" ;
         rdfs:comment "EN 15528 line categories the vehicle may run on (a C2 vehicle: C2, C3, C4, D2 …); the track must have one of them." ;
         atlas:compareTo "trackLoadCapability.loadCapabilityLineCategory" ;
@@ -430,6 +448,9 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:staticAxleLoadNormalPayload ;
         atlas:characteristic "axleLoad" ;
+        # structures that need a specific check (rr:checkPath in rinf-routing, rinf-atlas#183)
+        atlas:checkFacet "structureCheckLocation" ;
+        atlas:checkMessage "Specific check needed: the infrastructure manager names structure check locations here ({check})."@en ;
         rdfs:label "Axle load" ;
         rdfs:comment "Highest static axle load of the vehicle, loaded (t); compared with the axle load limit of the EN 15528 line categories of the track." ;
         atlas:compareTo "trackLoadCapability.loadCapabilityLineCategory" ;
@@ -466,6 +487,9 @@ shape:vehicle-compatibility
         # ERA has no vehicle type property for the mass per metre
         sh:path atlas:massPerMetre ;
         atlas:characteristic "massPerMetre" ;
+        # structures that need a specific check (rr:checkPath in rinf-routing, rinf-atlas#183)
+        atlas:checkFacet "structureCheckLocation" ;
+        atlas:checkMessage "Specific check needed: the infrastructure manager names structure check locations here ({check})."@en ;
         rdfs:label "Mass per metre" ;
         rdfs:comment "Mass per metre of length of the vehicle, loaded (t/m); compared with the mass per metre limit of the EN 15528 line categories of the track." ;
         atlas:compareTo "trackLoadCapability.loadCapabilityLineCategory" ;
@@ -578,8 +602,10 @@ shape:vehicle-compatibility
         # in, the low end for passenger brakes)
         atlas:responseFrom "brakeResponseTime" ;
         atlas:responseDefault 2 ;
-        # the IM publishes more braking requirements: the result is unknown, not compatible
-        atlas:caveatFacet "hasAdditionalBrakingInformation" ;
+        # the IM publishes more braking requirements: a specific check, not compatible yet
+        atlas:checkFacet "hasAdditionalBrakingInformation" ;
+        atlas:checkIgnore false ;
+        atlas:checkMessage "Specific check needed: the infrastructure manager publishes more braking requirements."@en ;
         # braking is a property of the whole train: entered for the train, not per vehicle
         atlas:combineOver atlas:Train ;
         sh:datatype xsd:double ;

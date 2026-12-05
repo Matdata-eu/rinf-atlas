@@ -187,6 +187,11 @@ class CompatRule:
     # atlas:unknownValue: track values that say nothing (an IRI such as ESC "Not Defined", or a
     # literal such as a radius of 0); they count as no value, and the vehicle cannot pick them.
     unknown_values: list = field(default_factory=list)
+    # A specific check (atlas:checkFacet, rr:checkPath in rinf-routing): a track with a value on
+    # one of these facets, other than the atlas:checkIgnore values, is unknown where it would be
+    # compatible, with the atlas:checkMessage ({check}: the values). {"facets": [key],
+    # "ignore": [value], "message": str | None}
+    check: dict | None = None
 
 
 @dataclass
@@ -576,6 +581,7 @@ def _index_compat_facets(shapes: ShapeSet) -> None:
         keys += [rule.record_filter["facet"]] if rule.record_filter else []
         keys += _cap_facets(rule)
         keys += (rule.braking["speed_facets"] + rule.braking["caveat_facets"]) if rule.braking else []
+        keys += rule.check["facets"] if rule.check else []
         for fk in keys:
             src = next((f for c in tracks for f in shapes.all_facets(c) if f.key == fk), None)
             for c in tracks:
@@ -591,6 +597,7 @@ def _index_compat_facets(shapes: ShapeSet) -> None:
         extra = [rule.record_filter["facet"]] if rule.record_filter else []
         extra += _cap_facets(rule)
         extra += (rule.braking["speed_facets"] + rule.braking["caveat_facets"]) if rule.braking else []
+        extra += rule.check["facets"] if rule.check else []
         for fk in rule.facets + [x for x in extra if x not in rule.facets]:
             defs = [(c, f) for c in classes for f in shapes.all_facets(c) if f.key == fk]
             if not defs:
@@ -838,6 +845,16 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
         if (combine_by in ("sum", "max", "min", "spacing") and kind != "number"
                 or combine_by in ("intersection", "union") and kind != "terms"):
             raise ShapeError(f"compatibility.{key}: atlas:combineBy does not fit a {kind} characteristic")
+        check = None
+        check_facets = sorted(o.value for o in r.objs(prop, ATLAS + "checkFacet") if isinstance(o, ox.Literal))
+        if check_facets:
+            if linked_class or any(fk not in known for fk in check_facets):
+                raise ShapeError(f"compatibility.{key}: atlas:checkFacet must name facets of the {applies} classes")
+            check = {"facets": check_facets,
+                     "ignore": sorted((_term(o) for o in r.objs(prop, ATLAS + "checkIgnore")), key=str),
+                     "message": r.label(prop, ATLAS + "checkMessage")}
+        elif r.one(prop, ATLAS + "checkIgnore") is not None or r.one(prop, ATLAS + "checkMessage") is not None:
+            raise ShapeError(f"compatibility.{key}: atlas:checkIgnore and atlas:checkMessage need atlas:checkFacet")
         section_facets = []
         if applies == "track" and not linked_class:
             on_section = facet_keys([section_class])
@@ -858,6 +875,7 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             length_from=r.lit(prop, ATLAS + "lengthFrom"), any_of=r.lit(prop, ATLAS + "anyOf"),
             all_of=r.lit(prop, ATLAS + "allOf"),
             unknown_values=sorted((_term(o) for o in r.objs(prop, ATLAS + "unknownValue")), key=str),
+            check=check,
             source=rule_turtle(st, node, prop)))
     by_rule = {x.key: x for x in rules}
     for x in rules:

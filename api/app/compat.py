@@ -230,6 +230,25 @@ def _record_row_ok(rule: dict, by_key: dict[str, dict], profile: dict[str, Any],
     return (" AND ".join(conds) or "true"), params
 
 
+def check_hits(rule: dict, facets: dict[str, list]) -> list:
+    """The track's values on the facets of the rule's specific check (atlas:checkFacet), other
+    than the atlas:checkIgnore values: any of them makes a compatible track unknown."""
+    chk = rule.get("check")
+    if not chk:
+        return []
+    ignore = {json.dumps(x) for x in chk.get("ignore") or []}
+    return [v for fk in chk["facets"] for v in facets.get(fk) or [] if json.dumps(v) not in ignore]
+
+
+def check_message(rule: dict, hits: list, labels: dict[str, str] | None = None) -> str:
+    """The specific check's message, {check} replaced by the values that call for it."""
+    labels = labels or {}
+    shown = _join([labels.get(v) or (_local_name(v) if v.startswith("http") else v) if isinstance(v, str) else str(v)
+                   for v in dict.fromkeys(hits)])
+    msg = (rule.get("check") or {}).get("message") or "Specific check needed ({check})"
+    return msg.replace("{check}", shown)
+
+
 def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Check], list[str]]:
     """SQL CASE expressions (0/1/2) for the filled characteristics, and the ignored keys.
     Track checks read the track as alias f (and its section as s), section checks the
@@ -327,6 +346,14 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Ch
         head_p = own_p + missing_p
 
         def add(sql: str, params: list) -> None:
+            chk = r.get("check")
+            if chk and not r.get("linked_class"):
+                # a specific check (atlas:checkFacet): a value there makes a compatible track unknown
+                cv, cp = _pooled(chk["facets"], alias, set())
+                hit = (f"EXISTS (SELECT 1 FROM jsonb_array_elements({cv}) e(v) "
+                       f"WHERE NOT %s::jsonb @> jsonb_build_array(e.v))")
+                sql = f"CASE WHEN ({sql}) = {OK} AND {hit} THEN {UNKNOWN} ELSE ({sql}) END"
+                params = params + cp + [json.dumps(chk.get("ignore") or [])] + params
             checks.append(Check(key, r["applies_to"], sql, params, bypass, values_sql, values_p))
 
         if c == "requires":
@@ -669,6 +696,16 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         say("alsoFits", f"A vehicle with {_quote(labels.get(a) or _local_name(a))} also fits "
                         f"{', '.join(more[:-1]) + ' and ' + more[-1] if len(more) > 1 else more[0]}.")
 
+    # a specific check (e.g. structure check locations)
+    chk = rule.get("check")
+    if chk:
+        cf = _join([_quote(flabel.get(x, x)) for x in chk["facets"]], "or")
+        ign = [labels.get(v) or _local_name(v) if isinstance(v, str) else ("true" if v is True else "false" if v is False
+               else str(v)) for v in chk.get("ignore") or []]
+        but = f" other than {_join([_quote(x) for x in ign], 'or')}" if ign else ""
+        say("check", f"A {where} with a value for {cf}{but} needs a specific check: it is unknown where it would "
+                     f"be compatible, and the detail says why.")
+
     # a record filter (e.g. the load capability speed)
     rf = rule.get("record_filter")
     if rf:
@@ -943,6 +980,9 @@ def check_note(rule: dict, row: dict, profile: dict[str, Any], vals: list, raw: 
     under conditions."""
     c = rule["constraint"]
     facets, sec = row.get("facets") or {}, row.get("section_facets") or {}
+    hits = check_hits(rule, facets)
+    if hits and raw != FAIL:
+        return check_message(rule, hits)
     if c == "brakingDistance":
         b = rule["braking"]
         if any(True in (facets.get(fk) or []) for fk in b.get("caveat_facets") or []):

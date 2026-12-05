@@ -55,8 +55,6 @@ EXPECTED = {
     ("safeConsistLength", "implied"): ([], [_imp(f, SCL + "00") for f in ETCS_NONE]),
     # #161: no freight length limit in RINF does not limit a freight train
     ("trainLength", "missing_reason"): (None, "RINF publishes no freight length limit here"),
-    # #164: the braking distance's caveat became a specific check (rr:checkPath, see GAPS)
-    ("brakingDeceleration", "braking.caveat_facets"): (["hasAdditionalBrakingInformation"], []),
     # The longest response time of the train's vehicles counts (Atlas: the shortest, by default)
     ("brakeResponseTime", "combine_by"): (None, "max"),
 }
@@ -68,16 +66,11 @@ SHARED_ONLY = {"contactStripMaterial", "eddyCurrentBrakePrevention", "magneticBr
 # rr: terms Atlas's evaluator cannot do yet, left out of the generated shape (shared_rules.gaps).
 # Each needs Atlas code before Atlas reads rules.ttl at run time (rinf-atlas#176).
 GAPS = {
-    "axleLoad": ["checkMessage", "checkPath"],
-    "brakingDeceleration": ["checkIgnore", "checkMessage", "checkPath", "gradientPath"],
+    "brakingDeceleration": ["gradientPath"],
     "eddyCurrentBrake": ["technicalUnless"],
-    "gaugingProfile": ["checkMessage", "checkPath"],
-    "lineCategory": ["checkMessage", "checkPath"],
     "magneticBrake": ["technicalUnless"],
-    "massPerMetre": ["checkMessage", "checkPath"],
     "regenerativeBrake": ["technicalUnless"],
     "service": ["input with choices"],
-    "trainDetectionSystemType": ["checkIgnore", "checkMessage", "checkPath"],
     "trainLength": ["notApplicableReason", "notApplicableWhen", "whenMissing"],
 }
 

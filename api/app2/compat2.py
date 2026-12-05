@@ -30,7 +30,7 @@ import sys
 import threading
 import time
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 from app import compat as cx
@@ -361,6 +361,7 @@ def _rule_keys(r: dict, by_key: dict[str, dict]) -> set[str]:
     keys = set(r["facets"]) | set(r.get("section_facets") or [])
     b = r.get("braking") or {}
     keys |= set(b.get("speed_facets") or []) | set(b.get("caveat_facets") or [])
+    keys |= set((r.get("check") or {}).get("facets") or [])
     if r.get("record_filter"):
         keys.add(r["record_filter"]["facet"])
     keys |= set(_caps(r))
@@ -597,8 +598,28 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
             continue
         if cx.is_empty(v):
             continue
-        checks.append(_compile_rule(r, v, profile, by_key, allowed))
+        c = _compile_rule(r, v, profile, by_key, allowed)
+        if c is not None and r.get("check") and not r.get("linked_class"):
+            c = _with_check(c, r)
+        checks.append(c)
     return [c for c in checks if c is not None], ignored
+
+
+def _with_check(c: PyCheck, r: dict) -> PyCheck:
+    """A specific check (atlas:checkFacet): a track with a value there is unknown where it
+    would be compatible, and the detail gives the rule's message."""
+    run, note = c.run, c.note
+
+    def checked(x: Feat) -> tuple[int, list | None]:
+        raw, other = run(x)
+        return (UNKNOWN, other) if raw == OK and cx.check_hits(r, x.facets) else (raw, other)
+
+    def why(x: Feat) -> str | None:
+        hits = cx.check_hits(r, x.facets)
+        if hits and run(x)[0] != FAIL:
+            return cx.check_message(r, hits)
+        return note(x) if note else None
+    return replace(c, run=checked, note=why)
 
 
 def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -> PyCheck:
@@ -1002,7 +1023,7 @@ RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatyp
                "when_missing", "none_value", "none_from", "missing_reason", "without_value", "without_label",
                "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
                "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of",
-               "aliases", "also_fits", "all_of", "unknown_values")
+               "aliases", "also_fits", "all_of", "unknown_values", "check")
 
 
 @router.get("/api/compatibility/rules")
