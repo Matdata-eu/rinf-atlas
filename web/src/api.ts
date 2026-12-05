@@ -7,6 +7,8 @@ export interface Env {
   describe_url?: string | null;
   /** 2.0: TripleTrail's map API for this environment (tt.ts answers facets, search, tiles and the legend). */
   tripletrail?: string | null;
+  /** RINF Routing's base URL, for "Open in RINF Routing" from the vehicle check (#211); null = no link. */
+  routing_url?: string | null;
 }
 
 export interface ClassMeta {
@@ -556,6 +558,11 @@ export function fullDescribeUrl(env: string, iri: string): string | null {
   const t = envList.find((e) => e.key === env)?.describe_url;
   if (!t || !iri) return null;
   return t.replaceAll('{iri}', encodeURIComponent(iri)).replaceAll('{env}', encodeURIComponent(env));
+}
+
+/** RINF Routing's base URL for an environment, or null when the deployment sets none (#211). */
+export function routingBase(env: string): string | null {
+  return envList.find((e) => e.key === env)?.routing_url || null;
 }
 
 export const api = {

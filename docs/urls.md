@@ -158,6 +158,25 @@ Without one, the link opens TripleTrail's own describe page of the resource
 (`/tt/{env}/describe?iri={iri}`, which reads rinf-describe's shapes);
 `ATLAS_DESCRIBE_URL=none` hides it.
 
+The vehicle check links the checked vehicle, or train, to
+[RINF Routing](https://github.com/Matdata-eu/rinf-routing)'s network view,
+where it shows where the train may run on the whole network. The deployment
+sets RINF Routing's address with `ATLAS_ROUTING_URL` (or `routing_url` per
+environment); without one there is no link. **Open in RINF Routing** opens
+
+```
+https://routing.example.org/#screen=network&env=prod&trn=<name>&train=<train>
+```
+
+in RINF Routing's own link format (its `docs/urls.md`, "The train"): the
+vehicle profiles with their values under the rule keys both apps share,
+ERATV type ids for profiles loaded from ERATV, the train's groups with their
+count and roles (leading cab, pantograph up), deflated and base64url after a
+version byte. Atlas's own option IRIs (`atlas:BrakeEmergencyOnly`, …) go back
+to the rules' (`rr:…`). Longer than 6,000 characters, the ERATV ids are left
+out; still longer, the link names the train only. The train travels in the
+fragment, so it never reaches a server.
+
 ## History
 
 - **Push.** A new history entry is added for navigation, so Back undoes it.

@@ -1,0 +1,46 @@
+{
+ "source": "Written by RINF Routing's encodeTrain (web/src/state/train-link.ts, rinf-routing 445edc3); decoded is what its decodeTrain reads back. Used by routing-link.spec.ts.",
+ "link": "AU2Q3WrDMAyFX6Vot3Ztt12hvhz7YVAYtLsrobiO5pi6SqY4aUvJu490DHajg0D6dI5u0IPd3SCBhdf1--ZzspDeMQhAsGCMNLO51FobqeW9agMCLmBvcK4Q0xbzm-sCgt1BlXNjlSpddlPsuG5GUavFSvmaPDa5VVSfIrkkMzt_lGHcbNVcQyHg5C7bBrEEa5Z6bANhjv6J3fE__TyP5bTmoDjSl-S6y5GCovbhPvhyQg5I_vpB6TpSGct1DFVuN_jdRR7xmTscBvGb-ZljHylMMruYkP-yJaSQK7Cz5fRxGAoB4f6lHqwWQGBnAng0ldCVkcLeuwMIaBzlOrBrqj272GIJxXinB2uGYvgB",
+ "decoded": {
+  "id": "x",
+  "label": "Atlas test EMU",
+  "vehicles": [
+   {
+    "id": "v1",
+    "label": "FLIRT 4-car",
+    "eratv": "11-123-0001-0-001-001",
+    "values": {
+     "wheelSetGauge": [
+      "http://data.europa.eu/949/concepts/nominal-track-gauges/30"
+     ],
+     "maxSpeed": 160,
+     "magneticBrake": [
+      "http://w3id.org/rinf-routing/ns#BrakeEmergencyOnly"
+     ],
+     "redLightsRequired": true
+    }
+   },
+   {
+    "id": "v2",
+    "label": "Driving trailer",
+    "values": {
+     "length": 26.5
+    }
+   }
+  ],
+  "groups": [
+   {
+    "vehicle": "v1",
+    "count": 2,
+    "roles": [
+     "leading_cab",
+     "pantograph_raised"
+    ]
+   },
+   {
+    "vehicle": "v2",
+    "count": 1
+   }
+  ]
+ }
+}
