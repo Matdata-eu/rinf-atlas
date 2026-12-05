@@ -21,6 +21,8 @@
 # describe_url:  optional; where this environment's "Full describe" links point,
 #                with {iri} and {env} filled in. Overrides ATLAS_DESCRIBE_URL;
 #                an empty value hides the link for this environment only.
+# routing_url:   optional; RINF Routing's address for this environment's "Open in
+#                RINF Routing" link. Overrides ATLAS_ROUTING_URL; empty hides it.
 # quality:       optional; overrides keys of the global `quality:` block below
 #                for this environment, e.g. {shapes_tag: v3.3.4, max_triples: 20000000}.
 #

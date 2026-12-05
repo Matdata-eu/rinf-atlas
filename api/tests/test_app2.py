@@ -91,6 +91,17 @@ def test_health_and_envs(client):
     assert client.get("/api/health").json() == {"ok": True}
     env = client.get("/api/envs").json()[0]
     assert (env["key"], env["describe_url"], env["tripletrail"]) == ("prod", "/tt/{env}/describe?iri={iri}", "/tt/prod")
+    assert env["routing_url"] is None  # no "Open in RINF Routing" link until ATLAS_ROUTING_URL is set
+
+
+def test_routing_url(monkeypatch):
+    import app2.main as m
+
+    monkeypatch.setattr(m, "ROUTING_URL", "https://routing.example.org/")
+    assert m.routing_url({}) == "https://routing.example.org/"
+    assert m.routing_url({"routing_url": ""}) is None  # hidden for this environment only
+    assert m.routing_url({"routing_url": "https://uat.routing.example.org"}) == "https://uat.routing.example.org"
+    assert m.routing_url({"routing_url": "javascript:alert(1)"}) is None
 
 
 def test_meta_from_the_published_defs_and_tripletrail(client):

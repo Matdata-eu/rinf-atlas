@@ -9,6 +9,8 @@ export interface VehicleProfile {
   note?: string;
   /** One of the shipped, illustrative examples (may be edited like any other). */
   example?: boolean;
+  /** The ERATV type id, for a profile loaded from ERATV (it travels in "Open in RINF Routing"). */
+  eratv?: string;
   values: VehicleValues;
 }
 
@@ -259,6 +261,7 @@ function clean(p: unknown): VehicleProfile | null {
   return {
     id: typeof o.id === 'string' && o.id ? o.id : newId(), name: o.name.slice(0, 200),
     note: typeof o.note === 'string' ? o.note.slice(0, 2000) : undefined, example: o.example === true || undefined,
+    ...(typeof o.eratv === 'string' && /^[0-9A-Za-z][0-9A-Za-z-]{2,38}$/.test(o.eratv) ? { eratv: o.eratv } : {}),
     values: cleanValues(o.values),
   };
 }
@@ -297,7 +300,7 @@ export function filledValues(p: { values: VehicleValues } | undefined): VehicleV
 export function toJson(profiles: VehicleProfile[], trains: TrainProfile[] = []): string {
   return JSON.stringify({
     format: JSON_FORMAT, version: trains.length ? 2 : 1, exported: new Date().toISOString(),
-    profiles: profiles.map(({ id, name, note, values }) => ({ id, name, note, values: filledValues({ values }) })),
+    profiles: profiles.map(({ id, name, note, eratv, values }) => ({ id, name, note, eratv, values: filledValues({ values }) })),
     ...(trains.length ? {
       trains: trains.map(({ id, name, note, groups, values }) => ({ id, name, note, groups, values: filledValues({ values }) })),
     } : {}),
@@ -603,7 +606,7 @@ export function eratvProfiles(t: EratvType, rules: CompatRule[]): EratvConfigura
     ].join('\n');
     return {
       label: cfgLabel || 'all configurations',
-      profile: { id: newId(), name: all.length > 1 && cfgLabel ? `${name} · ${cfgLabel}` : name, note, values },
+      profile: { id: newId(), name: all.length > 1 && cfgLabel ? `${name} · ${cfgLabel}` : name, note, eratv: t.typeId, values },
     };
   });
 }

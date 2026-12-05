@@ -275,6 +275,7 @@ default).
 | `ATLAS_ERATV_CONTACT` | empty | an e-mail or URL for the User-Agent of those requests |
 | `ATLAS_SHACL_REPORT_URL` | `https://shacl-report.matdata.eu/` | shacl-report instance the UI links to (empty = no link) |
 | `ATLAS_DESCRIBE_URL` | TripleTrail's describe | "Full describe" link template, e.g. `https://describe.example.org/describe?uri={iri}&env={env}` for [RINF Describe](https://github.com/Matdata-eu/rinf-describe); `none` hides the link; `describe_url` in `environments.yaml` overrides it per environment ([docs/urls.md](docs/urls.md#outgoing-links)) |
+| `ATLAS_ROUTING_URL` | empty | [RINF Routing](https://github.com/Matdata-eu/rinf-routing)'s address: the vehicle check then links the vehicle or train to RINF Routing's network view; empty = no link; `routing_url` in `environments.yaml` overrides it per environment ([docs/urls.md](docs/urls.md#outgoing-links)) |
 | `ATLAS_LAYER_*` | | keys of the extra map layers ([docs/layers.md](docs/layers.md)) |
 | `ATLAS_IMAGE`, `ATLAS_VERSION` | `ghcr.io/matdata-eu/rinf-atlas`, `latest` (the newest release) | published images to run; `edge` follows main |
 

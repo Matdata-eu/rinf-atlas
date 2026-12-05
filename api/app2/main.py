@@ -45,6 +45,9 @@ TT_PUBLIC = os.environ.get("ATLAS_TRIPLETRAIL_PUBLIC_URL", "/tt").rstrip("/")
 # Empty (as in 1.x's .env.example) keeps TripleTrail's; `none` hides the link.
 _describe = os.environ.get("ATLAS_DESCRIBE_URL", "").strip() or TT_PUBLIC + "/{env}/describe?iri={iri}"
 DESCRIBE_URL = None if _describe.lower() == "none" else _describe
+# RINF Routing's base URL, for "Open in RINF Routing" from the vehicle check (rinf-atlas#211);
+# empty: no link, so nothing points at a host that is not live yet.
+ROUTING_URL = os.environ.get("ATLAS_ROUTING_URL", "").strip() or None
 
 ATLAS = "https://rinf-atlas.matdata.eu/ns#"
 SH = "http://www.w3.org/ns/shacl#"
@@ -287,10 +290,17 @@ def describe_url(e: dict) -> str | None:
     return DESCRIBE_URL
 
 
+def routing_url(e: dict) -> str | None:
+    """RINF Routing's base URL for an environment: its own routing_url, else ATLAS_ROUTING_URL;
+    only http(s), since the browser puts it in an href."""
+    url = (e["routing_url"] or "").strip() if "routing_url" in e else ROUTING_URL
+    return url if url and re.match(r"^https?://", url, re.I) else None
+
+
 @app.get("/api/envs")
 def envs():
     return [{"key": k, "label": e.get("label", k.upper()), "sparql": e["sparql"],
-             "portal": e.get("portal"), "describe_url": describe_url(e), "default": bool(e.get("default")),
+             "portal": e.get("portal"), "describe_url": describe_url(e), "routing_url": routing_url(e), "default": bool(e.get("default")),
              "tripletrail": f"{TT_PUBLIC}/{k}"}
             for k, e in _envs.items()]
 

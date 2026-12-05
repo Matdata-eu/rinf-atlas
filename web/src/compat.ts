@@ -8,9 +8,10 @@
 import type * as maplibregl from 'maplibre-gl';
 import type { ExpressionSpecification, FilterSpecification, MapGeoJSONFeature } from 'maplibre-gl';
 import {
-  api, isAbort, type CompatCheck, type CompatColour, type CompatCombined, type CompatExplain, type CompatInput,
+  api, isAbort, routingBase, type CompatCheck, type CompatColour, type CompatCombined, type CompatExplain, type CompatInput,
   type CompatResponse, type CompatRule, type CompatRules, type Feature, type TermCount, type TermValue, type VehicleValues,
 } from './api';
+import { routingLink } from './routing-link';
 import {
   acceptDisclaimer, COMPAT_DISCLAIMER, COMPAT_DISCLAIMER_SHORT, COMPAT_DISCLAIMER_TITLE, disclaimerAccepted,
 } from './disclaimer';
@@ -752,8 +753,31 @@ function renderStatus() {
         h('span', { class: 'lbl' }, h('strong', {}, SOME_TEXT), h('small', { class: 'muted' }, ` · ${SOME_HELP}`)),
         h('span', { class: 'count' }, fmt.format(result.some_tracks_count))) : null));
     if (result?.ignored.length) parts.push(h('p', { class: 'muted small' }, `Not checked (no rule): ${result.ignored.join(', ')}`));
+    const toRouting = routingLinkEl();
+    if (toRouting) parts.push(toRouting);
   }
   statusEl.replaceChildren(...parts);
+}
+
+/** "Open in RINF Routing" (#211): where this vehicle or train may run on the whole network, in
+ *  RINF Routing's network view, on the same environment. Only when the deployment names RINF
+ *  Routing's address (ATLAS_ROUTING_URL), so nothing points at a host that is not live. */
+function routingLinkEl(): HTMLElement | null {
+  const env = store.get().env;
+  const base = routingBase(env);
+  const t = activeTrain();
+  const p = active();
+  if (!base || !env || (trainMode() ? !t : !p)) return null;
+  const a = h('a', { class: 'compat-routing', target: '_blank', rel: 'noopener' },
+    'Open in RINF Routing', h('span', { class: 'sr-only' }, ' (opens in a new tab)'));
+  const row = h('p', { class: 'small', hidden: true }, a, h('span', { class: 'muted' }, ' · where it may run on the whole network'));
+  const what = trainMode() && t ? { train: t, profiles: saved.profiles } : { profile: p! };
+  void routingLink(base, env, checkName(), what).then((href) => {
+    if (!href) return;
+    a.setAttribute('href', href);
+    row.hidden = false;
+  });
+  return row;
 }
 
 function renderEditorHeads() {
