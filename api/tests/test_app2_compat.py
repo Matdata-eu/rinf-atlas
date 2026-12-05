@@ -619,6 +619,25 @@ def test_a_specific_check_turns_a_pass_into_unknown():
     assert "needs a specific check" in next(s["text"] for s in steps if s["topic"] == "check")
 
 
+def test_a_section_where_only_some_tracks_pass(client):
+    """rinf-atlas#165: S1 is green through T1, but T2 has no contact line. The section keeps its
+    best track's colour and says that only some tracks have it, and the colour of the worst (unknown
+    since the shared rules: a track without a value is unknown, #196)."""
+    j = client.post("/api/compatibility", json={"env": "prod", "profile": {"energySupplySystem": [AC25]}}).json()
+    assert "http://ex/S1" in j["green"]
+    assert j["some_tracks"] == {"yellow": ["http://ex/S1"]} and j["some_tracks_count"] == 1
+    e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1",
+                                                        "profile": {"energySupplySystem": [AC25]}}).json()
+    assert e["status"] == "green"
+    assert e["some_tracks"] == {"worst": "yellow", "tracks": 2, "with_status": 1}
+    # the same gauge on both tracks: every track has the section's status
+    j = client.post("/api/compatibility", json={"env": "prod", "profile": {"wheelSetGauge": [STD]}}).json()
+    assert j["some_tracks"] == {} and j["some_tracks_count"] == 0
+    e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1",
+                                                        "profile": {"wheelSetGauge": [STD]}}).json()
+    assert "some_tracks" not in e
+
+
 def test_a_brake_failure_is_technical_unless_the_train_can_switch_it_off():
     """rr:technicalUnless in rinf-routing (atlas:technicalUnless, #184)."""
     from app import compat as cx

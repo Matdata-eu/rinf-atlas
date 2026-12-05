@@ -813,6 +813,8 @@ a.btn { color: inherit; text-decoration: none; } /* links that act as buttons lo
 .compat-rows .lbl { white-space: normal; }
 .compat-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 20%); vertical-align: -1px; }
 .compat-swatch.big { width: 18px; height: 18px; border-radius: 4px; margin-top: 2px; }
+.compat-swatch.compat-some { background: repeating-linear-gradient(135deg, #12b76a 0 3px, #e5484d 3px 6px); }
+.compat-some-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; margin: 8px 0; }
 .compat-help { margin: 6px 0 2px; }
 .compat-help summary { cursor: pointer; color: var(--accent); }
 .compat-help p { margin: 6px 0; }

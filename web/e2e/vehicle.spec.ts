@@ -23,7 +23,7 @@ test('vehicle check colours the sections of line by their IRIs', async ({ page, 
   await openApp(page);
   const panel = await openCheck(page);
   const legend = page.getByRole('region', { name: 'Vehicle compatibility legend' });
-  const counts = async () => (await legend.locator('.compat-rows .count').allInnerTexts()).map(Number);
+  const counts = async () => (await legend.locator('.compat-rows li:not(.compat-some-row) .count').allInnerTexts()).map(Number);
 
   // An Iberian-gauge train fits none of the standard-gauge sample.
   const profiles = panel.getByLabel('Vehicle profile');
