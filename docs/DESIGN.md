@@ -164,7 +164,10 @@ PostGIS is read.
   the generated shape leaves out (`GAPS`: specific checks, a failure that is
   technical unless the brake can be switched off, the train's service, the
   gradient in the braking distance). Each gap needs Atlas code before the
-  switch. Until the switch, `shapes/compatibility.ttl`
+  switch. `ATLAS_SHARED_RULES=/app/third_party/rinf-routing` makes the worker
+  install a copy of `shapes/` whose compatibility.ttl is generated from the
+  vendored rules (`shared_rules.shapes_with_shared_rules`), for trying the
+  switch. Until the switch is the default, `shapes/compatibility.ttl`
   stays the rule file Atlas loads.
 - The worker validates the rules against the facet shapes (`atlas
   check-shapes` lists them) and publishes them as JSON in `compat_def`; rule
