@@ -315,19 +315,32 @@ def test_combine(client):
     assert j["profile"]["maxSpeed"] == 120 and j["green"] == ["http://ex/S1"]
 
 
-def test_braked_mass_percentage_of_a_train():
-    """rr:BrakedMassPercentage (rinf-routing#349): Σ braked mass / Σ mass, empty unless every
-    vehicle has both values; an entered value wins."""
+def test_entered_stopping_distance():
+    """rinf-routing#349 (architect): the operator's own stopping distance and the speed it is from
+    come before the declared one, with its conditions, and count only where the train runs at
+    that speed or slower; one value alone is refused."""
     from app import compat as cx
+    from app2 import compat2 as c2
     rules = _defs()["compat"]["rules"]
-    loco = {"count": 1, "values": {"brakedMass": 140, "brakedMassPercentage": 68}}
-    wagon = {"count": 10, "values": {"brakedMass": 58.5, "brakedMassPercentage": 65}}
-    profile, _ = cx.combine(rules, cx.Train(vehicles=[loco, wagon]))
-    assert profile["brakedMassPercentage"] == 65.6 and profile["brakedMass"] == 725
-    profile, _ = cx.combine(rules, cx.Train(vehicles=[loco, {"values": {"brakedMassPercentage": 100}}]))
-    assert "brakedMassPercentage" not in profile
-    profile, _ = cx.combine(rules, cx.Train(vehicles=[loco], values={"brakedMassPercentage": 80}))
-    assert profile["brakedMassPercentage"] == 80
+    by = {r["key"]: r for r in rules}
+    assert by["brakingDeceleration"]["braking"]["stopping_from"] == "stoppingDistance"
+    assert by["brakingDeceleration"]["braking"]["stopping_speed_from"] == "stoppingDistanceSpeed"
+
+    def run(profile, facets):
+        checks, _ = c2.compile_profile(rules, profile)
+        # the rule's own result: a fail stays a fail here, whatever its category
+        return {c.key: c.run(c2.Feat(facets, {}, {}))[0] for c in checks}["brakingDeceleration"]
+
+    f = {"maximumBrakingDistance": [1000], "maximumPermittedSpeed": [160]}
+    at = {"maxSpeed": 160, "emergencyStoppingDistance": 950}
+    assert run({**at, "stoppingDistance": 1100, "stoppingDistanceSpeed": 160}, f) == cx.FAIL
+    assert run({**at, "stoppingDistance": 900, "stoppingDistanceSpeed": 200}, f) == cx.OK
+    assert run({**at, "stoppingDistance": 500, "stoppingDistanceSpeed": 100}, f) == cx.UNKNOWN
+    with pytest.raises(cx.ProfileError, match="needs both"):
+        run({**at, "stoppingDistance": 900}, f)
+    note = cx.check_note(by["brakingDeceleration"], {"facets": f},
+                         {**at, "stoppingDistance": 500, "stoppingDistanceSpeed": 100}, [1000], 1, by)
+    assert "Entered stopping distance from 100 km/h: 500 m" in note and "runs up to 160 km/h" in note
 
 
 # ---------- the evaluator on its own (compile_profile) ----------
@@ -451,7 +464,7 @@ def test_declared_stopping_distance():
     # without the maximum speed: the deceleration, as before
     assert run({"brakingDeceleration": 1.0, "emergencyStoppingDistance": 950}, f) == cx.FAIL
     note = cx.check_note(by["brakingDeceleration"], {"facets": slow}, fast, [500], 1, by)
-    assert "no stopping distance is declared for that speed" in note
+    assert "the stopping distance is not given for that speed" in note
     assert cx.check_note(by["brakingDeceleration"], {"facets": f}, {**at, "emergencyStoppingDistance": 950}, [1000], 0, by) \
         == "Declared emergency stopping distance from 160 km/h: 950 m: compatible"
 

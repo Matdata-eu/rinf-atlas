@@ -36,8 +36,7 @@ _SCOPE = {
     RR + "TailVehicle": ATLAS + "TailVehicle",
     RR + "WholeTrain": ATLAS + "Train",
 }
-_RR_ATLAS = {RR + n: ATLAS + n for n in ("Sum", "Max", "Min", "Intersection", "Union", "All", "PantographSpacing",
-                                                "BrakedMassPercentage")}
+_RR_ATLAS = {RR + n: ATLAS + n for n in ("Sum", "Max", "Min", "Intersection", "Union", "All", "PantographSpacing")}
 # rr:unit (as the vehicle editor shows it) -> Atlas's unit codes (QUDT)
 _UNITS = {"m": "M", "mm": "MilliM", "t": "TONNE", "t/m": "TONNE-PER-M", "km/h": "KiloM-PER-HR", "m/s²": "M-PER-SEC2",
           "A": "A", "s": "SEC"}
@@ -255,8 +254,7 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
             put(ATLAS + "combineBy", f"<{_RR_ATLAS[cb.value]}>")
         if SH + "datatype" not in p and _numeric(p):
             put(SH + "datatype", f"<{XSD}double>")  # Atlas reads a number without one as a double
-        for src, dst in ((RR + "vehicleDefault", ATLAS + "vehicleDefault"), (RR + "lengthFrom", ATLAS + "lengthFrom"),
-                         (RR + "brakedMassFrom", ATLAS + "brakedMassFrom")):
+        for src, dst in ((RR + "vehicleDefault", ATLAS + "vehicleDefault"), (RR + "lengthFrom", ATLAS + "lengthFrom")):
             if (v := r.one(n, src)) is not None:
                 put(dst, _t(v))
         for src, dst in ((RR + "anyOf", ATLAS + "anyOf"), (RR + "allOf", ATLAS + "allOf")):
@@ -361,6 +359,11 @@ def _compared(rr: _Rules, n, put, tracks: _Facets, shapes, class_of: dict, what:
             put(ATLAS + "responseFrom", _lit(r.lit(src, RR + "key")))
         if (src := r.one(braking, RR + "declaredFrom")) is not None:
             put(ATLAS + "declaredFrom", _lit(r.lit(src, RR + "key")))
+        # the operator's own stopping distance and the speed it is from (rinf-routing#349)
+        if (src := r.one(braking, RR + "stoppingDistanceFrom")) is not None:
+            put(ATLAS + "stoppingDistanceFrom", _lit(r.lit(src, RR + "key")))
+        if (src := r.one(braking, RR + "stoppingSpeedFrom")) is not None:
+            put(ATLAS + "stoppingSpeedFrom", _lit(r.lit(src, RR + "key")))
         if (rd := r.one(braking, RR + "responseDefault")) is not None:
             put(ATLAS + "responseDefault", _t(rd))
     elif r.lit(n, RR + "requires") == "true":

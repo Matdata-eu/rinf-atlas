@@ -692,7 +692,7 @@ rule:maxSpeed a rr:Input ;
 # the planner's evaluator only). An estimate (rinf-atlas#164): a pass is "on this estimate".
 rule:brakingDeceleration a compat:Rule ;
     rdfs:label "Braking distance"@en ;
-    rdfs:comment "The train's braking distance, from the line speed or its own maximum speed if lower, does not exceed the track's maximum braking distance. It comes from the train's declared emergency stopping distance when every vehicle has one, else from its mean braking deceleration (m/s², entered for the whole train)."@en ;
+    rdfs:comment "The train's braking distance, from the line speed or its own maximum speed if lower, does not exceed the track's maximum braking distance. It comes from the stopping distance entered for the train, else its declared emergency stopping distance when every vehicle has one, else its mean braking deceleration (m/s², entered for the whole train)."@en ;
     rr:key "brakingDeceleration" ;
     rr:order 210 ;
     rr:unit "m/s²" ;
@@ -714,6 +714,10 @@ rule:brakingDeceleration a compat:Rule ;
         # the train's declared emergency stopping distance from its maximum speed (ERATV 4.7.5),
         # used before the mean deceleration when the train has it (#316)
         rr:declaredFrom rule:emergencyStoppingDistance ;
+        # the operator's own stopping distance and the speed it is from, before the declared one
+        # (#349)
+        rr:stoppingDistanceFrom rule:stoppingDistance ;
+        rr:stoppingSpeedFrom rule:stoppingDistanceSpeed ;
         # RINF 1.1.1.1.3.6: the steepest gradient lowers the deceleration by g·i/1000
         rr:gradientPath era:gradientProfile ;
     ] ;
@@ -731,9 +735,8 @@ rule:brakingDeceleration a compat:Rule ;
 # An input: not checked on its own, read by the braking distance (rr:declaredFrom, #316).
 # ERATV 4.7.5 declares a stopping distance per load condition from the vehicle type's maximum
 # design speed (TSI LOC&PAS 4.2.4.5.2); a unit with several takes its longest. It counts only when
-# every vehicle declares one. Wagons rarely do, so a mixed freight train usually keeps the mean
-# deceleration, or is not checked without one; combining by braked-weight percentage (lambda)
-# is #349 (architect, PR 347).
+# every vehicle declares one. Wagons rarely do: such a train enters its own stopping distance
+# (stoppingDistance, #349), or keeps the mean deceleration, or is not checked.
 rule:emergencyStoppingDistance a rr:Input ;
     rdfs:label "Declared emergency stopping distance"@en ;
     rdfs:comment "The stopping distance (m) with the emergency brake from the train's maximum speed, as declared for its vehicle types (ERATV 4.7.5): the longest of its vehicles', counted only when every vehicle declares one, or entered for the train. Read by the braking distance before the mean deceleration."@en ;
@@ -747,48 +750,34 @@ rule:emergencyStoppingDistance a rr:Input ;
     rr:combineBy rr:Max ;
     rr:scope rr:AllVehicles .
 
-# Inputs for braked mass percentage (λ, #349). No rule reads them yet: the conversion from λ to a
-# stopping distance waits for a verified source (architect: no UIC 544-1 or Mindener formula
-# from memory). They show the train's λ in the vehicle editor and the planner's combined values.
-rule:brakedMass a rr:Input ;
-    rdfs:label "Braked mass"@en ;
-    rdfs:comment "The braked mass (t) of the train's vehicles (ERATV 4.7.6): their sum, each vehicle counted as often as it occurs, or entered for the train."@en ;
-    rr:key "brakedMass" ;
-    rr:order 216 ;
+# Inputs: the stopping distance from the operator's own brake calculation, entered for the
+# whole train with the speed it is from (#349, architect). Read by the braking distance before the
+# declared and the mean deceleration. Routing names no standard or formula for it: the operator's
+# own tool or table gives the number (Mathias: nothing from paid standards in the code).
+rule:stoppingDistance a rr:Input ;
+    rdfs:label "Stopping distance"@en ;
+    rdfs:comment "Enter the stopping distance from your own brake calculation (e.g. from the braked-weight percentage), with the speed it is from. It replaces the stopping distance declared for the vehicle types."@en ;
+    rr:key "stoppingDistance" ;
+    rr:order 213 ;
     rr:paramGroup "Speed and braking"@en ;
-    rr:unit "t" ;
+    rr:unit "m" ;
     rr:datatype xsd:double ;
     rr:group "speed" ;
-    compat:vehiclePath era:withBrakedMass ;
-    rr:combineBy rr:Sum ;
-    rr:scope rr:AllVehicles .
+    compat:vehiclePath rr:stoppingDistance ;  # entered: ERA has no vehicle type property for it
+    rr:combineBy rr:Max ;
+    rr:scope rr:WholeTrain .
 
-rule:brakedMassPercentage a rr:Input ;
-    rdfs:label "Braked mass percentage"@en ;
-    rdfs:comment "The train's braked mass percentage λ (%): its braked mass over its mass. Worked out from each vehicle's braked mass and percentage (ERATV 4.7.6), only when every vehicle has both, or entered for the train."@en ;
-    rr:key "brakedMassPercentage" ;
-    rr:order 217 ;
+rule:stoppingDistanceSpeed a rr:Input ;
+    rdfs:label "Stopping distance from speed"@en ;
+    rdfs:comment "The speed (km/h) the entered stopping distance is from. The distance is used only where the train runs at this speed or slower."@en ;
+    rr:key "stoppingDistanceSpeed" ;
+    rr:order 214 ;
     rr:paramGroup "Speed and braking"@en ;
-    rr:unit "%" ;
+    rr:unit "km/h" ;
     rr:datatype xsd:double ;
     rr:group "speed" ;
-    compat:vehiclePath era:withBrakedMassPercentage ;
-    rr:combineBy rr:BrakedMassPercentage ;
-    rr:brakedMassFrom "brakedMass" ;
-    rr:scope rr:AllVehicles .
-
-rule:brakePosition a rr:Input ;
-    rdfs:label "Brake position"@en ;
-    rdfs:comment "The train's brake position, entered for the whole train: G for goods trains (slower to apply), P for passenger and most freight, R for fast passenger trains."@en ;
-    rr:key "brakePosition" ;
-    rr:order 218 ;
-    rr:paramGroup "Speed and braking"@en ;
-    rr:group "speed" ;
-    compat:vehiclePath rr:brakePosition ;
-    rr:option [ rr:choice rr:BrakePositionG ; rdfs:label "G (goods)"@en ; sh:order 1 ] ,
-        [ rr:choice rr:BrakePositionP ; rdfs:label "P (passenger)"@en ; sh:order 2 ] ,
-        [ rr:choice rr:BrakePositionR ; rdfs:label "R (rapid)"@en ; sh:order 3 ] ;
-    rr:combineBy rr:Union ;
+    compat:vehiclePath rr:stoppingDistanceSpeed ;
+    rr:combineBy rr:Min ;
     rr:scope rr:WholeTrain .
 
 # An input: not checked on its own, read by the braking distance (rr:responseFrom).
