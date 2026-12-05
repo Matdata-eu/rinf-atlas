@@ -601,7 +601,7 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
             if not cx.is_empty(v):
                 cx._input_value(r, v)
             continue
-        if cx.is_empty(v):
+        if cx.is_empty(v) and not (r["constraint"] == "brakingDistance" and cx.declared_stop(r, profile)):
             continue
         if cx.not_applicable(r, profile):  # e.g. the freight length for a passenger train
             reason = r.get("not_applicable_reason") or "Not applicable to this train"
@@ -789,10 +789,11 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             return OK if all(oks) else UNKNOWN if any(oks) else FAIL
         return check(every)
     if c == "brakingDistance":
-        dec = cx._number(v, key)
-        if dec <= 0:
-            raise cx.ProfileError(f"{key}: the deceleration must be more than 0")
         b = r["braking"]
+        decl = cx.declared_stop(r, profile)  # the declared stopping distance comes first (rinf-routing#316)
+        dec = None if decl else cx._number(v, key)
+        if dec is not None and dec <= 0:
+            raise cx.ProfileError(f"{key}: the deceleration must be more than 0")
         sfb = (fb | set(b["speed_facets"])) if track else set()
         sv = profile.get(b["speed_from"]) if b.get("speed_from") else None
         svn = None if cx.is_empty(sv) else cx._number(sv, b["speed_from"])
@@ -806,8 +807,12 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             speed = min(svn, vmax if vmax is not None else math.inf) if svn is not None else vmax
             if speed is None or speed == math.inf:
                 return UNKNOWN
+            steep = cx.steepest_gradient(_pooled(x, b.get("gradient_facets") or [], set(), track))
+            if decl:
+                limits = [y for y in vals if _is_num(y)]
+                return cx.declared_outcome(decl, speed, steep, resp, min(limits))[0] if limits else OK
             # the steepest gradient lowers the deceleration (rr:gradientPath, #186)
-            d = cx.on_gradient(dec, cx.steepest_gradient(_pooled(x, b.get("gradient_facets") or [], set(), track)))
+            d = cx.on_gradient(dec, steep)
             if d <= 0:
                 return FAIL
             dist = cx.braking_distance(speed, d, resp)

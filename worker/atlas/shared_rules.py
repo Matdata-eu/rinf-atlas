@@ -17,6 +17,7 @@ so the SQL compiler, the API and the web keep working unchanged.
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 
@@ -166,14 +167,26 @@ _NOT_YET = {
 }
 
 
+# rr: terms of rules.ttl that only RINF Routing's planner reads (its finding categories,
+# mitigations and messages): Atlas has its own, so leaving them out is no gap.
+_PLANNER_ONLY = {RR + t for t in ("category", "derogable", "mitigation", "group", "messageWhenMissing")}
+
+# every rr: term this adapter maps, read from its own source: a term rules.ttl gains later and
+# nobody maps is a gap too, rather than left out without a word (rinf-atlas#197)
+_HANDLED = {RR + t for t in re.findall(r'RR \+ "(\w+)"', Path(__file__).read_text())} - set(_NOT_YET)
+
+
 def gaps(rules_ttl: str) -> dict[str, list[str]]:
-    """Per rule key, the rr: terms Atlas leaves out (_NOT_YET, also on the rule's braking node)."""
+    """Per rule key, the rr: terms Atlas leaves out: _NOT_YET, and any rr: term on the rule or
+    its braking node the adapter does not map."""
     rr = _Rules(rules_ttl)
     out: dict[str, list[str]] = {}
     for n in rr.rules():
         nodes = [n, *rr.r.objs(n, RR + "brakingDistance")]
         found = sorted({q.predicate.value.removeprefix(RR) for x in nodes
-                        for q in rr.st.quads_for_pattern(x, None, None) if q.predicate.value in _NOT_YET})
+                        for q in rr.st.quads_for_pattern(x, None, None)
+                        if q.predicate.value.startswith(RR)
+                        and q.predicate.value not in _HANDLED | _PLANNER_ONLY})
         if found:
             out[rr.key_of(n)] = found
     return out
@@ -343,6 +356,8 @@ def _compared(rr: _Rules, n, put, tracks: _Facets, shapes, class_of: dict, what:
             put(ATLAS + "gradientFacet", _lit(tracks.key(r.path(gp), what)))
         if (src := r.one(braking, RR + "responseFrom")) is not None:
             put(ATLAS + "responseFrom", _lit(r.lit(src, RR + "key")))
+        if (src := r.one(braking, RR + "declaredFrom")) is not None:
+            put(ATLAS + "declaredFrom", _lit(r.lit(src, RR + "key")))
         if (rd := r.one(braking, RR + "responseDefault")) is not None:
             put(ATLAS + "responseDefault", _t(rd))
     elif r.lit(n, RR + "requires") == "true":
