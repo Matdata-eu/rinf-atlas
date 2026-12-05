@@ -166,9 +166,6 @@ _NOT_YET = {
     RR + "notApplicableWhen": "the rule does not concern a train with this input value (rinf-atlas#161)",
     RR + "notApplicableReason": "the reason given with rr:notApplicableWhen (rinf-atlas#161)",
     RR + "whenMissing": "a track without a value makes the rule not applicable (rinf-atlas#161)",
-    RR + "checkPath": "a track value that turns a pass into a specific check (rinf-atlas#162)",
-    RR + "checkIgnore": "the rr:checkPath values that need no check (rinf-atlas#162)",
-    RR + "checkMessage": "the message of a specific check (rinf-atlas#162)",
     RR + "gradientPath": "the steepest gradient lowers the braking deceleration (rinf-atlas#164)",
     RR + "estimateWithout": "the rule's result is an estimate without the other rule's value (rinf-atlas#166)",
     RR + "estimateNote": "what rr:estimateWithout says (rinf-atlas#166)",
@@ -248,6 +245,14 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
             _compared(rr, n, put, tracks, shapes, class_of, what)
         else:
             _record(rr, n, own, fields, put, tracks, what)
+
+        # a specific check: a track value there turns a pass into "unknown" (rinf-atlas#183)
+        for cp in r.objs(n, RR + "checkPath"):
+            put(ATLAS + "checkFacet", _lit(tracks.key(r.path(cp), what)))
+        for ci in r.objs(n, RR + "checkIgnore"):
+            put(ATLAS + "checkIgnore", _t(ci))
+        if (cm := r.label(n, RR + "checkMessage")) is not None:
+            put(ATLAS + "checkMessage", _lit(cm))
 
         if (sc := r.one(n, RR + "scope")) is not None and _SCOPE.get(sc.value) not in (None, ATLAS + "AllVehicles"):
             put(ATLAS + "combineOver", f"<{_SCOPE[sc.value]}>")

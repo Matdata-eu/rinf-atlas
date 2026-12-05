@@ -382,7 +382,12 @@ def test_braking_distance():
     assert _run({"brakingDeceleration": 1.0}, f) == {"brakingDeceleration": 2}  # 1077 m
     assert _run({"brakingDeceleration": 1.1, "brakeResponseTime": 1}, f) == {"brakingDeceleration": 0}  # 942 m
     assert _run({"brakingDeceleration": 0.9, "maxSpeed": 120}, f) == {"brakingDeceleration": 0}
-    assert _run({"brakingDeceleration": 0.9}, {**f, "hasAdditionalBrakingInformation": [True]}) == {"brakingDeceleration": 1}
+    # more braking requirements: a specific check where it would pass; a failing train still fails
+    more = {**f, "hasAdditionalBrakingInformation": [True]}
+    assert _run({"brakingDeceleration": 0.9, "maxSpeed": 120}, more) == {"brakingDeceleration": 1}
+    assert _run({"brakingDeceleration": 0.9}, more) == {"brakingDeceleration": 2}
+    assert _run({"brakingDeceleration": 0.9, "maxSpeed": 120},
+                {**f, "hasAdditionalBrakingInformation": [False]}) == {"brakingDeceleration": 0}
     # the note: an estimate, and the speed at which the train meets the distance
     from app import compat as cx
     rules = {r["key"]: r for r in _defs()["compat"]["rules"]}
@@ -480,3 +485,25 @@ def test_a_saved_profile_with_an_old_value_still_runs():
     rules = _defs()["compat"]["rules"]
     train = cx.Train.model_validate({"vehicles": [{"values": {"safeConsistLength": [old]}}]})
     assert cx.combine(rules, train)[0]["safeConsistLength"] == [scl + "02"]
+
+
+def test_a_specific_check_turns_a_pass_into_unknown():
+    """rr:checkPath in rinf-routing (atlas:checkFacet, #183): structure check locations, gauging
+    check points, train detection specific checks; a fail stays a fail."""
+    from app import compat as cx
+    ga, gc = C + "gaugings/10", C + "gaugings/30"
+    assert _run({"gaugingProfile": [gc]}, {"gaugingProfile": [gc], "gaugingCheckLocation": ["223.224"]}) == \
+        {"gaugingProfile": 1}
+    assert _run({"gaugingProfile": [gc]}, {"gaugingProfile": [ga], "gaugingCheckLocation": ["223.224"]}) == \
+        {"gaugingProfile": 2}
+    tds = "trainDetectionSystem.trainDetectionSystemSpecificCheck"
+    na = "http://data.europa.eu/949/concepts/train-detection-specific-checks/NotApplicable"
+    tc = C + "train-detection/10"
+    assert _run({"trainDetectionSystemType": [tc]}, {"trainDetectionSystem.trainDetectionSystemType": [tc],
+                                                      tds: [na]}) == {"trainDetectionSystemType": 0}
+    rules = {r["key"]: r for r in _defs()["compat"]["rules"]}
+    row = {"facets": {"gaugingProfile": [gc], "gaugingCheckLocation": ["223.224", "224.100"]}}
+    note = cx.check_note(rules["gaugingProfile"], row, {"gaugingProfile": [gc]}, [gc], 1, rules)
+    assert note.startswith("Specific check needed") and "(223.224 and 224.100)" in note
+    steps = cx.explain_rule(rules["gaugingProfile"], rules, ["track"], "section")["steps"]
+    assert "needs a specific check" in next(s["text"] for s in steps if s["topic"] == "check")
