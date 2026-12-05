@@ -368,6 +368,10 @@ export interface CompatRule {
   label: string;
   /** What a failure means (rinf-atlas#163): only a technical rule that is not derogable makes a track not compatible. */
   category?: CompatCategory; derogable?: boolean;
+  /** Another rule's key: without the vehicle's value for it, this rule's result is only an estimate (rinf-atlas#166). */
+  estimate_without?: string | null;
+  /** What to tell the user while that value is missing. */
+  estimate_note?: string | null;
   comment: string | null;
   /** ERA ontology path from era:VehicleType to the characteristic (predicate IRIs). */
   path: string[];

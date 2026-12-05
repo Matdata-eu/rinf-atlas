@@ -838,6 +838,8 @@ details.compat-disclaimer[open] summary { margin-bottom: 4px; }
 .compat-accept { margin: 0 0 8px; align-items: flex-start; }
 .compat-detail-disclaimer { margin: 6px 0 0; }
 .compat-example { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.compat-estimate { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.compat-estimate[hidden] { display: none; }
 .compat-filled { font-weight: 400; font-size: 12px; color: var(--muted); }
 .compat-filled.filled { color: var(--accent); }
 .compat-comment { margin: 0 0 6px; }
