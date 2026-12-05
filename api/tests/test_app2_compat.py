@@ -691,12 +691,12 @@ def test_a_brake_failure_is_technical_unless_the_train_can_switch_it_off():
     assert cx.combine(rules, train)[0]["magneticBrakePrevention"] == [True]
     steps = cx.explain_rule(by_key["magneticBrake"], by_key, ["track"], "section")["steps"]
     assert any(s["topic"] == "technical" for s in steps)
-    # with #163 the input decides the category: only "can switch it off" is compatible with conditions
+    # with #163 the input decides the category: "cannot switch it off" fails technically (red)
     from app2 import compat2 as c2
     cat = lambda p: next(c for c in c2.compile_profile(rules, p)[0] if c.key == "magneticBrake").category  # noqa: E731
     assert cat({"magneticBrake": service, "magneticBrakePrevention": [True]}) == "operational"
     assert cat({"magneticBrake": service, "magneticBrakePrevention": [False]}) == "technical"
-    assert cat({"magneticBrake": service}) == "technical"
+    assert cat({"magneticBrake": service}) == "operational"  # not stated: the rule's own category
 
 
 def test_contact_strip_material():
