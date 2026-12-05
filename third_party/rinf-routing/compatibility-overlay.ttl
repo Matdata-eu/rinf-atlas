@@ -16,15 +16,18 @@ shape:vehicle-compatibility
     # saved profiles already hold in atlas: (no ERA property exists for them).
     atlas:sameIri
         [ atlas:value rr:massPerMetre ; atlas:sameAs atlas:massPerMetre ] ,
-        [ atlas:value rr:maximumDeceleration ; atlas:sameAs atlas:maximumDeceleration ] ,
         [ atlas:value rr:brakeResponseTime ; atlas:sameAs atlas:brakeResponseTime ] ,
-        [ atlas:value rr:safeConsistLength ; atlas:sameAs atlas:safeConsistLength ] ,
-        [ atlas:value rr:currentLimitation ; atlas:sameAs atlas:currentLimitation ] ,
         [ atlas:value rr:steadyRedTailLights ; atlas:sameAs atlas:steadyRedTailLights ] ,
         [ atlas:value rr:quietVehicle ; atlas:sameAs atlas:quietVehicle ] ,
         [ atlas:value rr:BrakeNotFitted ; atlas:sameAs atlas:BrakeNotFitted ] ,
         [ atlas:value rr:BrakeEmergencyOnly ; atlas:sameAs atlas:BrakeEmergencyOnly ] ,
         [ atlas:value rr:BrakeService ; atlas:sameAs atlas:BrakeService ] ,
-        [ atlas:value rr:SafeConsistLengthNone ; atlas:sameAs atlas:SafeConsistLengthNone ] ,
-        [ atlas:value rr:SafeConsistLengthSil2 ; atlas:sameAs atlas:SafeConsistLengthSil2 ] ,
-        [ atlas:value rr:SafeConsistLengthSil4 ; atlas:sameAs atlas:SafeConsistLengthSil4 ] .
+        [ atlas:value rr:meanBrakingDeceleration ; atlas:sameAs atlas:meanBrakingDeceleration ] ;
+    # Profiles saved before #188 hold the earlier atlas: choices for safe consist length
+    sh:property [
+        atlas:characteristic "safeConsistLength" ;
+        atlas:valueAlias
+            [ atlas:value atlas:SafeConsistLengthNone ; atlas:sameAs <http://data.europa.eu/949/concepts/safe-consist-length/00> ] ,
+            [ atlas:value atlas:SafeConsistLengthSil2 ; atlas:sameAs <http://data.europa.eu/949/concepts/safe-consist-length/02> ] ,
+            [ atlas:value atlas:SafeConsistLengthSil4 ; atlas:sameAs <http://data.europa.eu/949/concepts/safe-consist-length/04> ] ;
+    ] .
