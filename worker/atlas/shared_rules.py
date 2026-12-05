@@ -165,7 +165,6 @@ _NOT_YET = {
     RR + "notApplicableWhen": "the rule does not concern a train with this input value (rinf-atlas#161)",
     RR + "notApplicableReason": "the reason given with rr:notApplicableWhen (rinf-atlas#161)",
     RR + "whenMissing": "a track without a value makes the rule not applicable (rinf-atlas#161)",
-    RR + "gradientPath": "the steepest gradient lowers the braking deceleration (rinf-atlas#164)",
     RR + "estimateWithout": "the rule's result is an estimate without the other rule's value (rinf-atlas#166)",
     RR + "estimateNote": "what rr:estimateWithout says (rinf-atlas#166)",
 }
@@ -347,6 +346,8 @@ def _compared(rr: _Rules, n, put, tracks: _Facets, shapes, class_of: dict, what:
             put(ATLAS + "speedFrom", _lit(r.lit(src, RR + "key")))
         if (cav := r.one(braking, RR + "caveatPath")) is not None:
             put(ATLAS + "caveatFacet", _lit(tracks.key(r.path(cav), what)))
+        if (gp := r.one(braking, RR + "gradientPath")) is not None:
+            put(ATLAS + "gradientFacet", _lit(tracks.key(r.path(gp), what)))
         if (src := r.one(braking, RR + "responseFrom")) is not None:
             put(ATLAS + "responseFrom", _lit(r.lit(src, RR + "key")))
         if (rd := r.one(braking, RR + "responseDefault")) is not None:

@@ -65,7 +65,6 @@ SHARED_ONLY: set[str] = set()
 # rr: terms Atlas's evaluator cannot do yet, left out of the generated shape (shared_rules.gaps).
 # Each needs Atlas code before Atlas reads rules.ttl at run time (rinf-atlas#176).
 GAPS = {
-    "brakingDeceleration": ["gradientPath"],
     "service": ["input with choices"],
     "trainLength": ["notApplicableReason", "notApplicableWhen", "whenMissing"],
 }

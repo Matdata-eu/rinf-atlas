@@ -585,7 +585,8 @@ def _index_compat_facets(shapes: ShapeSet) -> None:
         keys = [] if rule.linked_class else rule.facets + [x["facet"] for x in rule.implied]
         keys += [rule.record_filter["facet"]] if rule.record_filter else []
         keys += _cap_facets(rule)
-        keys += (rule.braking["speed_facets"] + rule.braking["caveat_facets"]) if rule.braking else []
+        keys += (rule.braking["speed_facets"] + rule.braking["caveat_facets"]
+                  + rule.braking.get("gradient_facets", [])) if rule.braking else []
         keys += rule.check["facets"] if rule.check else []
         for fk in keys:
             src = next((f for c in tracks for f in shapes.all_facets(c) if f.key == fk), None)
@@ -601,7 +602,8 @@ def _index_compat_facets(shapes: ShapeSet) -> None:
         rule.infra = []
         extra = [rule.record_filter["facet"]] if rule.record_filter else []
         extra += _cap_facets(rule)
-        extra += (rule.braking["speed_facets"] + rule.braking["caveat_facets"]) if rule.braking else []
+        extra += (rule.braking["speed_facets"] + rule.braking["caveat_facets"]
+                  + rule.braking.get("gradient_facets", [])) if rule.braking else []
         extra += rule.check["facets"] if rule.check else []
         for fk in rule.facets + [x for x in extra if x not in rule.facets]:
             defs = [(c, f) for c in classes for f in shapes.all_facets(c) if f.key == fk]
@@ -769,6 +771,9 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             braking = {"speed_facets": sorted(o.value for o in r.objs(prop, ATLAS + "speedFacet") if isinstance(o, ox.Literal)),
                        "speed_from": r.lit(prop, ATLAS + "speedFrom"),
                        "caveat_facets": sorted(o.value for o in r.objs(prop, ATLAS + "caveatFacet") if isinstance(o, ox.Literal)),
+                       # the track's gradient profile ("-12.5(+144.676)", mm/m): the steepest
+                       # gradient lowers the deceleration by g·i/1000
+                       "gradient_facets": sorted(o.value for o in r.objs(prop, ATLAS + "gradientFacet") if isinstance(o, ox.Literal)),
                        # the brake response time (s) the train keeps its speed: an input
                        # characteristic, and the time taken when it is empty
                        "response_from": r.lit(prop, ATLAS + "responseFrom"),
@@ -778,6 +783,8 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
                                                   for fk in facets + braking["speed_facets"]):
                 raise ShapeError(f"compatibility.{key}: atlas:brakingDistance compares range facets and needs "
                                  f"atlas:speedFacet (a range facet)")
+            if any(known.get(fk) is None or known[fk].kind not in ("terms", "range") for fk in braking["gradient_facets"]):
+                raise ShapeError(f"compatibility.{key}: atlas:gradientFacet must be a terms or range facet")
             if any(known.get(fk) is None or known[fk].kind != "boolean" for fk in braking["caveat_facets"]):
                 raise ShapeError(f"compatibility.{key}: atlas:caveatFacet must be a boolean facet")
         for sel in ((record or {}).get("select"), (record_filter or {}).get("select")):

@@ -106,7 +106,9 @@
 #                      seconds) from v = the lower of the
 #                      highest atlas:speedFacet value of the track and the
 #                      vehicle's atlas:speedFrom characteristic must not exceed
-#                      the compared facet. (atlas:caveatFacet, a boolean facet
+#                      the compared facet. The steepest gradient of the track's
+#                      atlas:gradientFacet ("-12.5(+144.676)", mm/m, either sign)
+#                      lowers the deceleration by g·i/1000. (atlas:caveatFacet, a boolean facet
 #                      that makes a true track unknown, is kept for older shapes:
 #                      use atlas:checkFacet)
 #   atlas:input true   (no atlas:constraint, no atlas:compareTo) a value only
@@ -627,6 +629,8 @@ shape:vehicle-compatibility
         # in, the low end for passenger brakes)
         atlas:responseFrom "brakeResponseTime" ;
         atlas:responseDefault 2 ;
+        # RINF 1.1.1.1.3.6: the steepest gradient lowers the deceleration by g·i/1000 (#186)
+        atlas:gradientFacet "gradientProfile" ;
         # the IM publishes more braking requirements: a specific check, not compatible yet
         atlas:checkFacet "hasAdditionalBrakingInformation" ;
         atlas:checkIgnore false ;
