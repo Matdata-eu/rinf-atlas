@@ -476,13 +476,13 @@ def test_declared_stopping_distance():
 
     def run(profile, facets):
         checks, _ = c2.compile_profile(rules, profile)
-        return {c.key: c2.effective(c, c.run(c2.Feat(facets, {}, {}))[0]) for c in checks}["brakingDeceleration"]
+        # the rule's own result: braking is operational (#163), so a failure shows as orange
+        return {c.key: c.run(c2.Feat(facets, {}, {}))[0] for c in checks}["brakingDeceleration"]
 
     f = {"maximumBrakingDistance": [1000], "maximumPermittedSpeed": [160]}
     at = {"maxSpeed": 160, "brakingDeceleration": 0.5}
     assert run({**at, "emergencyStoppingDistance": 950}, f) == cx.OK  # 0.5 m/s² alone would fail
-    # too long: a failure, but braking is operational (#163), so compatible with conditions
-    assert run({**at, "brakingDeceleration": 2, "emergencyStoppingDistance": 1100}, f) == c2.CONDITIONS
+    assert run({**at, "brakingDeceleration": 2, "emergencyStoppingDistance": 1100}, f) == cx.FAIL
     slow = {"maximumBrakingDistance": [1000], "maximumPermittedSpeed": [120]}
     fast = {"maxSpeed": 200, "emergencyStoppingDistance": 950}
     assert run(fast, slow) == cx.OK  # from a lower speed: shorter
