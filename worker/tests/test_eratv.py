@@ -143,6 +143,22 @@ def test_locomotive(iore):
     assert objects(g, cfg, ERA + "forOnBoardClassB") == {ERA + "concepts/train-protection-legacy-systems/48"}
 
 
+def test_braked_mass_as_numbers(vocab, iore, etr):
+    """ERATV 4.7.6 '068,00 (%) or 00140,00 tonnes': the percentage and the braked mass as numbers
+    too (rinf-routing#349); an empty one (',') is left out."""
+    g = graph(iore)
+    vt = ERA + "vehicleTypes/" + IORE
+    assert objects(g, vt, ERA + "withBrakedMassPercentage") == {"68"}
+    assert objects(g, vt, ERA + "withBrakedMass") == {"140"}
+    assert objects(g, vt, ERA + "brakeWeightPercentage")  # the raw text stays
+    g = graph(etr)
+    vt = ERA + "vehicleTypes/" + ETR
+    assert objects(g, vt, ERA + "withBrakedMassPercentage") == {"148"} and not objects(g, vt, ERA + "withBrakedMass")
+    w = graph(cv.convert(rec(WAGON), vocab))
+    vt = ERA + "vehicleTypes/" + WAGON
+    assert objects(w, vt, ERA + "withBrakedMassPercentage") == {"65"} and objects(w, vt, ERA + "withBrakedMass") == {"58.5"}
+
+
 def test_authorisation(iore):
     a = iore.summary["authorisations"][0]
     assert a["status"] == "Valid" and a["ein"] == "SE8020260354" and a["holder"] == "LKAB Malmtrafik AB"

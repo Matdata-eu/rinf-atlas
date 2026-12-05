@@ -445,6 +445,16 @@ class _Converter:
             self.braking(p, "emergencyBrakeProfile" if code == "4.7.5" else "serviceBrakingProfile")
         elif code == "4.7.6":
             self.add(self.vt, ERA + "brakeWeightPercentage", lit(" ".join(v for v in vals if v.strip(", "))))
+            # also as numbers (rinf-routing#349): '068,00' '(%) or', '00140,00' 'tonnes'; ERA's
+            # vocabulary has them on era:BrakingPerformance, Atlas keeps them on the type
+            for v, u in p.pairs():
+                x, uu = number(v), (u or "").lower()
+                if x is None or x <= 0:
+                    continue
+                if "%" in uu:
+                    self.add(self.vt, ERA + "withBrakedMassPercentage", lit(_fmt(x, XSD + "decimal"), XSD + "decimal"))
+                elif "tonne" in uu or uu.strip() == "t":
+                    self.add(self.vt, ERA + "withBrakedMass", lit(_fmt(x, XSD + "decimal"), XSD + "decimal"))
             self.res.mapped += 1
         elif code == "4.13.1.5":
             self.concept_with_comment(p, "protectionLegacySystem", "protectionLegacySystemComment")
