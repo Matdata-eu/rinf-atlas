@@ -323,6 +323,11 @@ def _compared(rr: _Rules, n, put, tracks: _Facets, shapes, class_of: dict, what:
             ATLAS + "valueAlias",
             f"[ <{ATLAS}value> {_t(r.one(va, RR + 'value'))} ; <{ATLAS}sameAs> {_t(r.one(va, RR + 'sameAs'))} ]",
         )
+    for af in r.objs(n, RR + "alsoFits"):
+        put(
+            ATLAS + "alsoFits",
+            f"[ <{ATLAS}value> {_t(r.one(af, RR + 'value'))} ; <{ATLAS}fits> {_t(r.one(af, RR + 'fits'))} ]",
+        )
     for on in r.objs(n, RR + "option"):
         parts = [f"<{ATLAS}value> {_t(r.one(on, RR + 'choice'))}", f"<{RDFS}label> {_lit(r.label(on, RDFS + 'label'))}"]
         if (o := r.lit(on, SH + "order")) is not None:

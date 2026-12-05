@@ -392,7 +392,7 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Ch
                    f"WHEN jsonb_path_exists({own}, %s::jsonpath) THEN {FAIL} ELSE {OK} END")
             add(sql, own_p + missing_p + own_p + [f"$[*] ? (@ {_VIOLATION[c]} {num!r})"])
             continue
-        vals = _terms(v, key, r["kind"])
+        vals = also_fits(r, _terms(v, key, r["kind"]))
         if r.get("options"):
             ok_vals, maybe_vals = option_sets(r, vals)
             if all(o["any"] for o in r["options"] if o["value"] in vals):
@@ -662,6 +662,12 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         say("alias", f"The vehicle's {_quote(labels.get(a) or _local_name(a))} counts as "
                      f"{_quote(labels.get(b) or _local_name(b))}.")
 
+    # vehicle values that also fit other track values (e.g. gauging GA also fits GB and GC)
+    for a, bs in sorted((rule.get("also_fits") or {}).items()):
+        more = [_quote(labels.get(b) or _local_name(b)) for b in also_fits(rule, [a])[1:]]
+        say("alsoFits", f"A vehicle with {_quote(labels.get(a) or _local_name(a))} also fits "
+                        f"{', '.join(more[:-1]) + ' and ' + more[-1] if len(more) > 1 else more[0]}.")
+
     # a record filter (e.g. the load capability speed)
     rf = rule.get("record_filter")
     if rf:
@@ -798,13 +804,25 @@ def _scope(rule: dict, train: Train) -> list[int]:
     return list(range(n))
 
 
+def also_fits(rule: dict, vals: list) -> list:
+    """vals with every value they also fit (atlas:alsoFits, transitive): a vehicle built to
+    gauging GA also fits GB and GC lines."""
+    fits = rule.get("also_fits") or {}
+    out = list(vals)
+    for y in out:  # grows while it is walked: the closure
+        for z in fits.get(y, []) if isinstance(y, str) else []:
+            if z not in out:
+                out.append(z)
+    return out
+
+
 def _norm(rule: dict, v: Any) -> Any:
     if rule["kind"] == "number":
         return _number(v, rule["key"])
     vals = _terms(v, rule["key"], rule["kind"])
     # a value that stands for another one (atlas:valueAlias): the train combines the one it stands for
     al = rule.get("aliases") or {}
-    return list(dict.fromkeys(al.get(y, y) if isinstance(y, str) else y for y in vals))
+    return also_fits(rule, list(dict.fromkeys(al.get(y, y) if isinstance(y, str) else y for y in vals)))
 
 
 def _apply(by: str, vals: list) -> Any:

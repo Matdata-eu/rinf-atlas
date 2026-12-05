@@ -448,3 +448,21 @@ def test_changed_data_is_read_in_the_background(client, monkeypatch):
     assert new is not old and new.version == old.version + "|changed"
     assert new.combos_of == old.combos_of
     compat2._indexes.pop("prod")  # the next test reads the index of the real version again
+
+
+def test_a_vehicle_fits_larger_gauging_profiles():
+    """atlas:alsoFits (rr:alsoFits in rinf-routing): G1 ⊂ GA ⊂ GB ⊂ GC, transitively."""
+    from app import compat as cx
+    g1, ga, gb, gc = (C + f"gaugings/{n}" for n in (40, 10, 20, 30))
+    assert _run({"gaugingProfile": [ga]}, {"gaugingProfile": [gc]}) == {"gaugingProfile": 0}
+    assert _run({"gaugingProfile": [g1]}, {"gaugingProfile": [gb]}) == {"gaugingProfile": 0}
+    assert _run({"gaugingProfile": [gc]}, {"gaugingProfile": [ga]}) == {"gaugingProfile": 2}
+    # a train: each vehicle's profiles are widened before they are intersected
+    rules = _defs()["compat"]["rules"]
+    train = cx.Train.model_validate({"vehicles": [{"values": {"gaugingProfile": [ga]}},
+                                                  {"values": {"gaugingProfile": [gb]}}]})
+    profile, _ = cx.combine(rules, train)
+    assert profile["gaugingProfile"] == [gb, gc]
+    rule = next(r for r in rules if r["key"] == "gaugingProfile")
+    steps = cx.explain_rule(rule, {r["key"]: r for r in rules}, ["track"], "section")["steps"]
+    assert "also fits \u201c20\u201d and \u201c30\u201d" in next(s["text"] for s in steps if s["topic"] == "alsoFits")

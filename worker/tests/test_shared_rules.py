@@ -113,3 +113,10 @@ def test_literals_with_newlines_and_quotes_stay_one_turtle_literal():
     st = ox.Store()
     st.load(f"<urn:a> <urn:p> {shared_rules._lit(text)} .".encode(), format=ox.RdfFormat.TURTLE)
     assert [q.object.value for q in st] == [text]
+
+
+def test_also_fits_is_mapped(both):
+    """rr:alsoFits (rinf-routing#229) arrives as atlas:alsoFits, so a GA vehicle passes on a GC line."""
+    _, shared = both
+    g = "http://data.europa.eu/949/concepts/gaugings/"
+    assert shared["gaugingProfile"].also_fits == {g + "40": [g + "10"], g + "10": [g + "20"], g + "20": [g + "30"]}

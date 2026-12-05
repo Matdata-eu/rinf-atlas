@@ -800,6 +800,8 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
     # a vehicle value that stands for another one (atlas:valueAlias, e.g. ERATV's axle counters)
     al = r.get("aliases") or {}
     vals_ = vals_ + [al[y] for y in vals_ if isinstance(y, str) and y in al and al[y] not in vals_]
+    # a vehicle value that also fits other track values (atlas:alsoFits, e.g. gauging GA: GB and GC)
+    vals_ = cx.also_fits(r, vals_)
     if r.get("options"):
         ok_vals, maybe_vals = cx.option_sets(r, vals_)
         if all(o["any"] for o in r["options"] if o["value"] in vals_):
@@ -1000,7 +1002,7 @@ RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatyp
                "when_missing", "none_value", "none_from", "missing_reason", "without_value", "without_label",
                "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
                "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of",
-               "aliases", "all_of", "unknown_values")
+               "aliases", "also_fits", "all_of", "unknown_values")
 
 
 @router.get("/api/compatibility/rules")
@@ -1069,7 +1071,8 @@ def _rules(env: str, idx: Index) -> dict:
     labels = p2.labels(env, iris | {r["none_value"] for r in cdef["rules"] if r.get("none_value")}
                        | {x for r in cdef["rules"] for x in (r.get("without_matches") or [])
                           + [y for y in r.get("unknown_values") or [] if isinstance(y, str)]}
-                       | {x for r in cdef["rules"] for kv in (r.get("aliases") or {}).items() for x in kv})
+                       | {x for r in cdef["rules"] for kv in (r.get("aliases") or {}).items() for x in kv}
+                       | {x for r in cdef["rules"] for a, bs in (r.get("also_fits") or {}).items() for x in [a, *bs]})
     class_labels = {c["class"]: c["label"] for c in d["classes"]}
     by_key = {r["key"]: r for r in cdef["rules"]}
     for r, item in zip(cdef["rules"], out):
