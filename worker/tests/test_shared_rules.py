@@ -1,12 +1,10 @@
-"""RINF Routing's rule file as Atlas's compatibility rules (rinf-atlas#176): the parity gate.
+"""The vehicle compatibility rules are RINF Routing's shared rules (rinf-atlas#176).
 
-The rules generated from the vendored third_party/rinf-routing/rules.ttl (with the overlay)
-must equal Atlas's own shapes/compatibility.ttl, except for the differences listed in EXPECTED,
-each one agreed with the architect. A new difference fails this test: either the shared rule
-changed (review it, then list it here) or the overlay misses a mapping.
+shapes/compatibility.ttl is generated from the vendored third_party/rinf-routing/rules.ttl and
+Atlas's overlay (python -m atlas.shared_rules). These tests fail when the file is out of date or
+when rules.ttl uses an rr: term Atlas's evaluator cannot do (it would be left out silently).
 """
-import dataclasses
-import shutil
+
 from pathlib import Path
 
 import pytest
@@ -15,90 +13,26 @@ from atlas.shapes import ShapeError, load_shapes
 
 ROOT = Path(__file__).resolve().parents[2]
 VENDOR = ROOT / "third_party" / "rinf-routing"
-SKIP = {"source", "infra", "comment", "label"}  # wording is RINF Routing's
-CL40 = "http://data.europa.eu/949/concepts/contact-line-systems/40"
-SCL = "http://data.europa.eu/949/concepts/safe-consist-length/"
-ETCS_NONE = [("etcs.etcsLevelType", "http://data.europa.eu/949/concepts/etcs-levels/" + c) for c in ("10", "20", "50", "60")]
-ETCS_NONE.append(("notApplicable", "http://data.europa.eu/949/etcs"))
 
 
-def _imp(facet_when, value):
-    return {"facet": facet_when[0], "when": facet_when[1], "value": value}
+def test_the_generated_rules_are_up_to_date():
+    assert (ROOT / "shapes" / "compatibility.ttl").read_text() == shared_rules.generate(ROOT / "shapes", VENDOR), \
+        "shapes/compatibility.ttl is out of date: run python -m atlas.shared_rules"
 
 
-
-# (characteristic, field): (Atlas today, shared) -- why
-EXPECTED = {
-    # Decision 1: Atlas adopts rinf-routing#142. Missing contact line data is unknown; a track
-    # stating "not electrified" (/40) makes the contact line rules not applicable, and the power
-    # supply rule still fails an electric-only train there (through the implied /40 value).
-    ("energySupplySystem", "when_missing"): ("incompatible", "unknown"),
-    ("energySupplySystem", "missing_reason"): ("No contact line", None),
-    ("energySupplySystem", "implied"): (
-        [],
-        [{"facet": "contactLineSystem.contactLineSystemType", "when": CL40, "value": CL40}],
-    ),
-    ("pantographHead", "when_missing"): ("incompatible", "unknown"),
-    ("maximumContactWireHeight", "when_missing"): ("incompatible", "unknown"),
-    ("minimumContactWireHeight", "when_missing"): ("incompatible", "unknown"),
-    ("maxTrainCurrent", "when_missing"): ("incompatible", "unknown"),
-    ("regenerativeBrake", "missing_reason"): (None, "No contact line"),
-    # Atlas gains: a vehicle stating "no class B system" (/00) makes the class B rule not applicable
-    ("protectionLegacySystem", "none_value"): (None, "http://data.europa.eu/949/concepts/train-protection-legacy-systems/00"),
-    # #159: current limitation is not applicable without a contact line; 0 A says nothing
-    ("currentLimitation", "none_from"): (None, "energySupplySystem"),
-    ("currentLimitation", "missing_reason"): (None, "No contact line"),
-    ("maxTrainCurrent", "unknown_values"): ([], [0]),
-    # #158: ETCS level N, 0, NTC or "ETCS not applicable" imply no train integrity confirmation
-    # and no safe consist length requirement
-    ("trainIntegrity", "implied"): ([], [_imp(f, False) for f in ETCS_NONE]),
-    ("safeConsistLength", "implied"): ([], [_imp(f, SCL + "00") for f in ETCS_NONE]),
-    # The longest response time of the train's vehicles counts (Atlas: the shortest, by default)
-    ("brakeResponseTime", "combine_by"): (None, "max"),
-}
-
-# Characteristics rules.ttl has that Atlas does not have yet. The train's service input is in GAPS.
-SHARED_ONLY: set[str] = set()
-
-# rr: terms Atlas's evaluator cannot do yet, left out of the generated shape (shared_rules.gaps).
-# Each needs Atlas code before Atlas reads rules.ttl at run time (rinf-atlas#176).
-GAPS: dict[str, list[str]] = {}
+def test_atlas_evaluates_every_rr_term_of_the_shared_rules():
+    assert shared_rules.gaps((VENDOR / "rules.ttl").read_text()) == {}
 
 
-@pytest.fixture(scope="module")
-def both(tmp_path_factory):
-    own = load_shapes(ROOT / "shapes")
-    tmp = tmp_path_factory.mktemp("shapes")
-    shutil.copytree(ROOT / "shapes", tmp / "shapes")
-    ttl = shared_rules.compat_turtle(
-        (VENDOR / "rules.ttl").read_text(), own, (VENDOR / "compatibility-overlay.ttl").read_text()
-    )
-    (tmp / "shapes" / "compatibility.ttl").write_text(ttl)
-    shared = load_shapes(tmp / "shapes")
-    return {r.key: r for r in own.compat.rules}, {r.key: r for r in shared.compat.rules}
+def test_check_mode_reports_an_outdated_file(tmp_path, capsys):
+    import shutil
 
-
-def test_same_characteristics(both):
-    own, shared = both
-    assert set(own) - set(shared) == set()
-    assert set(shared) - set(own) == SHARED_ONLY
-
-
-def test_only_the_agreed_differences(both):
-    own, shared = both
-    found = {}
-    for key in shared.keys() & own.keys():
-        a, b = dataclasses.asdict(own[key]), dataclasses.asdict(shared[key])
-        for f in a:
-            if f in SKIP or a[f] == b[f]:
-                continue
-            if isinstance(a[f], dict) and isinstance(b[f], dict):  # name the differing fields
-                for g in a[f].keys() | b[f].keys():
-                    if a[f].get(g) != b[f].get(g):
-                        found[(key, f"{f}.{g}")] = (a[f].get(g), b[f].get(g))
-            else:
-                found[(key, f)] = (a[f], b[f])
-    assert found == EXPECTED
+    shutil.copytree(ROOT / "shapes", tmp_path / "shapes")
+    assert shared_rules.main(["--shapes", str(tmp_path / "shapes"), "--vendor", str(VENDOR), "--check"]) == 0
+    (tmp_path / "shapes" / "compatibility.ttl").write_text("# edited by hand\n")
+    assert shared_rules.main(["--shapes", str(tmp_path / "shapes"), "--vendor", str(VENDOR), "--check"]) == 1
+    assert shared_rules.main(["--shapes", str(tmp_path / "shapes"), "--vendor", str(VENDOR)]) == 0
+    assert shared_rules.main(["--shapes", str(tmp_path / "shapes"), "--vendor", str(VENDOR), "--check"]) == 0
 
 
 def test_vendored_version_is_pinned():
@@ -116,18 +50,10 @@ def test_a_path_no_facet_has_is_an_error():
 
 
 def test_same_iri_maps_vehicle_paths_and_option_values():
-    own = load_shapes(ROOT / "shapes")
-    ttl = shared_rules.compat_turtle(
-        (VENDOR / "rules.ttl").read_text(), own, (VENDOR / "compatibility-overlay.ttl").read_text()
-    )
+    ttl = (ROOT / "shapes" / "compatibility.ttl").read_text()
     assert "http://w3id.org/rinf-routing/ns#BrakeService" not in ttl
     assert "<https://rinf-atlas.matdata.eu/ns#massPerMetre>" in ttl
     assert "<https://rinf-atlas.matdata.eu/ns#brakeResponseTime>" in ttl
-
-
-def test_gaps_are_listed():
-    """Every rr: term Atlas cannot evaluate yet is named, so none is dropped without a trace."""
-    assert shared_rules.gaps((VENDOR / "rules.ttl").read_text()) == GAPS
 
 
 def test_literals_with_newlines_and_quotes_stay_one_turtle_literal():
@@ -139,49 +65,8 @@ def test_literals_with_newlines_and_quotes_stay_one_turtle_literal():
     assert [q.object.value for q in st] == [text]
 
 
-def test_also_fits_is_mapped(both):
+def test_also_fits_is_mapped():
     """rr:alsoFits (rinf-routing#229) arrives as atlas:alsoFits, so a GA vehicle passes on a GC line."""
-    _, shared = both
+    rules = {r.key: r for r in load_shapes(ROOT / "shapes").compat.rules}
     g = "http://data.europa.eu/949/concepts/gaugings/"
-    assert shared["gaugingProfile"].also_fits == {g + "40": [g + "10"], g + "10": [g + "20"], g + "20": [g + "30"]}
-
-
-def test_shapes_with_shared_rules_loads_and_is_reused(tmp_path):
-    """ATLAS_SHARED_RULES (rinf-atlas#176): a copy of shapes/ whose compatibility.ttl comes from
-    the vendored rules.ttl; the same inputs give the same copy, built once."""
-    out = shared_rules.shapes_with_shared_rules(ROOT / "shapes", VENDOR, tmp_path)
-    assert (out / "compatibility.ttl").read_text() != (ROOT / "shapes" / "compatibility.ttl").read_text()
-    keys = {r.key for r in load_shapes(out).compat.rules}
-    assert SHARED_ONLY <= keys and "service" in keys
-    before = (out / "compatibility.ttl").stat().st_mtime_ns
-    assert shared_rules.shapes_with_shared_rules(ROOT / "shapes", VENDOR, tmp_path) == out
-    assert (out / "compatibility.ttl").stat().st_mtime_ns == before
-    assert [p.name for p in tmp_path.iterdir()] == [out.name]
-    # a copy for earlier inputs is removed once a new one is built
-    (tmp_path / "shapes-shared-0123456789abcdef").mkdir()
-    (out / "compatibility.ttl").unlink()
-    assert shared_rules.shapes_with_shared_rules(ROOT / "shapes", VENDOR, tmp_path) == out
-    assert [p.name for p in tmp_path.iterdir()] == [out.name]
-
-
-def test_shared_rules_setting(monkeypatch):
-    from atlas import config
-
-    monkeypatch.setenv("ATLAS_CONFIG", str(ROOT / "config" / "environments.yaml"))
-    settings = getattr(config.settings, "__wrapped__", config.settings)  # uncached
-    monkeypatch.delenv("ATLAS_SHARED_RULES", raising=False)
-    assert settings().shared_rules is None
-    monkeypatch.setenv("ATLAS_SHARED_RULES", str(VENDOR))
-    assert settings().shared_rules == VENDOR
-
-
-def test_ingest_installs_the_shared_rules_when_set(tmp_path):
-    from types import SimpleNamespace
-
-    from atlas.ingest import Ingest
-
-    off = SimpleNamespace(cfg=SimpleNamespace(shapes_dir=ROOT / "shapes", tmp_dir=tmp_path, shared_rules=None))
-    assert Ingest.shapes_dir(off) == ROOT / "shapes"
-    on = SimpleNamespace(cfg=SimpleNamespace(shapes_dir=ROOT / "shapes", tmp_dir=tmp_path / "t", shared_rules=VENDOR))
-    out = Ingest.shapes_dir(on)
-    assert out.parent == tmp_path / "t" and "contactStripMaterial" in {r.key for r in load_shapes(out).compat.rules}
+    assert rules["gaugingProfile"].also_fits == {g + "40": [g + "10"], g + "10": [g + "20"], g + "20": [g + "30"]}

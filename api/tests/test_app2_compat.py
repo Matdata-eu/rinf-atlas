@@ -136,10 +136,12 @@ def test_gauge(client):
 
 
 def test_contact_line(client):
-    # T1 is 25 kV, T2 has no contact line (incompatible for an electric vehicle): S1 green through T1
+    # T1 is 25 kV, T2 and T3 state no contact line data: S1 green through T1
     assert check(client, {"energySupplySystem": [AC25]})["green"] == ["http://ex/S1"]
-    # a contact wire of at least 5.2 m: T1 fails, T2 and T3 have no contact line at all
-    assert check(client, {"minimumContactWireHeight": 5.2})["red"] == ["http://ex/S1", "http://ex/S2"]
+    # a contact wire of at least 5.2 m: T1 fails; missing contact line data is unknown, not "none"
+    # (the shared rules: only contact-line-systems/40 says not electrified)
+    assert check(client, {"minimumContactWireHeight": 5.2}) == {
+        "green": [], "yellow": ["http://ex/S1", "http://ex/S2", "http://ex/S3"], "red": []}
     # a bi-mode vehicle can run without one: every track is compatible
     assert "http://ex/S1" in check(client, {"energySupplySystem": [AC25, NONE], "minimumContactWireHeight": 5.2})["green"]
 
@@ -272,13 +274,13 @@ def test_explain(client):
                                                          "profile": {"minimumContactWireHeight": 5.2, "wheelSetGauge": [STD]}})
     assert r.status_code == 200, r.text
     e = r.json()
-    assert (e["iri"], e["status"]) == ("http://ex/S1", "red")
+    assert (e["iri"], e["status"]) == ("http://ex/S1", "yellow")
     by = {t["iri"]: {x["key"]: x for x in t["results"]} for t in e["tracks"]}
     assert set(by) == {"http://ex/T1", "http://ex/T2"}
     t1 = by["http://ex/T1"]["minimumContactWireHeight"]
     assert t1["result"] == "fail" and [v["value"] for v in t1["values"]] == [5]
     t2 = by["http://ex/T2"]["minimumContactWireHeight"]
-    assert t2["result"] == "fail" and t2["note"] == "No contact line"
+    assert t2["result"] == "unknown"  # T2 states no contact line data
     assert by["http://ex/T2"]["wheelSetGauge"]["result"] == "ok"
     # T1 allows 160 km/h: a 200 km/h train is checked against the C2 row there
     lc = LC + "40"  # the data's load-capability-line-categories/C2 is outside the code list: C2 is /40

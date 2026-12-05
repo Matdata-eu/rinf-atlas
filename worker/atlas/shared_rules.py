@@ -17,7 +17,6 @@ so the SQL compiler, the API and the web keep working unchanged.
 
 from __future__ import annotations
 
-import hashlib
 import shutil
 from pathlib import Path
 
@@ -451,32 +450,52 @@ def _record(rr: _Rules, n, own: list, fields: list, put, tracks: _Facets, what: 
         put(ATLAS + "selectBy", sel)
 
 
-def shapes_with_shared_rules(shapes_dir: Path, vendor_dir: Path, work_dir: Path) -> Path:
-    """A copy of ``shapes_dir`` whose compatibility.ttl is generated from the vendored rules.ttl
-    and its overlay in ``vendor_dir`` (ATLAS_SHARED_RULES, rinf-atlas#176). The copy lives under
-    ``work_dir``, named by a digest of its inputs, so an unchanged input reuses it. Rules or terms
-    Atlas cannot evaluate yet are left out (``gaps``). Raises ShapeError if a rule does not fit
-    Atlas's facets, before anything is installed."""
+GENERATED = """# GENERATED from third_party/rinf-routing/rules.ttl and compatibility-overlay.ttl by
+# `python -m atlas.shared_rules` (scripts/sync-rules.sh runs it): do not edit. RINF Atlas checks
+# vehicles with RINF Routing's shared rules (rinf-atlas#176); Atlas's own part (track classes,
+# vehicle IRIs it already stores, aliases) is the overlay, which also documents the annotations.
+"""
+
+
+def generate(shapes_dir: Path, vendor_dir: Path) -> str:
+    """shapes/compatibility.ttl as generated from the vendored rules.ttl and its overlay, checked
+    against the facet shapes of ``shapes_dir`` (its compatibility.ttl is not read). Raises
+    ShapeError if a rule does not fit Atlas's facets or the result does not load."""
+    import tempfile
+
     from .shapes import load_shapes
 
     rules = (vendor_dir / "rules.ttl").read_text(encoding="utf-8")
     overlay = (vendor_dir / "compatibility-overlay.ttl").read_text(encoding="utf-8")
-    h = hashlib.sha256()
-    for f in sorted(shapes_dir.rglob("*.ttl")):
-        h.update(f.relative_to(shapes_dir).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
-    h.update(rules.encode() + b"\0" + overlay.encode())
-    out = work_dir / f"shapes-shared-{h.hexdigest()[:16]}"
-    if (out / "compatibility.ttl").exists():
-        return out
-    ttl = compat_turtle(rules, load_shapes(shapes_dir), overlay)
-    tmp = work_dir / f".{out.name}.tmp"
-    shutil.rmtree(tmp, ignore_errors=True)
-    shutil.copytree(shapes_dir, tmp)
-    (tmp / "compatibility.ttl").write_text(ttl, encoding="utf-8")
-    load_shapes(tmp)  # the generated rules must load before they are used
-    shutil.rmtree(out, ignore_errors=True)
-    tmp.rename(out)
-    for old in work_dir.glob("shapes-shared-*"):  # copies for earlier inputs
-        if old != out:
-            shutil.rmtree(old, ignore_errors=True)
-    return out
+    with tempfile.TemporaryDirectory() as tmp:
+        facets = Path(tmp) / "shapes"
+        shutil.copytree(shapes_dir, facets, ignore=shutil.ignore_patterns("compatibility.ttl"))
+        ttl = GENERATED + "\n" + compat_turtle(rules, load_shapes(facets), overlay)
+        (facets / "compatibility.ttl").write_text(ttl, encoding="utf-8")
+        load_shapes(facets)  # the generated rules must load
+    return ttl
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    root = Path.cwd()  # the repository
+    ap = argparse.ArgumentParser(description="Generate shapes/compatibility.ttl from the shared rules.")
+    ap.add_argument("--shapes", type=Path, default=root / "shapes")
+    ap.add_argument("--vendor", type=Path, default=root / "third_party" / "rinf-routing")
+    ap.add_argument("--check", action="store_true", help="fail if the file is not up to date")
+    a = ap.parse_args(argv)
+    ttl = generate(a.shapes, a.vendor)
+    target = a.shapes / "compatibility.ttl"
+    if a.check:
+        if not target.exists() or target.read_text(encoding="utf-8") != ttl:
+            print(f"{target} is not up to date: run python -m atlas.shared_rules")
+            return 1
+        return 0
+    target.write_text(ttl, encoding="utf-8")
+    print(f"wrote {target}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,3 +1,183 @@
+# Atlas's own part of the vehicle compatibility shape. shapes/compatibility.ttl is generated
+# from rules.ttl and this file (python -m atlas.shared_rules, rinf-atlas#176): edit here.
+#
+# Vehicle compatibility rules
+#
+# One sh:NodeShape with atlas:compatibility true. It targets era:VehicleType:
+# each sh:property is one technical characteristic a user can fill in a
+# vehicle profile, with
+#   sh:path            the property of era:VehicleType (or a sequence path from
+#                      it) that holds the characteristic in the ERA ontology;
+#                      used for the Turtle import / export of profiles
+#   atlas:characteristic  key of the characteristic in profiles and the API
+#   atlas:compareTo    infrastructure facet key(s) it is compared with (keys
+#                      from the facet shapes, so the facet must be indexed);
+#                      several keys pool their values
+#   atlas:constraint   the SHACL constraint component the vehicle's value(s)
+#                      are plugged into, applied to the infrastructure values:
+#       sh:hasValue      the infrastructure has (one of) the vehicle's values
+#       sh:in            every infrastructure value is one of the vehicle's
+#       sh:minInclusive  every infrastructure value >= the vehicle's value
+#       sh:maxInclusive  every infrastructure value <= the vehicle's value
+#       sh:minExclusive / sh:maxExclusive  likewise, strict
+#   atlas:appliesTo    "track" (default: compared with the running tracks of a
+#                      section of line) or "section" (the section itself)
+#   atlas:unit         unit of the value the user enters (that of the facet)
+#   atlas:whenMissing  what a track without a value means: atlas:Unknown
+#                      (default; yellow) or atlas:Incompatible (red)
+#   atlas:noneValue    an IRI the user can pick besides the real values, meaning
+#                      "the vehicle also runs where the system is absent" (e.g.
+#                      not electrified, for bi-mode vehicles): a track without a
+#                      value is then compatible
+#   atlas:noneFrom     characteristic key of the rule (with atlas:noneValue)
+#                      that says whether the system is absent: a track without a
+#                      value for this rule fails or passes as above only when it
+#                      has no value for that rule either (no contact line), and
+#                      is unknown otherwise (contact line without the parameter)
+#   atlas:missingReason  shown in the per-track explanation for such a track
+#   atlas:termValue    for a numeric rule compared with a facet of concepts:
+#                      [ atlas:term <concept> ; atlas:value <number> ], the
+#                      number each concept stands for (e.g. the axle load limit
+#                      of an EN 15528 line category). The track is compatible
+#                      when at least one of its concepts satisfies the
+#                      constraint (and, for rules on the same facet, the same
+#                      concept satisfies all of them), not compatible when it
+#                      only has listed concepts that do not, and unknown when
+#                      none of its concepts is listed
+#   atlas:pathFactor   the ERA property along sh:path holds the value times this
+#                      factor (e.g. 1000 for an axle load entered in t, kg in
+#                      ERA); used for the Turtle import / export of profiles
+#   atlas:impliedValue [ atlas:facet "key" ; atlas:when <IRI> ; atlas:value <IRI> ]:
+#                      a track whose facet "key" has the atlas:when value counts
+#                      as having atlas:value for this rule (e.g. era:notApplicable
+#                      era:etcs counts as ETCS level N)
+#   atlas:withoutValue an IRI the user can pick besides the real values, meaning
+#                      "the vehicle does not have this system at all" (e.g. no
+#                      ETCS on board), labelled by atlas:withoutLabel. Picking it
+#                      replaces it, in the comparison, by the atlas:withoutMatches
+#                      values: the track values a vehicle without the system runs
+#                      on (e.g. no ETCS, level 0, NTC). A track that only has
+#                      other values (it requires the system) is not compatible
+#   atlas:valueAlias   [ atlas:value <IRI> ; atlas:sameAs <IRI> ]: a vehicle value
+#                      that stands for another one (e.g. ERATV's "axle counters"
+#                      is RINF's "wheel detector"); the picker does not offer it
+#   atlas:alsoFits     [ atlas:value <IRI> ; atlas:fits <IRI> ]: a vehicle with value
+#                      also fits tracks with the other one, transitively (e.g. a GA
+#                      vehicle fits GB and GC lines); RINF Routing's rr:alsoFits
+#
+# Track values that are not a concept of any code list (e.g. train-detection/N,
+# load-capability-line-categories/C3) count as the concept of the same list whose
+# skos:notation is their local name (C3 is /50), or else as no value (unknown).
+#
+#   atlas:group        heading the characteristic is listed under
+#   atlas:anyOf        a key shared by alternative rules (e.g. ETCS and class B
+#                      train protection): a track passes them when it passes any
+#                      one of them the vehicle has a value for (the best result
+#                      of the group counts). A rule whose atlas:withoutValue the
+#                      vehicle picked is no alternative: it is checked on its own
+#   atlas:allOf        with atlas:anyOf: rules with the same key make one
+#                      alternative together, passed only when all of them pass
+#                      (e.g. the ETCS level and the ETCS system compatibility;
+#                      class B train protection is the other alternative)
+#   atlas:unknownValue a track value that says nothing (e.g. "Not Defined"): it
+#                      counts as no value, and a vehicle cannot pick it
+#
+# More constraints (atlas:constraint):
+#   atlas:requires     a boolean facet saying the track requires something the
+#                      vehicle may lack (e.g. train integrity confirmed on board):
+#                      a vehicle with "Yes" is compatible everywhere, one with
+#                      "No" is not compatible with a track whose value is true
+#   atlas:record       compared with a record facet (atlas:kind "record"): each
+#                      atlas:recordField [ atlas:name ; atlas:constraint ;
+#                      atlas:characteristic (default: this one) ] compares a
+#                      field of the row with a characteristic of the vehicle.
+#                      atlas:selectBy [ atlas:name ; atlas:characteristic ;
+#                      atlas:speedFacet ] picks the row that applies: the one
+#                      with the lowest value of that field at least the vehicle's
+#                      (e.g. the speed); a row without it applies at any value.
+#                      atlas:speedFacet (optional, a range facet): the track's
+#                      highest value of it caps the vehicle's value (a train
+#                      never runs faster than the line speed). When no row
+#                      reaches that value but a slower row allows the vehicle,
+#                      the track is unknown, "compatible up to" that row's
+#                      value; when no slower row allows it, not compatible.
+#                      Without the vehicle's value every row must allow it
+#                      (some rows: unknown)
+#   atlas:brakingDistance  the number is a mean deceleration a (m/s²): the
+#                      braking distance v·t + v²/2a (v in m/s, t the
+#                      atlas:responseFrom characteristic, else atlas:responseDefault
+#                      seconds) from v = the lower of the
+#                      highest atlas:speedFacet value of the track and the
+#                      vehicle's atlas:speedFrom characteristic must not exceed
+#                      the compared facet. The steepest gradient of the track's
+#                      atlas:gradientFacet ("-12.5(+144.676)", mm/m, either sign)
+#                      lowers the deceleration by g·i/1000. (atlas:caveatFacet, a boolean facet
+#                      that makes a true track unknown, is kept for older shapes:
+#                      use atlas:checkFacet)
+#   atlas:input true   (no atlas:constraint, no atlas:compareTo) a value only
+#                      read by other rules, e.g. the maximum speed
+# and, with any constraint:
+#   atlas:whenMissing atlas:NotApplicable  a track without a value is compatible
+#                      (atlas:missingReason says why)
+#   atlas:notApplicableWhen [ atlas:characteristic <input key> ; atlas:value <option> ]:
+#                      the rule does not concern a train whose input (an
+#                      atlas:input with atlas:option, e.g. the service) has that
+#                      value: every track is compatible, atlas:notApplicableReason
+#   atlas:technicalUnless  the key of a boolean input: a failure is technical when
+#                      the train says false, operational when true
+#   atlas:checkFacet   facet key(s) of a specific check: a track with a value there
+#                      (other than the atlas:checkIgnore values) is unknown where
+#                      it would be compatible, with atlas:checkMessage ({check}:
+#                      the values). rr:checkPath in rinf-routing
+#   atlas:option       [ atlas:value <IRI> ; rdfs:label ; sh:order ;
+#                      atlas:matches <track values> ; atlas:maybe <track values> ;
+#                      atlas:anyTrack true ; atlas:pathValue true|false ]: the
+#                      vehicle picks one of these instead of track values. It is
+#                      compatible with the matches, unknown with the maybe values
+#                      (allowed under conditions); anyTrack: with every value.
+#                      pathValue is the boolean ERA records at sh:path (Turtle)
+#   atlas:recordFilter [ atlas:facet <record facet> ; atlas:field <name> ;
+#                      atlas:selectBy [...] ]: with the vehicle's value for
+#                      selectBy, only the field of the rows that apply is
+#                      compared (e.g. the line categories at the train's speed);
+#                      atlas:speedFacet and the slower rows as for atlas:record
+#   atlas:linkedClass  compare the facets of the features of this class that are
+#                      part of the track (its tunnels) instead of the track; a
+#                      track without one is compatible
+#
+# A train: its vehicle groups front to back, with a count and the roles leading
+# cab and pantograph raised. Each characteristic says which vehicles count
+#   atlas:combineOver  atlas:AllVehicles (default) | atlas:RaisedPantographs |
+#                      atlas:LeadingCab | atlas:TailVehicle | atlas:Train (a value
+#                      entered for the whole train, not per vehicle)
+# and how their values make the train's
+#   atlas:combineBy    atlas:Sum | atlas:Max | atlas:Min | atlas:Intersection |
+#                      atlas:Union | atlas:All | atlas:PantographSpacing. Default:
+#                      the most demanding vehicle counts (the highest value for
+#                      sh:minInclusive, the lowest for sh:maxInclusive, the values
+#                      all have for terms, the most demanding option, yes only
+#                      when all have it)
+#   atlas:vehicleDefault  a vehicle in scope without a value counts as this
+#                      (e.g. one raised pantograph per unit), once the train has
+#                      two such vehicles or one has a value
+#   atlas:lengthFrom   the characteristic holding each vehicle's length, for
+#                      atlas:PantographSpacing (the distance between the centres
+#                      of the units with a pantograph raised)
+# A characteristic is not checked when a vehicle that counts has no value.
+#
+# Shape-level: atlas:trackClass (repeatable) and atlas:sectionClass name the
+# indexed classes (shape keys) that are evaluated.
+#
+# A characteristic left empty in a profile is not checked. A track without a
+# value for the facet makes that characteristic "unknown", unless the rule says
+# otherwise with atlas:whenMissing. See docs/DESIGN.md
+# for how tracks are aggregated into a status per section of line.
+#
+# These rules are deliberately simple (one characteristic against one facet).
+# Edit them freely; the worker publishes changes within a minute, no reindex
+# (a new facet they compare, such as a record facet, is indexed once).
+#
+# ---- the overlay ----
 PREFIX atlas: <https://rinf-atlas.matdata.eu/ns#>
 PREFIX shape: <https://rinf-atlas.matdata.eu/shapes/>
 PREFIX sh:    <http://www.w3.org/ns/shacl#>

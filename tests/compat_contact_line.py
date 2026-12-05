@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Smoke check: a track without a contact line is not compatible with an electric
+"""Smoke check: a track stating "Not electrified" is not compatible with an electric
 vehicle (reason "No contact line"), and is with a bi-mode one ("not electrified"),
 which is also compatible with electrified tracks whose supply or pantograph it lacks.
+A track that states no contact line system at all is unknown (RINF Routing's shared rules).
 
     tests/compat_contact_line.py http://localhost:8080
 
@@ -28,17 +29,19 @@ def main():
     rules = {r["key"]: r for r in call(base, "compatibility/rules?env=prod")["rules"]}
     es = rules["energySupplySystem"]
     none = es["none_value"]
-    assert none and es["when_missing"] == "incompatible", "energy supply rule has no 'not electrified' option"
-    assert es["values"][0]["value"] == none and es["values"][0]["count"] >= 2, f"none option: {es['values'][:1]}"
+    assert none and es["when_missing"] == "unknown", "energy supply rule has no 'not electrified' option"
+    assert es["values"][0]["value"] == none and es["values"][0]["count"] >= 1, f"none option: {es['values'][:1]}"
     real = [v["value"] for v in es["values"] if v["value"] != none] or ["http://data.europa.eu/949/concepts/energy-supply-systems/AC10"]
     electric = {"energySupplySystem": real, "pantographHead": ["http://data.europa.eu/949/concepts/compliant-pantograph-heads/20"]}
     bimode = {**electric, "energySupplySystem": real + [none]}
 
     x = call(base, "compatibility/explain", {"env": "prod", "iri": SOL, "profile": electric})
-    assert x["status"] == "red" and len(x["tracks"]) == 2, f"electric vehicle: {x['status']}, {len(x['tracks'])} tracks"
+    assert x["status"] == "yellow" and len(x["tracks"]) == 2, f"electric vehicle: {x['status']}, {len(x['tracks'])} tracks"
     for t in x["tracks"]:
+        want = ("fail", "No contact line") if t["iri"].endswith("/not-electrified") else ("unknown", None)
         for r in t["results"]:
-            assert r["result"] == "fail" and r.get("note") == "No contact line", f"electric vehicle on {t['iri']}: {r}"
+            got = (r["result"], r.get("note") if want[1] else None)
+            assert got == want, f"electric vehicle on {t['iri']}: {r}"
     y = call(base, "compatibility/explain", {"env": "prod", "iri": SOL, "profile": bimode})
     assert y["status"] == "green", f"bi-mode vehicle: {y}"
 
@@ -61,8 +64,8 @@ def main():
     e = call(base, "compatibility", {"env": "prod", "profile": electric})
     b = call(base, "compatibility", {"env": "prod", "profile": bimode})
     sid = x["id"]
-    assert sid in e["red"] and sid in b["green"], "section status in /api/compatibility"
-    print(f"no contact line: electric red, bi-mode green (also where its supply matches no track); sections electric {e['counts']}, bi-mode {b['counts']}")
+    assert sid in e["yellow"] and sid in b["green"], "section status in /api/compatibility"
+    print(f"no contact line: electric yellow, bi-mode green (also where its supply matches no track); sections electric {e['counts']}, bi-mode {b['counts']}")
 
 
 if __name__ == "__main__":
