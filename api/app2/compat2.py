@@ -623,7 +623,7 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
             if not cx.is_empty(v):
                 cx._input_value(r, v)
             continue
-        if cx.is_empty(v):
+        if cx.is_empty(v) and not (r["constraint"] == "brakingDistance" and cx.declared_stop(r, profile)):
             continue
         if cx.not_applicable(r, profile):  # e.g. the freight length for a passenger train
             reason = r.get("not_applicable_reason") or "Not applicable to this train"
@@ -632,6 +632,9 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
         c = _compile_rule(r, v, profile, by_key, allowed)
         if c is not None and r.get("check") and not r.get("linked_class"):
             c = _with_check(c, r)
+        ew = r.get("estimate_without")
+        if c is not None and ew and r.get("estimate_note") and cx.is_empty(profile.get(ew)):
+            c = _with_estimate(c, r["estimate_note"])
         if c is not None:
             c = replace(c, category=_category(r, profile), derogable=bool(r.get("derogable")))
         checks.append(c)
@@ -664,6 +667,19 @@ def _with_check(c: PyCheck, r: dict) -> PyCheck:
             return cx.check_message(r, hits)
         return note(x) if note else None
     return replace(c, run=checked, note=why)
+
+
+def _with_estimate(c: PyCheck, text: str) -> PyCheck:
+    """atlas:estimateWithout: without the train's value for the other rule the result is an
+    estimate, and the detail says so (axle load without mass per metre, rinf-atlas#166)."""
+    run, note = c.run, c.note
+
+    def why(x: Feat) -> str | None:
+        own = note(x) if note else None
+        if run(x)[0] not in (OK, FAIL):
+            return own
+        return f"{own}. {text}" if own else text
+    return replace(c, note=why)
 
 
 def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -> PyCheck:
@@ -824,10 +840,11 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             return OK if all(oks) else UNKNOWN if any(oks) else FAIL
         return check(every)
     if c == "brakingDistance":
-        dec = cx._number(v, key)
-        if dec <= 0:
-            raise cx.ProfileError(f"{key}: the deceleration must be more than 0")
         b = r["braking"]
+        decl = cx.declared_stop(r, profile)  # the declared stopping distance comes first (rinf-routing#316)
+        dec = None if decl else cx._number(v, key)
+        if dec is not None and dec <= 0:
+            raise cx.ProfileError(f"{key}: the deceleration must be more than 0")
         sfb = (fb | set(b["speed_facets"])) if track else set()
         sv = profile.get(b["speed_from"]) if b.get("speed_from") else None
         svn = None if cx.is_empty(sv) else cx._number(sv, b["speed_from"])
@@ -841,8 +858,12 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             speed = min(svn, vmax if vmax is not None else math.inf) if svn is not None else vmax
             if speed is None or speed == math.inf:
                 return UNKNOWN
+            steep = cx.steepest_gradient(_pooled(x, b.get("gradient_facets") or [], set(), track))
+            if decl:
+                limits = [y for y in vals if _is_num(y)]
+                return cx.declared_outcome(decl, speed, steep, resp, min(limits))[0] if limits else OK
             # the steepest gradient lowers the deceleration (rr:gradientPath, #186)
-            d = cx.on_gradient(dec, cx.steepest_gradient(_pooled(x, b.get("gradient_facets") or [], set(), track)))
+            d = cx.on_gradient(dec, steep)
             if d <= 0:
                 return FAIL
             dist = cx.braking_distance(speed, d, resp)
@@ -1098,7 +1119,7 @@ RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatyp
                "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
                "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of",
                "aliases", "also_fits", "all_of", "unknown_values", "check", "category", "derogable",
-               "technical_unless", "not_applicable_when", "not_applicable_reason")
+               "technical_unless", "not_applicable_when", "not_applicable_reason", "estimate_without", "estimate_note")
 
 
 @router.get("/api/compatibility/rules")
