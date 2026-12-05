@@ -572,6 +572,9 @@ def test_operational_points_from_their_tracks(client):
     assert points({"wheelSetGauge": [STD]}) == {
         "http://ex/OP1": {"status": "green", "tracks": 2, "worst": "red"}, "http://ex/OP2": None}
     assert points({"wheelSetGauge": [C + "nominal-track-gauges/10"]})["http://ex/OP1"] == {"status": "red", "tracks": 2}
+    # the map gets every point with tracks (rinf-atlas#202): OP1 green, red where only some fit
+    j = client.post("/api/compatibility", json={"env": "prod", "profile": {"wheelSetGauge": [STD]}}).json()
+    assert (j["points"], j["points_some"], j["points_count"]) == ({"green": ["http://ex/OP1"]}, {"red": ["http://ex/OP1"]}, 1)
     # the sidings are not part of a section: S1 to S3 keep their colours
     assert check(client, {"wheelSetGauge": [STD]})["green"] == ["http://ex/S1"]
 

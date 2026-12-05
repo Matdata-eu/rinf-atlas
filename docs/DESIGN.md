@@ -215,7 +215,10 @@ PostGIS is read.
   them (track checks only), with its worst where it differs
   (`/api/compatibility/points`). The line profile shows them, with the
   sections, in a "Vehicle check" row while the check is on, and lists the
-  points without a compatible track. The map has no coloured points yet.
+  points without a compatible track. The map colours them too (#202): from
+  zoom 8, a dot in the best track's colour, ringed in the worst one's where
+  only some fit, by feature state on TripleTrail's operational point tiles;
+  points without indexed tracks get no dot.
 - Parameters are looked up wherever RINF puts them. The facets a rule
   compares are indexed on every track class, also where that class's own
   facet shape does not list them (a track typed `era:Track` gets the

@@ -467,6 +467,8 @@ export interface CompatResponse {
   green: (number | string)[]; yellow: (number | string)[]; orange: (number | string)[]; red: (number | string)[];
   /** Sections where only some tracks have the section's status (rinf-atlas#165), by the colour of their worst track. */
   some_tracks?: Partial<Record<CompatColour, (number | string)[]>>; some_tracks_count?: number;
+  /** Operational points with indexed tracks, by colour, and by their worst track's colour where only some fit (rinf-atlas#202). */
+  points?: Partial<Record<CompatColour, string[]>>; points_some?: Partial<Record<CompatColour, string[]>>; points_count?: number;
   /** For a train: its values as combined, and where they come from. */
   profile?: VehicleValues; sources?: Record<string, CompatSource>;
 }

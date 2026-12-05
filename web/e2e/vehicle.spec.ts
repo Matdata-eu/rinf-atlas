@@ -37,6 +37,8 @@ test('vehicle check colours the sections of line by their IRIs', async ({ page, 
   await tiles;
   expect(res.red.length).toBe(sections);
   expect(res.red[0]).toMatch(/^http/);
+  // operational points with tracks, for their dots (rinf-atlas#202)
+  expect(typeof res.points_count).toBe('number');
   await expect(legend).toBeVisible();
   // green, yellow, orange (with conditions, rinf-atlas#163), red
   await expect.poll(counts).toEqual([0, 0, 0, sections]);
