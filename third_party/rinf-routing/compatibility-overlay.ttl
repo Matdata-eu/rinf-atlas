@@ -17,6 +17,9 @@ shape:vehicle-compatibility
     atlas:sameIri
         [ atlas:value rr:massPerMetre ; atlas:sameAs atlas:massPerMetre ] ,
         [ atlas:value rr:brakeResponseTime ; atlas:sameAs atlas:brakeResponseTime ] ,
+        [ atlas:value rr:service ; atlas:sameAs atlas:service ] ,
+        [ atlas:value rr:PassengerService ; atlas:sameAs atlas:PassengerService ] ,
+        [ atlas:value rr:FreightService ; atlas:sameAs atlas:FreightService ] ,
         [ atlas:value rr:steadyRedTailLights ; atlas:sameAs atlas:steadyRedTailLights ] ,
         [ atlas:value rr:quietVehicle ; atlas:sameAs atlas:quietVehicle ] ,
         [ atlas:value rr:BrakeNotFitted ; atlas:sameAs atlas:BrakeNotFitted ] ,

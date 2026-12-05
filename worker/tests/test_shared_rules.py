@@ -53,8 +53,6 @@ EXPECTED = {
     # and no safe consist length requirement
     ("trainIntegrity", "implied"): ([], [_imp(f, False) for f in ETCS_NONE]),
     ("safeConsistLength", "implied"): ([], [_imp(f, SCL + "00") for f in ETCS_NONE]),
-    # #161: no freight length limit in RINF does not limit a freight train
-    ("trainLength", "missing_reason"): (None, "RINF publishes no freight length limit here"),
     # The longest response time of the train's vehicles counts (Atlas: the shortest, by default)
     ("brakeResponseTime", "combine_by"): (None, "max"),
 }
@@ -64,10 +62,7 @@ SHARED_ONLY: set[str] = set()
 
 # rr: terms Atlas's evaluator cannot do yet, left out of the generated shape (shared_rules.gaps).
 # Each needs Atlas code before Atlas reads rules.ttl at run time (rinf-atlas#176).
-GAPS = {
-    "service": ["input with choices"],
-    "trainLength": ["notApplicableReason", "notApplicableWhen", "whenMissing"],
-}
+GAPS: dict[str, list[str]] = {}
 
 
 @pytest.fixture(scope="module")
@@ -157,7 +152,7 @@ def test_shapes_with_shared_rules_loads_and_is_reused(tmp_path):
     out = shared_rules.shapes_with_shared_rules(ROOT / "shapes", VENDOR, tmp_path)
     assert (out / "compatibility.ttl").read_text() != (ROOT / "shapes" / "compatibility.ttl").read_text()
     keys = {r.key for r in load_shapes(out).compat.rules}
-    assert SHARED_ONLY <= keys and "service" not in keys
+    assert SHARED_ONLY <= keys and "service" in keys
     before = (out / "compatibility.ttl").stat().st_mtime_ns
     assert shared_rules.shapes_with_shared_rules(ROOT / "shapes", VENDOR, tmp_path) == out
     assert (out / "compatibility.ttl").stat().st_mtime_ns == before

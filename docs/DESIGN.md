@@ -161,10 +161,11 @@ PostGIS is read.
   vehicle without class B). rules.ttl has since moved ahead of Atlas: the
   test also lists the rules Atlas lacks (`SHARED_ONLY`) and, through
   `shared_rules.gaps()`, every rr: term Atlas's evaluator cannot do yet and
-  the generated shape leaves out (`GAPS`: the train's service). Each gap needs Atlas code before the
+  the generated shape leaves out (`GAPS`, empty since #185). Each gap needs Atlas code before the
   switch. Specific checks (rr:checkPath) are done: `atlas:checkFacet`
   (#183); so are `atlas:technicalUnless` with boolean inputs (#184) and
-  `atlas:gradientFacet` (#186). `ATLAS_SHARED_RULES=/app/third_party/rinf-routing` makes the worker
+  `atlas:gradientFacet` (#186), and the train's service with
+  `atlas:notApplicableWhen` (#185). `ATLAS_SHARED_RULES=/app/third_party/rinf-routing` makes the worker
   install a copy of `shapes/` whose compatibility.ttl is generated from the
   vendored rules (`shared_rules.shapes_with_shared_rules`), for trying the
   switch. Until the switch is the default, `shapes/compatibility.ttl`

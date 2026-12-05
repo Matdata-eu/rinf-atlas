@@ -114,6 +114,14 @@
 #   atlas:input true   (no atlas:constraint, no atlas:compareTo) a value only
 #                      read by other rules, e.g. the maximum speed
 # and, with any constraint:
+#   atlas:whenMissing atlas:NotApplicable  a track without a value is compatible
+#                      (atlas:missingReason says why)
+#   atlas:notApplicableWhen [ atlas:characteristic <input key> ; atlas:value <option> ]:
+#                      the rule does not concern a train whose input (an
+#                      atlas:input with atlas:option, e.g. the service) has that
+#                      value: every track is compatible, atlas:notApplicableReason
+#   atlas:technicalUnless  the key of a boolean input: a failure is technical when
+#                      the train says false, operational when true
 #   atlas:checkFacet   facet key(s) of a specific check: a track with a value there
 #                      (other than the atlas:checkIgnore values) is unknown where
 #                      it would be compatible, with atlas:checkMessage ({check}:
@@ -547,16 +555,37 @@ shape:vehicle-compatibility
         atlas:group "Load" ;
         sh:order 104 ;
     ] ;
+    # The train's service, entered for the whole train: rules for one service only do not
+    # concern the other (atlas:notApplicableWhen); empty, every rule applies (#185).
+    sh:property [
+        sh:path atlas:service ;
+        atlas:characteristic "service" ;
+        rdfs:label "Service" ;
+        rdfs:comment "Whether the train is a passenger or a freight train. Rules for one service only do not concern the other; when empty every rule applies." ;
+        atlas:input true ;
+        atlas:option [ atlas:value atlas:PassengerService ; rdfs:label "Passenger" ; sh:order 1 ] ,
+            [ atlas:value atlas:FreightService ; rdfs:label "Freight" ; sh:order 2 ] ;
+        atlas:combineOver atlas:Train ;
+        atlas:group "Gauge and dimensions" ;
+        sh:order 100 ;
+    ] ;
+    # RINF's maximum train length (era:maxPermittedTrainLength) is the freight trains' without special
+    # permission: a passenger train is not concerned, and a track without one does not limit
+    # a freight train (#185, rinf-routing#161).
     sh:property [
         sh:path era:lengthOfVehicle ;
         atlas:characteristic "trainLength" ;
-        rdfs:label "Train length" ;
-        rdfs:comment "Length of the vehicle or fixed formation; the track's maximum permitted train length must not be below it." ;
+        rdfs:label "Freight train length without special permission" ;
+        rdfs:comment "Length of the vehicle or fixed formation; for a freight train, the track's maximum train length without special permission must not be below it. A longer freight train needs a special permission from the infrastructure manager." ;
         atlas:compareTo "maxPermittedTrainLength" ;
         atlas:constraint sh:minInclusive ;
         sh:datatype xsd:double ;
         atlas:unit "M" ;
         atlas:combineBy atlas:Sum ;
+        atlas:whenMissing atlas:NotApplicable ;
+        atlas:missingReason "RINF publishes no freight length limit here" ;
+        atlas:notApplicableWhen [ atlas:characteristic "service" ; atlas:value atlas:PassengerService ] ;
+        atlas:notApplicableReason "It is a passenger train" ;
         atlas:group "Gauge and dimensions" ;
         sh:order 110 ;
     ] ;
