@@ -813,6 +813,15 @@ def fitted_with(rules: list[dict], key: str) -> tuple[str, set[str]] | None:
     return None
 
 
+def cannot_switch_off(rule: dict, profile: dict[str, Any]) -> bool:
+    """atlas:technicalUnless: the train says a vehicle fitted with the brake cannot switch it off
+    (the input is false), so a failure of the rule is technical, whatever its own category."""
+    tu = rule.get("technical_unless")
+    said = profile.get(tu) if tu else None
+    said = [] if is_empty(said) else (said if isinstance(said, list) else [said])
+    return said == [False]
+
+
 def brake_note(rule: dict, profile: dict[str, Any], labels: dict[str, str] | None = None) -> str | None:
     """For a failing rule with technical_unless: technical or operational, by the train's input."""
     tu = rule.get("technical_unless")

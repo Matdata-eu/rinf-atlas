@@ -623,7 +623,11 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
         if c is not None and r.get("check") and not r.get("linked_class"):
             c = _with_check(c, r)
         if c is not None:
-            c = replace(c, category=r.get("category") or "technical", derogable=bool(r.get("derogable")))
+            # a brake the train cannot switch off fails technically (atlas:technicalUnless, #184):
+            # not compatible, not "compatible with conditions"
+            technical = cx.cannot_switch_off(r, profile)
+            c = replace(c, category="technical" if technical else r.get("category") or "technical",
+                        derogable=False if technical else bool(r.get("derogable")))
         checks.append(c)
     return [c for c in checks if c is not None], ignored
 

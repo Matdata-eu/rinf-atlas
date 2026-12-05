@@ -559,3 +559,20 @@ def test_a_brake_failure_is_technical_unless_the_train_can_switch_it_off():
     assert cx.combine(rules, train)[0]["magneticBrakePrevention"] == [True]
     steps = cx.explain_rule(by_key["magneticBrake"], by_key, ["track"], "section")["steps"]
     assert any(s["topic"] == "technical" for s in steps)
+
+
+def test_a_brake_the_train_cannot_switch_off_fails_technically():
+    """rinf-atlas#163 with #184: magneticBrake is operational, so its failure would read as
+    compatible with conditions; when a fitted vehicle says it cannot switch the brake off, the
+    failure is technical and the track is not compatible."""
+    from app2 import compat2 as c2
+    rules = _defs()["compat"]["rules"]
+    service = [ATLAS + "BrakeService"]
+
+    def outcome(profile):
+        checks, _ = c2.compile_profile(rules, profile)
+        return c2.effective(next(c for c in checks if c.key == "magneticBrake"), c2.FAIL)
+
+    assert outcome({"magneticBrake": service, "magneticBrakePrevention": [False]}) == c2.FAIL
+    assert outcome({"magneticBrake": service, "magneticBrakePrevention": [True]}) == c2.CONDITIONS
+    assert outcome({"magneticBrake": service}) == c2.CONDITIONS
