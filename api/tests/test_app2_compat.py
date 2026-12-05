@@ -315,6 +315,21 @@ def test_combine(client):
     assert j["profile"]["maxSpeed"] == 120 and j["green"] == ["http://ex/S1"]
 
 
+def test_braked_mass_percentage_of_a_train():
+    """rr:BrakedMassPercentage (rinf-routing#349): Σ braked mass / Σ mass, empty unless every
+    vehicle has both values; an entered value wins."""
+    from app import compat as cx
+    rules = _defs()["compat"]["rules"]
+    loco = {"count": 1, "values": {"brakedMass": 140, "brakedMassPercentage": 68}}
+    wagon = {"count": 10, "values": {"brakedMass": 58.5, "brakedMassPercentage": 65}}
+    profile, _ = cx.combine(rules, cx.Train(vehicles=[loco, wagon]))
+    assert profile["brakedMassPercentage"] == 65.6 and profile["brakedMass"] == 725
+    profile, _ = cx.combine(rules, cx.Train(vehicles=[loco, {"values": {"brakedMassPercentage": 100}}]))
+    assert "brakedMassPercentage" not in profile
+    profile, _ = cx.combine(rules, cx.Train(vehicles=[loco], values={"brakedMassPercentage": 80}))
+    assert profile["brakedMassPercentage"] == 80
+
+
 # ---------- the evaluator on its own (compile_profile) ----------
 def _run(profile, facets, section=None, linked=None):
     from app2 import compat2 as c2
@@ -439,6 +454,17 @@ def test_declared_stopping_distance():
     assert "no stopping distance is declared for that speed" in note
     assert cx.check_note(by["brakingDeceleration"], {"facets": f}, {**at, "emergencyStoppingDistance": 950}, [1000], 0, by) \
         == "Declared emergency stopping distance from 160 km/h: 950 m: compatible"
+
+
+def test_axle_load_without_mass_per_metre_is_an_estimate():
+    """rr:estimateWithout (rinf-atlas#166): the detail says the result is an estimate."""
+    from app2 import compat2 as c2
+    rules = _defs()["compat"]["rules"]
+    est = c2._with_estimate(c2.PyCheck("axleLoad", "track", lambda x: (c2.OK, None)), "Only an estimate.")
+    assert est.note(c2.Feat({})) == "Only an estimate."
+    by = {r["key"]: r for r in rules}
+    assert by["axleLoad"]["estimate_without"] == "massPerMetre" and "only an estimate" in by["axleLoad"]["estimate_note"]
+    assert by["brakingDeceleration"]["braking"]["declared_from"] == "emergencyStoppingDistance"
 
 
 def test_requires_and_line_category():

@@ -36,7 +36,8 @@ _SCOPE = {
     RR + "TailVehicle": ATLAS + "TailVehicle",
     RR + "WholeTrain": ATLAS + "Train",
 }
-_RR_ATLAS = {RR + n: ATLAS + n for n in ("Sum", "Max", "Min", "Intersection", "Union", "All", "PantographSpacing")}
+_RR_ATLAS = {RR + n: ATLAS + n for n in ("Sum", "Max", "Min", "Intersection", "Union", "All", "PantographSpacing",
+                                                "BrakedMassPercentage")}
 # rr:unit (as the vehicle editor shows it) -> Atlas's unit codes (QUDT)
 _UNITS = {"m": "M", "mm": "MilliM", "t": "TONNE", "t/m": "TONNE-PER-M", "km/h": "KiloM-PER-HR", "m/s²": "M-PER-SEC2",
           "A": "A", "s": "SEC"}
@@ -161,10 +162,7 @@ def _nested(st, r: _Reader, term) -> str:
 
 # rr: terms of rules.ttl that Atlas's evaluator has no counterpart for yet. compat_turtle leaves
 # them out, and gaps() names them per rule, so the parity test lists each one (rinf-atlas#176).
-_NOT_YET = {
-    RR + "estimateWithout": "the rule's result is an estimate without the other rule's value (rinf-atlas#166)",
-    RR + "estimateNote": "what rr:estimateWithout says (rinf-atlas#166)",
-}
+_NOT_YET: dict[str, str] = {}
 
 
 # rr: terms of rules.ttl that only RINF Routing's planner reads (its finding categories,
@@ -257,12 +255,17 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
             put(ATLAS + "combineBy", f"<{_RR_ATLAS[cb.value]}>")
         if SH + "datatype" not in p and _numeric(p):
             put(SH + "datatype", f"<{XSD}double>")  # Atlas reads a number without one as a double
-        for src, dst in ((RR + "vehicleDefault", ATLAS + "vehicleDefault"), (RR + "lengthFrom", ATLAS + "lengthFrom")):
+        for src, dst in ((RR + "vehicleDefault", ATLAS + "vehicleDefault"), (RR + "lengthFrom", ATLAS + "lengthFrom"),
+                         (RR + "brakedMassFrom", ATLAS + "brakedMassFrom")):
             if (v := r.one(n, src)) is not None:
                 put(dst, _t(v))
         for src, dst in ((RR + "anyOf", ATLAS + "anyOf"), (RR + "allOf", ATLAS + "allOf")):
             if (v := r.lit(n, src)) is not None:
                 put(dst, _lit(v))
+        if (ew := r.one(n, RR + "estimateWithout")) is not None:
+            put(ATLAS + "estimateWithout", _lit(by_node.get(ew.value) or ""))
+        if (en := r.label(n, RR + "estimateNote")) is not None:
+            put(ATLAS + "estimateNote", _lit(en))
         if (tu := r.one(n, RR + "technicalUnless")) is not None:
             put(ATLAS + "technicalUnless", _lit(by_node.get(tu.value) or ""))
         if (nf := r.one(n, RR + "noneFrom")) is not None:

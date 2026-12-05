@@ -610,6 +610,9 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
         c = _compile_rule(r, v, profile, by_key, allowed)
         if c is not None and r.get("check") and not r.get("linked_class"):
             c = _with_check(c, r)
+        ew = r.get("estimate_without")
+        if c is not None and ew and r.get("estimate_note") and cx.is_empty(profile.get(ew)):
+            c = _with_estimate(c, r["estimate_note"])
         checks.append(c)
     return [c for c in checks if c is not None], ignored
 
@@ -629,6 +632,19 @@ def _with_check(c: PyCheck, r: dict) -> PyCheck:
             return cx.check_message(r, hits)
         return note(x) if note else None
     return replace(c, run=checked, note=why)
+
+
+def _with_estimate(c: PyCheck, text: str) -> PyCheck:
+    """atlas:estimateWithout: without the train's value for the other rule the result is an
+    estimate, and the detail says so (axle load without mass per metre, rinf-atlas#166)."""
+    run, note = c.run, c.note
+
+    def why(x: Feat) -> str | None:
+        own = note(x) if note else None
+        if run(x)[0] not in (OK, FAIL):
+            return own
+        return f"{own}. {text}" if own else text
+    return replace(c, note=why)
 
 
 def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -> PyCheck:
@@ -1043,7 +1059,8 @@ RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatyp
                "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
                "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of",
                "aliases", "also_fits", "all_of", "unknown_values", "check",
-               "technical_unless", "not_applicable_when", "not_applicable_reason")
+               "technical_unless", "not_applicable_when", "not_applicable_reason", "estimate_without", "estimate_note",
+               "braked_mass_from")
 
 
 @router.get("/api/compatibility/rules")

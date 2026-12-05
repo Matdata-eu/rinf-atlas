@@ -872,6 +872,8 @@ def _reads(rule: dict) -> set[str]:
         out.add(rule["braking"]["speed_from"])
     if rule.get("combine_by") == "spacing":
         out.add(rule.get("length_from") or "trainLength")
+    if rule.get("combine_by") == "ratio":
+        out.add(rule.get("braked_mass_from") or "brakedMass")
     if rule.get("technical_unless"):
         out.add(rule["technical_unless"])
     out |= {na["characteristic"] for na in rule.get("not_applicable_when") or []}
@@ -943,7 +945,9 @@ def combine_phrase(rule: dict) -> str:
             "intersection": f"the values {who} have in common", "union": f"the most demanding choice among {who}",
             "all": f"yes only when {who} have it",
             "spacing": f"the shortest distance between raised pantographs, within a unit or between {who} "
-                       f"(their centres, from the vehicles' lengths)"}.get(by, by)
+                       f"(their centres, from the vehicles' lengths)",
+            "ratio": f"the braked mass over the mass of {who}, each vehicle's mass from its own braked mass and "
+                     f"percentage; empty unless every vehicle has both"}.get(by, by)
 
 
 # --- a train: combining its vehicles into one profile ------------------------------
@@ -1029,6 +1033,24 @@ def _apply(by: str, vals: list) -> Any:
     return keep or [NO_COMMON]
 
 
+def _braked_mass_percentage(train: Train, scope: list[int], key: str, bm_key: str) -> float | None:
+    """λ = Σ braked mass / Σ mass · 100; a vehicle's mass is its braked mass B · 100 / its own
+    percentage (ERATV 4.7.6). None when a vehicle lacks either value: never a partial sum.
+    Mirrors RINF Routing's rr:BrakedMassPercentage."""
+    braked = mass = 0.0
+    for i in scope:
+        v = train.vehicles[i]
+        lam, bm = v.values.get(key), v.values.get(bm_key)
+        if is_empty(lam) or is_empty(bm):
+            return None
+        lam, bm = _number(lam, key), _number(bm, bm_key)
+        if lam <= 0 or bm <= 0:
+            return None
+        braked += v.count * bm
+        mass += v.count * bm * 100 / lam
+    return round(100 * braked / mass, 1) if mass else None
+
+
 def _pantograph_spacing(train: Train, own: list[tuple[int, float]], length_key: str) -> float | None:
     """The shortest distance between raised pantographs: the units' own spacing (a unit with
     two raised) and the distance between the centres of consecutive units with a pantograph
@@ -1089,6 +1111,12 @@ def combine(rules: list[dict], train: Train) -> tuple[dict[str, Any], dict[str, 
             if is_empty(v) and default is not None:
                 v = default
             (missing if is_empty(v) else have).append((i, v))
+        if by == "ratio":  # braked mass percentage, Σ braked mass / Σ mass (rinf-routing#349)
+            val = _braked_mass_percentage(train, scope, key, r.get("braked_mass_from") or "brakedMass")
+            if val is not None:
+                profile[key] = val
+                sources[key] = {**src, "from": scope}
+            continue
         if by == "spacing":
             own = [(i, _number(v, key)) for i, v in have]
             val = _pantograph_spacing(train, own, r.get("length_from") or "trainLength")

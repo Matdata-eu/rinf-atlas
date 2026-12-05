@@ -177,6 +177,9 @@ class CompatRule:
     vehicle_default: float | None = None
     # combine_by "spacing": the characteristic with each vehicle's length (atlas:lengthFrom)
     length_from: str | None = None
+    # combine_by "ratio": the characteristic with each vehicle's braked mass (atlas:brakedMassFrom);
+    # the train's braked mass percentage is Σ braked mass / Σ mass (rinf-routing#349)
+    braked_mass_from: str | None = None
     # Rules with the same atlas:anyOf key are alternatives (e.g. ETCS and class B train
     # protection): a track passes them when it passes any one the vehicle has a value for.
     any_of: str | None = None
@@ -197,6 +200,11 @@ class CompatRule:
     # off), operational when true, and the detail says that nothing is stated when empty. Only
     # the vehicles fitted with this rule's system count for that input.
     technical_unless: str | None = None
+    # atlas:estimateWithout: the key of another rule; without the train's value for it this
+    # rule's result is an estimate, and the detail adds estimate_note (axle load without mass per
+    # metre, rinf-atlas#166)
+    estimate_without: str | None = None
+    estimate_note: str | None = None
     # atlas:notApplicableWhen [ atlas:characteristic ; atlas:value ]: the rule does not concern a
     # train whose input (an atlas:input with atlas:option, e.g. the service) has that value; every
     # track is then compatible, with not_applicable_reason. when_missing "not_applicable": a
@@ -867,7 +875,8 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
                         ATLAS + "Train": "train"}.get(_iri(r.one(prop, ATLAS + "combineOver")))
         combine_by = {None: None, ATLAS + "Sum": "sum", ATLAS + "Max": "max", ATLAS + "Min": "min",
                       ATLAS + "Intersection": "intersection", ATLAS + "Union": "union",
-                      ATLAS + "All": "all", ATLAS + "PantographSpacing": "spacing"}.get(
+                      ATLAS + "All": "all", ATLAS + "PantographSpacing": "spacing",
+                      ATLAS + "BrakedMassPercentage": "ratio"}.get(
                           _iri(r.one(prop, ATLAS + "combineBy")), "bad")
         if combine_over is None or combine_by == "bad":
             raise ShapeError(f"compatibility.{key}: atlas:combineOver must be atlas:AllVehicles, "
@@ -904,10 +913,11 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             options=options, record=record, record_filter=record_filter, braking=braking, linked_class=linked_class,
             combine_over=combine_over, combine_by=combine_by, group=r.label(prop, ATLAS + "group"),
             vehicle_default=_number_or_error(vehicle_default, f"compatibility.{key}: atlas:vehicleDefault"),
-            length_from=r.lit(prop, ATLAS + "lengthFrom"), any_of=r.lit(prop, ATLAS + "anyOf"),
+            length_from=r.lit(prop, ATLAS + "lengthFrom"), braked_mass_from=r.lit(prop, ATLAS + "brakedMassFrom"), any_of=r.lit(prop, ATLAS + "anyOf"),
             all_of=r.lit(prop, ATLAS + "allOf"),
             unknown_values=sorted((_term(o) for o in r.objs(prop, ATLAS + "unknownValue")), key=str),
             check=check, technical_unless=r.lit(prop, ATLAS + "technicalUnless"),
+            estimate_without=r.lit(prop, ATLAS + "estimateWithout"), estimate_note=r.lit(prop, ATLAS + "estimateNote"),
             not_applicable_when=not_applicable_when,
             not_applicable_reason=r.label(prop, ATLAS + "notApplicableReason"),
             source=rule_turtle(st, node, prop)))
@@ -925,6 +935,8 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             if src is None or src.constraint != "input" or na["value"] not in {o["value"] for o in src.options}:
                 raise ShapeError(f"compatibility.{x.key}: atlas:notApplicableWhen must name an atlas:input "
                                  f"with atlas:option and one of its values")
+        if x.estimate_without and x.estimate_without not in by_rule:
+            raise ShapeError(f"compatibility.{x.key}: atlas:estimateWithout must name a rule")
         tu = x.technical_unless
         if tu and (tu not in by_rule or by_rule[tu].constraint != "input" or by_rule[tu].kind != "boolean"):
             raise ShapeError(f"compatibility.{x.key}: atlas:technicalUnless must name a boolean atlas:input")
