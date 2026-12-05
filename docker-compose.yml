@@ -7,8 +7,9 @@
 # Copy .env.example to .env and set ATLAS_TRIPLETRAIL_TOKEN (a long random string) first:
 # TripleTrail refuses to listen beyond loopback without one, and every write and admin request
 # has to send it. TripleTrail's own map, OGC API and SPARQL are then also on
-# 127.0.0.1:${ATLAS_TRIPLETRAIL_PORT:-7878}. ATLAS_VERSION pins a release (2.0.0, or 2.0 for
-# its latest patch). The project name differs from 1.x (`rinf-atlas`), so the two never share
+# 127.0.0.1:${ATLAS_TRIPLETRAIL_PORT:-7878}. The default `latest` is the newest release (only
+# version tags publish it); ATLAS_VERSION pins one (2.0.0, or 2.0 for its latest patch), and
+# `edge` follows main (every push). The project name differs from 1.x (`rinf-atlas`), so the two never share
 # volumes; README.md "Upgrading from 1.x" has the switch.
 name: rinf-atlas-2
 
