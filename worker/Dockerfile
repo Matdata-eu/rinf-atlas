@@ -18,8 +18,5 @@ COPY --from=ghcr.io/matdata-eu/tripletrail:0.3.4 /usr/local/bin/tripletrail /usr
 COPY --from=ghcr.io/matdata-eu/tripletrail:0.3.4 /usr/share/doc/tripletrail/ /usr/share/licenses/tripletrail/
 COPY config /app/config
 COPY shapes /app/shapes
-# RINF Routing's rules: used instead of shapes/compatibility.ttl when
-# ATLAS_SHARED_RULES=/app/third_party/rinf-routing (rinf-atlas#176)
-COPY third_party/rinf-routing /app/third_party/rinf-routing
 VOLUME ["/data"]
 CMD ["atlas", "run"]

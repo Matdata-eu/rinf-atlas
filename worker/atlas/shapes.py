@@ -200,6 +200,17 @@ class CompatRule:
     # that is not derogable makes a track not compatible; the others make it compatible with conditions.
     category: str = "technical"
     derogable: bool = False
+    # atlas:technicalUnless (rr:technicalUnless in rinf-routing): the key of a boolean input. A
+    # failure is technical when the train says false (a fitted vehicle cannot switch the brake
+    # off), operational when true, and the detail says that nothing is stated when empty. Only
+    # the vehicles fitted with this rule's system count for that input.
+    technical_unless: str | None = None
+    # atlas:notApplicableWhen [ atlas:characteristic ; atlas:value ]: the rule does not concern a
+    # train whose input (an atlas:input with atlas:option, e.g. the service) has that value; every
+    # track is then compatible, with not_applicable_reason. when_missing "not_applicable": a
+    # track without a value is compatible too, with missing_reason.
+    not_applicable_when: list[dict] = field(default_factory=list)
+    not_applicable_reason: str | None = None
 
 
 @dataclass
@@ -588,7 +599,8 @@ def _index_compat_facets(shapes: ShapeSet) -> None:
         keys = [] if rule.linked_class else rule.facets + [x["facet"] for x in rule.implied]
         keys += [rule.record_filter["facet"]] if rule.record_filter else []
         keys += _cap_facets(rule)
-        keys += (rule.braking["speed_facets"] + rule.braking["caveat_facets"]) if rule.braking else []
+        keys += (rule.braking["speed_facets"] + rule.braking["caveat_facets"]
+                  + rule.braking.get("gradient_facets", [])) if rule.braking else []
         keys += rule.check["facets"] if rule.check else []
         for fk in keys:
             src = next((f for c in tracks for f in shapes.all_facets(c) if f.key == fk), None)
@@ -604,7 +616,8 @@ def _index_compat_facets(shapes: ShapeSet) -> None:
         rule.infra = []
         extra = [rule.record_filter["facet"]] if rule.record_filter else []
         extra += _cap_facets(rule)
-        extra += (rule.braking["speed_facets"] + rule.braking["caveat_facets"]) if rule.braking else []
+        extra += (rule.braking["speed_facets"] + rule.braking["caveat_facets"]
+                  + rule.braking.get("gradient_facets", [])) if rule.braking else []
         extra += rule.check["facets"] if rule.check else []
         for fk in rule.facets + [x for x in extra if x not in rule.facets]:
             defs = [(c, f) for c in classes for f in shapes.all_facets(c) if f.key == fk]
@@ -784,6 +797,9 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             braking = {"speed_facets": sorted(o.value for o in r.objs(prop, ATLAS + "speedFacet") if isinstance(o, ox.Literal)),
                        "speed_from": r.lit(prop, ATLAS + "speedFrom"),
                        "caveat_facets": sorted(o.value for o in r.objs(prop, ATLAS + "caveatFacet") if isinstance(o, ox.Literal)),
+                       # the track's gradient profile ("-12.5(+144.676)", mm/m): the steepest
+                       # gradient lowers the deceleration by g·i/1000
+                       "gradient_facets": sorted(o.value for o in r.objs(prop, ATLAS + "gradientFacet") if isinstance(o, ox.Literal)),
                        # the brake response time (s) the train keeps its speed: an input
                        # characteristic, and the time taken when it is empty
                        "response_from": r.lit(prop, ATLAS + "responseFrom"),
@@ -793,6 +809,8 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
                                                   for fk in facets + braking["speed_facets"]):
                 raise ShapeError(f"compatibility.{key}: atlas:brakingDistance compares range facets and needs "
                                  f"atlas:speedFacet (a range facet)")
+            if any(known.get(fk) is None or known[fk].kind not in ("terms", "range") for fk in braking["gradient_facets"]):
+                raise ShapeError(f"compatibility.{key}: atlas:gradientFacet must be a terms or range facet")
             if any(known.get(fk) is None or known[fk].kind != "boolean" for fk in braking["caveat_facets"]):
                 raise ShapeError(f"compatibility.{key}: atlas:caveatFacet must be a boolean facet")
         for sel in ((record or {}).get("select"), (record_filter or {}).get("select")):
@@ -806,7 +824,9 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             if want and known[fk].kind != want or not want and known[fk].kind in ("range", "record"):
                 raise ShapeError(f"compatibility.{key}: {constraint} does not fit the {known[fk].kind} facet {fk!r}")
         dt = _iri(r.one(prop, SH + "datatype"))
-        kind = ("number" if constraint in COMPAT_NUMERIC | {"record", "brakingDistance", "input"}
+        kind = ("terms" if constraint == "input" and r.one(prop, ATLAS + "option") is not None
+                else "boolean" if constraint == "input" and dt == XSD + "boolean"
+                else "number" if constraint in COMPAT_NUMERIC | {"record", "brakingDistance", "input"}
                 else "boolean" if constraint == "requires" or dt == XSD + "boolean" or known[facets[0]].kind == "boolean"
                 else "terms")
         options = []
@@ -817,15 +837,24 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
                  "any": r.lit(on, ATLAS + "anyTrack") == "true", "order": int(r.lit(on, SH + "order", "100"))}
             pv = r.one(on, ATLAS + "pathValue")
             o["path_value"] = _term(pv) if isinstance(pv, (ox.NamedNode, ox.Literal)) else None
-            if not o["value"] or not o["label"] or kind != "terms" or not (o["any"] or o["matches"]):
+            if not o["value"] or not o["label"] or kind != "terms" or not (o["any"] or o["matches"] or is_input):
                 raise ShapeError(f"compatibility.{key}: atlas:option needs an atlas:value IRI, rdfs:label and "
                                  f"atlas:matches (or atlas:anyTrack true), on a rule compared by value")
             options.append(o)
         options.sort(key=lambda o: (o["order"], o["label"]))
         wm = _iri(r.one(prop, ATLAS + "whenMissing"))
-        when_missing = {None: "unknown", ATLAS + "Unknown": "unknown", ATLAS + "Incompatible": "incompatible"}.get(wm)
+        when_missing = {None: "unknown", ATLAS + "Unknown": "unknown", ATLAS + "Incompatible": "incompatible",
+                        ATLAS + "NotApplicable": "not_applicable"}.get(wm)
         if when_missing is None:
-            raise ShapeError(f"compatibility.{key}: atlas:whenMissing must be atlas:Unknown or atlas:Incompatible")
+            raise ShapeError(f"compatibility.{key}: atlas:whenMissing must be atlas:Unknown, atlas:Incompatible "
+                             f"or atlas:NotApplicable")
+        # the rule does not concern a train whose input has this value (e.g. a passenger train)
+        not_applicable_when = []
+        for na in r.objs(prop, ATLAS + "notApplicableWhen"):
+            ch, val = r.lit(na, ATLAS + "characteristic"), r.one(na, ATLAS + "value")
+            if not ch or val is None:
+                raise ShapeError(f"compatibility.{key}: atlas:notApplicableWhen needs atlas:characteristic and atlas:value")
+            not_applicable_when.append({"characteristic": ch, "value": _term(val)})
         none_value = _iri(r.one(prop, ATLAS + "noneValue"))
         if r.one(prop, ATLAS + "noneValue") is not None and (not none_value or kind != "terms"):
             raise ShapeError(f"compatibility.{key}: atlas:noneValue must be an IRI, on a rule compared by value")
@@ -895,9 +924,11 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             length_from=r.lit(prop, ATLAS + "lengthFrom"), any_of=r.lit(prop, ATLAS + "anyOf"),
             all_of=r.lit(prop, ATLAS + "allOf"),
             unknown_values=sorted((_term(o) for o in r.objs(prop, ATLAS + "unknownValue")), key=str),
-            check=check,
             category=_category(r.one(prop, ATLAS + "category"), key),
             derogable=r.lit(prop, ATLAS + "derogable") in ("true", "1"),
+            check=check, technical_unless=r.lit(prop, ATLAS + "technicalUnless"),
+            not_applicable_when=not_applicable_when,
+            not_applicable_reason=r.label(prop, ATLAS + "notApplicableReason"),
             source=rule_turtle(st, node, prop)))
     by_rule = {x.key: x for x in rules}
     for x in rules:
@@ -908,6 +939,14 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
         for ref in refs:
             if ref not in by_rule or by_rule[ref].kind != "number":
                 raise ShapeError(f"compatibility.{x.key}: characteristic {ref!r} must be a numeric characteristic")
+        for na in x.not_applicable_when:
+            src = by_rule.get(na["characteristic"])
+            if src is None or src.constraint != "input" or na["value"] not in {o["value"] for o in src.options}:
+                raise ShapeError(f"compatibility.{x.key}: atlas:notApplicableWhen must name an atlas:input "
+                                 f"with atlas:option and one of its values")
+        tu = x.technical_unless
+        if tu and (tu not in by_rule or by_rule[tu].constraint != "input" or by_rule[tu].kind != "boolean"):
+            raise ShapeError(f"compatibility.{x.key}: atlas:technicalUnless must name a boolean atlas:input")
     for x in rules:
         if x.none_from and not (x.none_from in by_rule and by_rule[x.none_from].none_value):
             raise ShapeError(f"compatibility.{x.key}: atlas:noneFrom {x.none_from!r} must name a rule with atlas:noneValue")

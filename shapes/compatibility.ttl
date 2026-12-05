@@ -1,856 +1,596 @@
-# Vehicle compatibility rules
-#
-# One sh:NodeShape with atlas:compatibility true. It targets era:VehicleType:
-# each sh:property is one technical characteristic a user can fill in a
-# vehicle profile, with
-#   sh:path            the property of era:VehicleType (or a sequence path from
-#                      it) that holds the characteristic in the ERA ontology;
-#                      used for the Turtle import / export of profiles
-#   atlas:characteristic  key of the characteristic in profiles and the API
-#   atlas:compareTo    infrastructure facet key(s) it is compared with (keys
-#                      from the facet shapes, so the facet must be indexed);
-#                      several keys pool their values
-#   atlas:constraint   the SHACL constraint component the vehicle's value(s)
-#                      are plugged into, applied to the infrastructure values:
-#       sh:hasValue      the infrastructure has (one of) the vehicle's values
-#       sh:in            every infrastructure value is one of the vehicle's
-#       sh:minInclusive  every infrastructure value >= the vehicle's value
-#       sh:maxInclusive  every infrastructure value <= the vehicle's value
-#       sh:minExclusive / sh:maxExclusive  likewise, strict
-#   atlas:appliesTo    "track" (default: compared with the running tracks of a
-#                      section of line) or "section" (the section itself)
-#   atlas:unit         unit of the value the user enters (that of the facet)
-#   atlas:whenMissing  what a track without a value means: atlas:Unknown
-#                      (default; yellow) or atlas:Incompatible (red)
-#   atlas:noneValue    an IRI the user can pick besides the real values, meaning
-#                      "the vehicle also runs where the system is absent" (e.g.
-#                      not electrified, for bi-mode vehicles): a track without a
-#                      value is then compatible
-#   atlas:noneFrom     characteristic key of the rule (with atlas:noneValue)
-#                      that says whether the system is absent: a track without a
-#                      value for this rule fails or passes as above only when it
-#                      has no value for that rule either (no contact line), and
-#                      is unknown otherwise (contact line without the parameter)
-#   atlas:missingReason  shown in the per-track explanation for such a track
-#   atlas:termValue    for a numeric rule compared with a facet of concepts:
-#                      [ atlas:term <concept> ; atlas:value <number> ], the
-#                      number each concept stands for (e.g. the axle load limit
-#                      of an EN 15528 line category). The track is compatible
-#                      when at least one of its concepts satisfies the
-#                      constraint (and, for rules on the same facet, the same
-#                      concept satisfies all of them), not compatible when it
-#                      only has listed concepts that do not, and unknown when
-#                      none of its concepts is listed
-#   atlas:pathFactor   the ERA property along sh:path holds the value times this
-#                      factor (e.g. 1000 for an axle load entered in t, kg in
-#                      ERA); used for the Turtle import / export of profiles
-#   atlas:impliedValue [ atlas:facet "key" ; atlas:when <IRI> ; atlas:value <IRI> ]:
-#                      a track whose facet "key" has the atlas:when value counts
-#                      as having atlas:value for this rule (e.g. era:notApplicable
-#                      era:etcs counts as ETCS level N)
-#   atlas:withoutValue an IRI the user can pick besides the real values, meaning
-#                      "the vehicle does not have this system at all" (e.g. no
-#                      ETCS on board), labelled by atlas:withoutLabel. Picking it
-#                      replaces it, in the comparison, by the atlas:withoutMatches
-#                      values: the track values a vehicle without the system runs
-#                      on (e.g. no ETCS, level 0, NTC). A track that only has
-#                      other values (it requires the system) is not compatible
-#   atlas:valueAlias   [ atlas:value <IRI> ; atlas:sameAs <IRI> ]: a vehicle value
-#                      that stands for another one (e.g. ERATV's "axle counters"
-#                      is RINF's "wheel detector"); the picker does not offer it
-#   atlas:alsoFits     [ atlas:value <IRI> ; atlas:fits <IRI> ]: a vehicle with value
-#                      also fits tracks with the other one, transitively (e.g. a GA
-#                      vehicle fits GB and GC lines); RINF Routing's rr:alsoFits
-#
-# Track values that are not a concept of any code list (e.g. train-detection/N,
-# load-capability-line-categories/C3) count as the concept of the same list whose
-# skos:notation is their local name (C3 is /50), or else as no value (unknown).
-#
-#   atlas:group        heading the characteristic is listed under
-#   atlas:anyOf        a key shared by alternative rules (e.g. ETCS and class B
-#                      train protection): a track passes them when it passes any
-#                      one of them the vehicle has a value for (the best result
-#                      of the group counts). A rule whose atlas:withoutValue the
-#                      vehicle picked is no alternative: it is checked on its own
-#   atlas:allOf        with atlas:anyOf: rules with the same key make one
-#                      alternative together, passed only when all of them pass
-#                      (e.g. the ETCS level and the ETCS system compatibility;
-#                      class B train protection is the other alternative)
-#   atlas:unknownValue a track value that says nothing (e.g. "Not Defined"): it
-#                      counts as no value, and a vehicle cannot pick it
-#
-# More constraints (atlas:constraint):
-#   atlas:requires     a boolean facet saying the track requires something the
-#                      vehicle may lack (e.g. train integrity confirmed on board):
-#                      a vehicle with "Yes" is compatible everywhere, one with
-#                      "No" is not compatible with a track whose value is true
-#   atlas:record       compared with a record facet (atlas:kind "record"): each
-#                      atlas:recordField [ atlas:name ; atlas:constraint ;
-#                      atlas:characteristic (default: this one) ] compares a
-#                      field of the row with a characteristic of the vehicle.
-#                      atlas:selectBy [ atlas:name ; atlas:characteristic ;
-#                      atlas:speedFacet ] picks the row that applies: the one
-#                      with the lowest value of that field at least the vehicle's
-#                      (e.g. the speed); a row without it applies at any value.
-#                      atlas:speedFacet (optional, a range facet): the track's
-#                      highest value of it caps the vehicle's value (a train
-#                      never runs faster than the line speed). When no row
-#                      reaches that value but a slower row allows the vehicle,
-#                      the track is unknown, "compatible up to" that row's
-#                      value; when no slower row allows it, not compatible.
-#                      Without the vehicle's value every row must allow it
-#                      (some rows: unknown)
-#   atlas:brakingDistance  the number is a mean deceleration a (m/s²): the
-#                      braking distance v·t + v²/2a (v in m/s, t the
-#                      atlas:responseFrom characteristic, else atlas:responseDefault
-#                      seconds) from v = the lower of the
-#                      highest atlas:speedFacet value of the track and the
-#                      vehicle's atlas:speedFrom characteristic must not exceed
-#                      the compared facet. (atlas:caveatFacet, a boolean facet
-#                      that makes a true track unknown, is kept for older shapes:
-#                      use atlas:checkFacet)
-#   atlas:input true   (no atlas:constraint, no atlas:compareTo) a value only
-#                      read by other rules, e.g. the maximum speed
-# and, with any constraint:
-#   atlas:checkFacet   facet key(s) of a specific check: a track with a value there
-#                      (other than the atlas:checkIgnore values) is unknown where
-#                      it would be compatible, with atlas:checkMessage ({check}:
-#                      the values). rr:checkPath in rinf-routing
-#   atlas:option       [ atlas:value <IRI> ; rdfs:label ; sh:order ;
-#                      atlas:matches <track values> ; atlas:maybe <track values> ;
-#                      atlas:anyTrack true ; atlas:pathValue true|false ]: the
-#                      vehicle picks one of these instead of track values. It is
-#                      compatible with the matches, unknown with the maybe values
-#                      (allowed under conditions); anyTrack: with every value.
-#                      pathValue is the boolean ERA records at sh:path (Turtle)
-#   atlas:recordFilter [ atlas:facet <record facet> ; atlas:field <name> ;
-#                      atlas:selectBy [...] ]: with the vehicle's value for
-#                      selectBy, only the field of the rows that apply is
-#                      compared (e.g. the line categories at the train's speed);
-#                      atlas:speedFacet and the slower rows as for atlas:record
-#   atlas:category     what a failure means (rinf-atlas#163, rr:category in
-#                      rinf-routing): atlas:Technical (default; the vehicle cannot
-#                      run there) or atlas:Operational (it can, under a condition the
-#                      railway undertaking handles: compatible with conditions)
-#   atlas:derogable    true: a failed technical rule can be accepted by the
-#                      infrastructure manager on request (an exceptional transport):
-#                      compatible with conditions, not not compatible
-#   atlas:linkedClass  compare the facets of the features of this class that are
-#                      part of the track (its tunnels) instead of the track; a
-#                      track without one is compatible
-#
-# A train: its vehicle groups front to back, with a count and the roles leading
-# cab and pantograph raised. Each characteristic says which vehicles count
-#   atlas:combineOver  atlas:AllVehicles (default) | atlas:RaisedPantographs |
-#                      atlas:LeadingCab | atlas:TailVehicle | atlas:Train (a value
-#                      entered for the whole train, not per vehicle)
-# and how their values make the train's
-#   atlas:combineBy    atlas:Sum | atlas:Max | atlas:Min | atlas:Intersection |
-#                      atlas:Union | atlas:All | atlas:PantographSpacing. Default:
-#                      the most demanding vehicle counts (the highest value for
-#                      sh:minInclusive, the lowest for sh:maxInclusive, the values
-#                      all have for terms, the most demanding option, yes only
-#                      when all have it)
-#   atlas:vehicleDefault  a vehicle in scope without a value counts as this
-#                      (e.g. one raised pantograph per unit), once the train has
-#                      two such vehicles or one has a value
-#   atlas:lengthFrom   the characteristic holding each vehicle's length, for
-#                      atlas:PantographSpacing (the distance between the centres
-#                      of the units with a pantograph raised)
-# A characteristic is not checked when a vehicle that counts has no value.
-#
-# Shape-level: atlas:trackClass (repeatable) and atlas:sectionClass name the
-# indexed classes (shape keys) that are evaluated.
-#
-# A characteristic left empty in a profile is not checked. A track without a
-# value for the facet makes that characteristic "unknown", unless the rule says
-# otherwise with atlas:whenMissing. See docs/DESIGN.md
-# for how tracks are aggregated into a status per section of line.
-#
-# These rules are deliberately simple (one characteristic against one facet).
-# Edit them freely; the worker publishes changes within a minute, no reindex
-# (a new facet they compare, such as a record facet, is indexed once).
-PREFIX atlas: <https://rinf-atlas.matdata.eu/ns#>
-PREFIX shape: <https://rinf-atlas.matdata.eu/shapes/>
-PREFIX sh:    <http://www.w3.org/ns/shacl#>
-PREFIX era:   <http://data.europa.eu/949/>
-PREFIX rdfs:  <http://www.w3.org/2000/01/rdf-schema#>
-PREFIX xsd:   <http://www.w3.org/2001/XMLSchema#>
-PREFIX lclc:  <http://data.europa.eu/949/concepts/load-capability-line-categories/>
-PREFIX mb:    <http://data.europa.eu/949/concepts/magnetic-braking/>
-PREFIX ecb:   <http://data.europa.eu/949/concepts/eddy-current-braking/>
-PREFIX regb:  <http://data.europa.eu/949/concepts/regenerative-braking/>
-PREFIX scl:   <http://data.europa.eu/949/concepts/safe-consist-length/>
-PREFIX rsf:   <http://data.europa.eu/949/concepts/rolling-stock-fire/>
-PREFIX tr:    <http://data.europa.eu/949/concepts/temperature-ranges/>
+# GENERATED from third_party/rinf-routing/rules.ttl and compatibility-overlay.ttl by
+# `python -m atlas.shared_rules` (scripts/sync-rules.sh runs it): do not edit. RINF Atlas checks
+# vehicles with RINF Routing's shared rules (rinf-atlas#176); Atlas's own part (track classes,
+# vehicle IRIs it already stores, aliases) is the overlay, which also documents the annotations.
 
-shape:vehicle-compatibility
-    a sh:NodeShape ;
-    atlas:compatibility true ;
-    rdfs:label "Vehicle compatibility" ;
-    sh:targetClass era:VehicleType ;
-    # Every track class: the facets the rules compare are indexed on all of them,
-    # and a track without a value takes the value of its section of line when the
-    # section class indexes the same facet.
-    atlas:trackClass "running-track", "track", "siding" ;
-    atlas:sectionClass "section-of-line" ;
-    sh:property [
-        sh:path era:wheelSetGauge ;
-        atlas:characteristic "wheelSetGauge" ;
-        rdfs:label "Nominal track gauge" ;
-        rdfs:comment "Track gauge(s) the wheelsets run on." ;
-        atlas:compareTo "wheelSetGauge" ;
-        atlas:constraint sh:hasValue ;
-        atlas:group "Gauge and dimensions" ;
-        sh:order 10 ;
-    ] ;
-    sh:property [
-        sh:path era:gaugingProfile ;
-        atlas:characteristic "gaugingProfile" ;
-        atlas:derogable true ;
-        # points that need a specific gauging check: a fitting profile is not enough there
-        atlas:checkFacet "gaugingCheckLocation", "gaugingTransversalDocument" ;
-        atlas:checkMessage "Specific check needed: the infrastructure manager names gauging check locations or a transversal document here ({check})."@en ;
-        rdfs:label "Gauging profile" ;
-        rdfs:comment "Gauging profiles the vehicle is built to; it also fits the larger ones (G1, GA, GB, GC in that order). The track must list one of them." ;
-        atlas:compareTo "gaugingProfile" ;
-        atlas:constraint sh:hasValue ;
-        # A vehicle built to a profile also fits the larger ones: G1 ⊂ GA ⊂ GB ⊂ GC
-        # (UIC 506, EN 15273; rinf-routing#229)
-        atlas:alsoFits
-            [ atlas:value <http://data.europa.eu/949/concepts/gaugings/40> ; atlas:fits <http://data.europa.eu/949/concepts/gaugings/10> ] ,
-            [ atlas:value <http://data.europa.eu/949/concepts/gaugings/10> ; atlas:fits <http://data.europa.eu/949/concepts/gaugings/20> ] ,
-            [ atlas:value <http://data.europa.eu/949/concepts/gaugings/20> ; atlas:fits <http://data.europa.eu/949/concepts/gaugings/30> ] ;
-        atlas:group "Gauge and dimensions" ;
-        sh:order 20 ;
-    ] ;
-    sh:property [
-        sh:path era:energySupplySystem ;
-        atlas:characteristic "energySupplySystem" ;
-        rdfs:label "Energy supply system" ;
-        rdfs:comment "Voltage and frequency the vehicle can draw power from. Add \"Not electrified\" for a bi-mode vehicle that can also run without a contact line. Leave empty for diesel or battery vehicles." ;
-        atlas:compareTo "contactLineSystem.energySupplySystem" ;
-        atlas:constraint sh:hasValue ;
-        # A track without an energy supply system has no contact line (RINF
-        # requires the system on every electrified track; a contact line system of
-        # type "Not electrified" has none): an electric vehicle cannot run there.
-        atlas:whenMissing atlas:Incompatible ;
-        atlas:noneValue <http://data.europa.eu/949/concepts/contact-line-systems/40> ;
-        atlas:missingReason "No contact line" ;
-        # in a train: what every unit with a raised pantograph accepts
-        atlas:combineOver atlas:RaisedPantographs ;
-        atlas:group "Energy" ;
-        sh:order 30 ;
-    ] ;
-    sh:property [
-        sh:path ( era:configDependentParameter era:vehiclePantographHead ) ;
-        atlas:characteristic "pantographHead" ;
-        rdfs:label "Pantograph head" ;
-        rdfs:comment "Pantograph head(s) fitted; compared with the TSI and other pantograph heads the track accepts." ;
-        atlas:compareTo "tsiPantographHead", "otherPantographHead" ;
-        atlas:constraint sh:hasValue ;
-        atlas:whenMissing atlas:Incompatible ;
-        atlas:noneFrom "energySupplySystem" ;
-        atlas:missingReason "No contact line" ;
-        atlas:combineOver atlas:RaisedPantographs ;
-        atlas:group "Energy" ;
-        sh:order 40 ;
-    ] ;
-    sh:property [
-        sh:path era:maximumContactWireHeight ;
-        atlas:characteristic "maximumContactWireHeight" ;
-        rdfs:label "Maximum contact wire height reached" ;
-        rdfs:comment "Highest contact wire the pantograph reaches; the track's maximum contact wire height must not be above it." ;
-        atlas:compareTo "contactLineSystem.maximumContactWireHeight" ;
-        atlas:constraint sh:maxInclusive ;
-        atlas:whenMissing atlas:Incompatible ;
-        atlas:noneFrom "energySupplySystem" ;
-        atlas:missingReason "No contact line" ;
-        sh:datatype xsd:double ;
-        atlas:unit "M" ;
-        atlas:combineOver atlas:RaisedPantographs ;
-        atlas:group "Energy" ;
-        sh:order 50 ;
-    ] ;
-    sh:property [
-        sh:path ( era:configDependentParameter era:minimumContactWireHeight ) ;
-        atlas:characteristic "minimumContactWireHeight" ;
-        rdfs:label "Minimum contact wire height reached" ;
-        rdfs:comment "Lowest contact wire the pantograph works with; the track's minimum contact wire height must not be below it." ;
-        atlas:compareTo "contactLineSystem.minimumContactWireHeight" ;
-        atlas:constraint sh:minInclusive ;
-        atlas:whenMissing atlas:Incompatible ;
-        atlas:noneFrom "energySupplySystem" ;
-        atlas:missingReason "No contact line" ;
-        sh:datatype xsd:double ;
-        atlas:unit "M" ;
-        atlas:combineOver atlas:RaisedPantographs ;
-        atlas:group "Energy" ;
-        sh:order 60 ;
-    ] ;
-    sh:property [
-        sh:path ( era:configDependentParameter era:catenaryMaxRatedCurrent ) ;
-        atlas:characteristic "maxTrainCurrent" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Maximum current drawn from the contact line" ;
-        rdfs:comment "Highest current the vehicle (or train) draws from the contact line; the track's maximum train current must not be below it." ;
-        atlas:compareTo "contactLineSystem.maxTrainCurrent" ;
-        atlas:constraint sh:minInclusive ;
-        atlas:whenMissing atlas:Incompatible ;
-        atlas:noneFrom "energySupplySystem" ;
-        atlas:missingReason "No contact line" ;
-        sh:datatype xsd:integer ;
-        atlas:unit "A" ;
-        # in a train: the sum of the units with a raised pantograph
-        atlas:combineOver atlas:RaisedPantographs ;
-        atlas:combineBy atlas:Sum ;
-        atlas:group "Energy" ;
-        sh:order 65 ;
-    ] ;
-    sh:property [
-        sh:path era:etcsEquipmentOnBoardLevel ;
-        atlas:characteristic "etcsLevel" ;
-        rdfs:label "ETCS level on board" ;
-        rdfs:comment "Every ETCS level the on-board equipment supports; the track must have one of them, or one of the vehicle's class B systems. Pick \"No ETCS installed\" for a vehicle without ETCS: a track that requires ETCS (only level 1, 2 or 3) is then not compatible." ;
-        atlas:compareTo "etcs.etcsLevelType" ;
-        atlas:constraint sh:hasValue ;
-        # ERA SKOS etcs-levels: 10 = N (no ETCS; dropped from the current
-        # scheme but still in RINF data), 50 = level 0, 60 = NTC, 20 / 30 / 40
-        # = level 1 / 2 / 3. A vehicle without ETCS runs on the first three.
-        # A track that declares ETCS not applicable (era:notApplicable era:etcs)
-        # has no ETCS: it counts as level N.
-        atlas:impliedValue [
-            atlas:facet "notApplicable" ;
-            atlas:when era:etcs ;
-            atlas:value <http://data.europa.eu/949/concepts/etcs-levels/10> ;
-        ] ;
-        atlas:withoutValue <http://data.europa.eu/949/concepts/etcs-levels/10> ;
-        atlas:withoutLabel "No ETCS installed" ;
-        atlas:withoutMatches <http://data.europa.eu/949/concepts/etcs-levels/10>,
-            <http://data.europa.eu/949/concepts/etcs-levels/50>,
-            <http://data.europa.eu/949/concepts/etcs-levels/60> ;
-        # a vehicle with ETCS and a class B system runs where the track has
-        # either: the train protection rules are alternatives
-        atlas:anyOf "trainProtection" ;
-        atlas:allOf "etcs" ;
-        atlas:combineOver atlas:LeadingCab ;
-        atlas:group "Signalling" ;
-        sh:order 70 ;
-    ] ;
-    sh:property [
-        sh:path era:etcsSystemCompatibility ;
-        atlas:characteristic "etcsSystemCompatibility" ;
-        rdfs:label "ETCS system compatibility (ESC)" ;
-        rdfs:comment "ESC checks the vehicle has passed (TSI OPE Appendix D1). Where the vehicle uses ETCS, the track's ESC must be one of them as well as its ETCS level; class B train protection stays the alternative." ;
-        atlas:compareTo "etcs.etcsSystemCompatibility" ;
-        atlas:constraint sh:hasValue ;
-        # ESC "Not Defined" says nothing about the track
-        atlas:unknownValue <http://data.europa.eu/949/concepts/etcs-system-compatibilities/10> ;
-        # one alternative with the ETCS level: ETCS counts only when both match
-        atlas:anyOf "trainProtection" ;
-        atlas:allOf "etcs" ;
-        atlas:combineOver atlas:LeadingCab ;
-        atlas:group "Signalling" ;
-        sh:order 75 ;
-    ] ;
-    sh:property [
-        sh:path era:protectionLegacySystem ;
-        atlas:characteristic "protectionLegacySystem" ;
-        rdfs:label "Class B train protection" ;
-        rdfs:comment "Legacy (class B) train protection systems fitted; the track must have one of them, or one of the vehicle's ETCS levels." ;
-        atlas:compareTo "protectionLegacySystem" ;
-        atlas:constraint sh:hasValue ;
-        atlas:anyOf "trainProtection" ;
-        atlas:combineOver atlas:LeadingCab ;
-        atlas:group "Signalling" ;
-        sh:order 80 ;
-    ] ;
-    sh:property [
-        sh:path era:trainDetectionSystemType ;
-        atlas:characteristic "trainDetectionSystemType" ;
-        # track circuits or axle counters that need a specific check of the vehicle (and the
-        # French limitations)
-        atlas:checkFacet "trainDetectionSystem.trainDetectionSystemSpecificCheck",
-            "trainDetectionSystem.tdsFrenchTrainDetectionSystemLimitation" ;
-        atlas:checkIgnore <http://data.europa.eu/949/concepts/train-detection-specific-checks/NotApplicable>,
-            <http://data.europa.eu/949/trackside/frenchTrainDetectionSystemLimitation/N> ;
-        atlas:checkMessage "Specific check needed: the train detection system asks for a specific check of the vehicle ({check})."@en ;
-        rdfs:label "Train detection systems" ;
-        rdfs:comment "Train detection systems the vehicle is compatible with; every system on the track must be one of them." ;
-        atlas:compareTo "trainDetectionSystem.trainDetectionSystemType" ;
-        atlas:constraint sh:in ;
-        # ERATV's "axle counters" is RINF's "wheel detector" (no skos:exactMatch in ERA's list)
-        atlas:valueAlias [
-            atlas:value <http://data.europa.eu/949/concepts/train-detection/eratv/axle-counters> ;
-            atlas:sameAs <http://data.europa.eu/949/concepts/train-detection/20> ;
-        ] ;
-        atlas:group "Signalling" ;
-        sh:order 90 ;
-    ] ;
-    sh:property [
-        sh:path era:voiceRadioCompatible ;
-        atlas:characteristic "voiceRadioCompatible" ;
-        rdfs:label "Radio system compatibility, voice (RSC)" ;
-        rdfs:comment "GSM-R voice RSC checks the vehicle has passed (TSI OPE Appendix D1); the track must have one of them, or one of the vehicle's class B radio systems." ;
-        atlas:compareTo "voiceRadioCompatible" ;
-        atlas:constraint sh:hasValue ;
-        atlas:unknownValue <http://data.europa.eu/949/concepts/radio-system-compatibilities-voice/10> ;
-        # GSM-R (voice and data RSC together) or a class B radio
-        atlas:anyOf "radio" ;
-        atlas:allOf "gsmr" ;
-        atlas:combineOver atlas:LeadingCab ;
-        atlas:group "Signalling" ;
-        sh:order 92 ;
-    ] ;
-    sh:property [
-        sh:path era:dataRadioCompatible ;
-        atlas:characteristic "dataRadioCompatible" ;
-        rdfs:label "Radio system compatibility, data (RSC)" ;
-        rdfs:comment "GSM-R data RSC checks the vehicle has passed, for ETCS level 2 or 3 (TSI OPE Appendix D1). Leave empty for a vehicle without ETCS data radio." ;
-        atlas:compareTo "dataRadioCompatible" ;
-        atlas:constraint sh:hasValue ;
-        atlas:unknownValue <http://data.europa.eu/949/concepts/radio-system-compatibilities-data/10> ;
-        atlas:anyOf "radio" ;
-        atlas:allOf "gsmr" ;
-        atlas:combineOver atlas:LeadingCab ;
-        atlas:group "Signalling" ;
-        sh:order 94 ;
-    ] ;
-    sh:property [
-        sh:path era:legacyRadioSystem ;
-        atlas:characteristic "legacyRadioSystem" ;
-        rdfs:label "Class B radio" ;
-        rdfs:comment "Class B or other radio systems fitted (TSI OPE Appendix D1); the track must have one of them, or the vehicle's GSM-R radio system compatibility." ;
-        atlas:compareTo "legacyRadioSystem" ;
-        atlas:constraint sh:hasValue ;
-        atlas:anyOf "radio" ;
-        atlas:combineOver atlas:LeadingCab ;
-        atlas:group "Signalling" ;
-        sh:order 96 ;
-    ] ;
-    sh:property [
-        sh:path era:compatibleWithLineCategory ;
-        atlas:characteristic "lineCategory" ;
-        atlas:derogable true ;
-        # structures that need a specific check (rr:checkPath in rinf-routing, rinf-atlas#183)
-        atlas:checkFacet "structureCheckLocation" ;
-        atlas:checkMessage "Specific check needed: the infrastructure manager names structure check locations here ({check})."@en ;
-        rdfs:label "Load capability line categories" ;
-        rdfs:comment "EN 15528 line categories the vehicle may run on (a C2 vehicle: C2, C3, C4, D2 …); the track must have one of them." ;
-        atlas:compareTo "trackLoadCapability.loadCapabilityLineCategory" ;
-        atlas:constraint sh:hasValue ;
-        # with a maximum speed: only the categories whose load capability speed is at least
-        # that speed, or the track's maximum permitted speed when lower (a category without
-        # a speed counts at any speed)
-        atlas:recordFilter [
-            atlas:facet "trackLoadCapability" ;
-            atlas:field "category" ;
-            atlas:selectBy [ atlas:name "speed" ; atlas:characteristic "maxSpeed" ; atlas:speedFacet "maximumPermittedSpeed" ] ;
-        ] ;
-        atlas:group "Load" ;
-        sh:order 100 ;
-    ] ;
-    # EN 15528 line categories (ERA SKOS load-capability-line-categories) with
-    # their limits: maximum axle load (t) and mass per metre (t/m). A, B1 … E5;
-    # D4xL as D4. The UK route availability (RA) and HS17 categories are not
-    # listed, so a track with only those is unknown. The speed of the load
-    # capability counts when the maximum speed is filled in (atlas:recordFilter).
-    sh:property [
-        sh:path era:staticAxleLoadNormalPayload ;
-        atlas:characteristic "axleLoad" ;
-        atlas:derogable true ;
-        # structures that need a specific check (rr:checkPath in rinf-routing, rinf-atlas#183)
-        atlas:checkFacet "structureCheckLocation" ;
-        atlas:checkMessage "Specific check needed: the infrastructure manager names structure check locations here ({check})."@en ;
-        rdfs:label "Axle load" ;
-        rdfs:comment "Highest static axle load of the vehicle, loaded (t); compared with the axle load limit of the EN 15528 line categories of the track." ;
-        atlas:compareTo "trackLoadCapability.loadCapabilityLineCategory" ;
-        atlas:constraint sh:minInclusive ;
-        atlas:termValue
-            [ atlas:term lclc:10 ; atlas:value 16.0 ] ,
-            [ atlas:term lclc:20 ; atlas:value 18.0 ] ,
-            [ atlas:term lclc:30 ; atlas:value 18.0 ] ,
-            [ atlas:term lclc:40 ; atlas:value 20.0 ] ,
-            [ atlas:term lclc:50 ; atlas:value 20.0 ] ,
-            [ atlas:term lclc:60 ; atlas:value 20.0 ] ,
-            [ atlas:term lclc:70 ; atlas:value 22.5 ] ,
-            [ atlas:term lclc:80 ; atlas:value 22.5 ] ,
-            [ atlas:term lclc:90 ; atlas:value 22.5 ] ,
-            [ atlas:term lclc:100 ; atlas:value 22.5 ] ,
-            [ atlas:term lclc:110 ; atlas:value 25.0 ] ,
-            [ atlas:term lclc:120 ; atlas:value 25.0 ] ;
-        sh:datatype xsd:double ;
-        atlas:unit "TONNE" ;
-        # ERA gives the static axle load in kg
-        atlas:pathFactor 1000 ;
-        # with a maximum speed: only the categories whose load capability speed is at least
-        # that speed, or the track's maximum permitted speed when lower (a category without
-        # a speed counts at any speed)
-        atlas:recordFilter [
-            atlas:facet "trackLoadCapability" ;
-            atlas:field "category" ;
-            atlas:selectBy [ atlas:name "speed" ; atlas:characteristic "maxSpeed" ; atlas:speedFacet "maximumPermittedSpeed" ] ;
-        ] ;
-        atlas:group "Load" ;
-        sh:order 102 ;
-    ] ;
-    sh:property [
-        # ERA has no vehicle type property for the mass per metre
-        sh:path atlas:massPerMetre ;
-        atlas:characteristic "massPerMetre" ;
-        atlas:derogable true ;
-        # structures that need a specific check (rr:checkPath in rinf-routing, rinf-atlas#183)
-        atlas:checkFacet "structureCheckLocation" ;
-        atlas:checkMessage "Specific check needed: the infrastructure manager names structure check locations here ({check})."@en ;
-        rdfs:label "Mass per metre" ;
-        rdfs:comment "Mass per metre of length of the vehicle, loaded (t/m); compared with the mass per metre limit of the EN 15528 line categories of the track." ;
-        atlas:compareTo "trackLoadCapability.loadCapabilityLineCategory" ;
-        atlas:constraint sh:minInclusive ;
-        atlas:termValue
-            [ atlas:term lclc:10 ; atlas:value 5.0 ] ,
-            [ atlas:term lclc:20 ; atlas:value 5.0 ] ,
-            [ atlas:term lclc:30 ; atlas:value 6.4 ] ,
-            [ atlas:term lclc:40 ; atlas:value 6.4 ] ,
-            [ atlas:term lclc:50 ; atlas:value 7.2 ] ,
-            [ atlas:term lclc:60 ; atlas:value 8.0 ] ,
-            [ atlas:term lclc:70 ; atlas:value 6.4 ] ,
-            [ atlas:term lclc:80 ; atlas:value 7.2 ] ,
-            [ atlas:term lclc:90 ; atlas:value 8.0 ] ,
-            [ atlas:term lclc:100 ; atlas:value 8.0 ] ,
-            [ atlas:term lclc:110 ; atlas:value 8.0 ] ,
-            [ atlas:term lclc:120 ; atlas:value 8.8 ] ;
-        sh:datatype xsd:double ;
-        atlas:unit "TONNE-PER-M" ;
-        # with a maximum speed: only the categories whose load capability speed is at least
-        # that speed, or the track's maximum permitted speed when lower (a category without
-        # a speed counts at any speed)
-        atlas:recordFilter [
-            atlas:facet "trackLoadCapability" ;
-            atlas:field "category" ;
-            atlas:selectBy [ atlas:name "speed" ; atlas:characteristic "maxSpeed" ; atlas:speedFacet "maximumPermittedSpeed" ] ;
-        ] ;
-        atlas:group "Load" ;
-        sh:order 104 ;
-    ] ;
-    sh:property [
-        sh:path era:lengthOfVehicle ;
-        atlas:characteristic "trainLength" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Train length" ;
-        rdfs:comment "Length of the vehicle or fixed formation; the track's maximum permitted train length must not be below it." ;
-        atlas:compareTo "maxPermittedTrainLength" ;
-        atlas:constraint sh:minInclusive ;
-        sh:datatype xsd:double ;
-        atlas:unit "M" ;
-        atlas:combineBy atlas:Sum ;
-        atlas:group "Gauge and dimensions" ;
-        sh:order 110 ;
-    ] ;
-    sh:property [
-        sh:path era:minInServiceWheelDiameter ;  # ERATV 4.8.2 (#157)
-        atlas:characteristic "minWheelDiameter" ;
-        rdfs:label "Minimum wheel diameter" ;
-        rdfs:comment "Smallest wheel diameter in service; the track's minimum permitted wheel diameter (fixed obtuse crossings) must not be above it." ;
-        atlas:compareTo "minimumWheelDiameter" ;
-        atlas:constraint sh:maxInclusive ;
-        sh:datatype xsd:integer ;
-        atlas:unit "MilliM" ;
-        atlas:group "Gauge and dimensions" ;
-        sh:order 120 ;
-    ] ;
-    sh:property [
-        sh:path era:minimumHorizontalRadius ;
-        atlas:characteristic "minimumHorizontalRadius" ;
-        rdfs:label "Minimum horizontal curve radius" ;
-        rdfs:comment "Smallest horizontal curve the vehicle can negotiate (m); the track's minimum radius of horizontal curve must not be below it (TSI OPE Appendix D1)." ;
-        atlas:compareTo "minimumHorizontalRadius" ;
-        atlas:constraint sh:minInclusive ;
-        # some sidings give a radius of 0, which says nothing
-        atlas:unknownValue 0 ;
-        sh:datatype xsd:integer ;
-        atlas:unit "M" ;
-        atlas:group "Gauge and dimensions" ;
-        sh:order 125 ;
-    ] ;
-    sh:property [
-        sh:path era:temperatureRange ;
-        atlas:characteristic "temperatureRange" ;
-        atlas:derogable true ;
-        rdfs:label "Temperature range" ;
-        rdfs:comment "EN 50125-1 temperature range the vehicle is designed for (TSI OPE Appendix D1); it must cover the track's: T1 -25 to +40 °C, T2 -40 to +35 °C, T3 -25 to +45 °C, TRX -40 to +50 °C." ;
-        atlas:compareTo "temperatureRange" ;
-        atlas:constraint sh:in ;
-        # a range covers the track ranges that lie within it: T3 covers T1, TRX all four.
-        # the option values are the ERA concepts, so a vehicle type's era:temperatureRange
-        # (ERATV 4.3.1) imports and exports as is
-        atlas:option [ atlas:value tr:10 ; rdfs:label "T1 (-25 to +40 °C)" ; sh:order 1 ; atlas:matches tr:10 ] ,
-            [ atlas:value tr:20 ; rdfs:label "T2 (-40 to +35 °C)" ; sh:order 2 ; atlas:matches tr:20 ] ,
-            [ atlas:value tr:30 ; rdfs:label "T3 (-25 to +45 °C)" ; sh:order 3 ; atlas:matches tr:10, tr:30 ] ,
-            [ atlas:value tr:40 ; rdfs:label "TRX (-40 to +50 °C)" ; sh:order 4 ; atlas:matches tr:10, tr:20, tr:30, tr:40 ] ;
-        atlas:group "Climate" ;
-        sh:order 130 ;
-    ] ;
-    # ---- speed and braking ----
-    sh:property [
-        sh:path ( era:vehicleTypeMaximumSpeedAndCantDeficiency era:vehicleTypeMaximumSpeed ) ;
-        atlas:characteristic "maxSpeed" ;
-        rdfs:label "Maximum speed" ;
-        rdfs:comment "Highest speed of the vehicle or train. Not checked on its own: the raised pantograph, load capability and braking checks use it." ;
-        atlas:input true ;
-        sh:datatype xsd:integer ;
-        atlas:unit "KiloM-PER-HR" ;
-        atlas:group "Speed and braking" ;
-        sh:order 200 ;
-    ] ;
-    sh:property [
-        # entered: ERATV's maximum average deceleration is a peak, not the mean (#157)
-        sh:path atlas:meanBrakingDeceleration ;
-        atlas:characteristic "brakingDeceleration" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Mean braking deceleration" ;
-        rdfs:comment "Mean deceleration of the train in a full service brake application (m/s²). The estimated braking distance from the line speed (or the train's maximum speed, if lower), including the brake response time, must not exceed the track's maximum braking distance. An estimate: gradients and declared stopping distances are not taken into account." ;
-        atlas:constraint atlas:brakingDistance ;
-        atlas:compareTo "maximumBrakingDistance" ;
-        atlas:speedFacet "maximumPermittedSpeed" ;
-        atlas:speedFrom "maxSpeed" ;
-        # the train keeps its speed while the brakes apply: v·t is added (2 s when not filled
-        # in, the low end for passenger brakes)
-        atlas:responseFrom "brakeResponseTime" ;
-        atlas:responseDefault 2 ;
-        # the IM publishes more braking requirements: a specific check, not compatible yet
-        atlas:checkFacet "hasAdditionalBrakingInformation" ;
-        atlas:checkIgnore false ;
-        atlas:checkMessage "Specific check needed: the infrastructure manager publishes more braking requirements."@en ;
-        # braking is a property of the whole train: entered for the train, not per vehicle
-        atlas:combineOver atlas:Train ;
-        sh:datatype xsd:double ;
-        atlas:unit "M-PER-SEC2" ;
-        atlas:group "Speed and braking" ;
-        sh:order 210 ;
-    ] ;
-    sh:property [
-        # ERA has no vehicle type property for it
-        sh:path atlas:brakeResponseTime ;
-        atlas:characteristic "brakeResponseTime" ;
-        rdfs:label "Brake response time" ;
-        rdfs:comment "Equivalent response time of the train's brakes (s): it keeps its speed this long before the mean deceleration applies. Read by the braking check; 2 s when empty, the low end for passenger trains (long freight trains in G mode take far more)." ;
-        atlas:input true ;
-        atlas:combineOver atlas:Train ;
-        sh:datatype xsd:double ;
-        atlas:unit "SEC" ;
-        atlas:group "Speed and braking" ;
-        sh:order 215 ;
-    ] ;
-    sh:property [
-        # ERA has no vehicle type property for it
-        sh:path era:maximumAverageDeceleration ;  # ERATV 4.7.1 (#157)
-        atlas:characteristic "maxDeceleration" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Maximum deceleration" ;
-        rdfs:comment "Highest deceleration of the train when braking (m/s²); the track's maximum train deceleration must not be below it." ;
-        atlas:compareTo "maximumTrainDeceleration" ;
-        atlas:constraint sh:minInclusive ;
-        atlas:combineOver atlas:Train ;
-        sh:datatype xsd:double ;
-        atlas:unit "M-PER-SEC2" ;
-        atlas:group "Speed and braking" ;
-        sh:order 220 ;
-    ] ;
-    sh:property [
-        sh:path ( era:configDependentParameter era:numberOfPantographsInContactWithOCL ) ;
-        atlas:characteristic "raisedPantographs" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Raised pantographs" ;
-        rdfs:comment "Number of pantographs in contact with the contact line. The track's requirement for the train's speed (the row for the lowest speed at least the maximum speed, or the track's maximum permitted speed when lower) must allow that many, at least the spacing between them." ;
-        atlas:constraint atlas:record ;
-        atlas:compareTo "trackRaisedPantographsDistanceAndSpeed" ;
-        atlas:recordField [ atlas:name "number" ; atlas:constraint sh:minInclusive ] ,
-            [ atlas:name "distance" ; atlas:constraint sh:maxInclusive ; atlas:characteristic "pantographSpacing" ] ;
-        atlas:selectBy [ atlas:name "speed" ; atlas:characteristic "maxSpeed" ; atlas:speedFacet "maximumPermittedSpeed" ] ;
-        # in a train: the units with a raised pantograph, one each unless filled in
-        atlas:combineOver atlas:RaisedPantographs ;
-        atlas:combineBy atlas:Sum ;
-        atlas:vehicleDefault 1 ;
-        sh:datatype xsd:integer ;
-        atlas:group "Energy" ;
-        sh:order 66 ;
-    ] ;
-    sh:property [
-        sh:path ( era:configDependentParameter era:shortestDistanceBetweenPantographsInContactWithOCL ) ;
-        atlas:characteristic "pantographSpacing" ;
-        rdfs:label "Shortest distance between raised pantographs" ;
-        rdfs:comment "With two raised pantographs or more: the shortest distance between them (m). Read by the raised pantographs check." ;
-        atlas:input true ;
-        # in a train: also the distance between the units with a raised pantograph (their centres)
-        atlas:combineOver atlas:RaisedPantographs ;
-        atlas:combineBy atlas:PantographSpacing ;
-        atlas:lengthFrom "trainLength" ;
-        sh:datatype xsd:double ;
-        atlas:unit "M" ;
-        atlas:group "Energy" ;
-        sh:order 67 ;
-    ] ;
-    sh:property [
-        sh:path ( era:configDependentParameter era:hasAutomaticDroppingDevice ) ;
-        atlas:characteristic "automaticDroppingDevice" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Automatic dropping device" ;
-        rdfs:comment "Whether the pantographs have an automatic dropping device (ERATV 4.10.11). A track that requires one is not compatible with a vehicle without it (TSI OPE Appendix D1)." ;
-        atlas:constraint atlas:requires ;
-        atlas:compareTo "automaticDroppingDeviceRequired" ;
-        atlas:combineOver atlas:RaisedPantographs ;
-        atlas:group "Energy" ;
-        sh:order 68 ;
-    ] ;
-
-    # ---- equipment the track may require ----
-    sh:property [
-        sh:path era:hasTrainIntegrityConfirmation ;
-        atlas:characteristic "trainIntegrity" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Train integrity confirmed on board" ;
-        rdfs:comment "Whether the train confirms its integrity on board (not the driver). A track that requires it is not compatible with a train without it." ;
-        atlas:constraint atlas:requires ;
-        atlas:compareTo "etcs.trainIntegrityOnBoardRequired" ;
-        atlas:combineOver atlas:LeadingCab ;
-        atlas:group "Equipment the track may require" ;
-        sh:order 300 ;
-    ] ;
-    sh:property [
-        # ERA's own codes, as on the track (#157, rinf-routing PR 318); a profile saved with the
-        # earlier atlas: choices keeps its value through atlas:valueAlias (#188)
-        sh:path era:safeConsistLengthInformationNecessary ;
-        atlas:characteristic "safeConsistLength" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Safe consist length information on board" ;
-        rdfs:comment "Whether the on-board equipment gives safe consist length information, and at which safety integrity level." ;
-        atlas:compareTo "safeConsistLengthInformationNecessary" ;
-        atlas:constraint sh:in ;
-        atlas:option [ atlas:value scl:00 ; rdfs:label "Not available" ; sh:order 1 ;
-                atlas:matches scl:00 ] ,
-            [ atlas:value scl:02 ; rdfs:label "SIL 2" ; sh:order 2 ;
-                atlas:matches scl:00, scl:02 ] ,
-            [ atlas:value scl:04 ; rdfs:label "SIL 4" ; sh:order 3 ;
-                atlas:matches scl:00, scl:02, scl:04 ] ;
-        atlas:valueAlias [ atlas:value atlas:SafeConsistLengthNone ; atlas:sameAs scl:00 ] ,
-            [ atlas:value atlas:SafeConsistLengthSil2 ; atlas:sameAs scl:02 ] ,
-            [ atlas:value atlas:SafeConsistLengthSil4 ; atlas:sameAs scl:04 ] ;
-        atlas:combineOver atlas:LeadingCab ;
-        atlas:group "Equipment the track may require" ;
-        sh:order 310 ;
-    ] ;
-    sh:property [
-        sh:path era:hasCurrentLimitation ;  # ERATV 4.10.14 (#157)
-        atlas:characteristic "currentLimitation" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Current or power limitation on board" ;
-        rdfs:comment "Whether the vehicle limits the current or power it draws. A track that requires it is not compatible with a vehicle without it." ;
-        atlas:constraint atlas:requires ;
-        atlas:compareTo "contactLineSystem.currentLimitationRequired" ;
-        atlas:combineOver atlas:RaisedPantographs ;
-        atlas:group "Equipment the track may require" ;
-        sh:order 320 ;
-    ] ;
-    sh:property [
-        # ERA has no vehicle type property for it
-        sh:path atlas:steadyRedTailLights ;
-        atlas:characteristic "redTailLights" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Steady red tail lights" ;
-        rdfs:comment "Whether the end of the train shows steady red lights. In a train: the last vehicle." ;
-        atlas:constraint atlas:requires ;
-        atlas:compareTo "redLightsRequired" ;
-        atlas:impliedValue [ atlas:facet "notApplicable" ; atlas:when era:redLightsRequired ; atlas:value false ] ;
-        atlas:combineOver atlas:TailVehicle ;
-        atlas:group "Equipment the track may require" ;
-        sh:order 330 ;
-    ] ;
-    sh:property [
-        # ERA has no vehicle type property for it (it has the noise levels)
-        sh:path atlas:quietVehicle ;
-        atlas:characteristic "quiet" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Quiet vehicle (TSI NOI)" ;
-        rdfs:comment "Whether the vehicle complies with the noise limits for quieter routes (TSI NOI). A train is quiet only when every vehicle is." ;
-        atlas:constraint atlas:requires ;
-        atlas:compareTo "isQuietRoute" ;
-        atlas:group "Equipment the track may require" ;
-        sh:order 340 ;
-    ] ;
-    sh:property [
-        sh:path era:fireSafetyCategory ;
-        atlas:characteristic "fireCategory" ;
-        atlas:derogable true ;
-        rdfs:label "Fire safety category" ;
-        rdfs:comment "Fire safety category of passenger rolling stock (TSI SRT), compared with the category the track's tunnels require. A track without a tunnel is compatible." ;
-        atlas:compareTo "rollingStockFireCategory" ;
-        atlas:linkedClass "tunnel" ;
-        atlas:constraint sh:in ;
-        atlas:impliedValue [ atlas:facet "notApplicable" ; atlas:when era:rollingStockFireCategory ; atlas:value rsf:30 ] ;
-        atlas:option [ atlas:value rsf:eratv\/20 ; rdfs:label "Category B" ; sh:order 1 ;
-                atlas:matches rsf:10, rsf:20, rsf:30 ] ,
-            [ atlas:value rsf:eratv\/10 ; rdfs:label "Category A" ; sh:order 2 ;
-                atlas:matches rsf:10, rsf:30 ] ,
-            [ atlas:value <http://data.europa.eu/949/concepts/rolling-stock-fire/eratv/no-category-acceptable-in-unnels-shorter-then-1km> ;
-                rdfs:label "No category" ; sh:order 3 ; atlas:matches rsf:30 ] ;
-        atlas:group "Equipment the track may require" ;
-        sh:order 350 ;
-    ] ;
-
-    # ---- brakes ----
-    # ERA SKOS magnetic-braking: 10 allowed, 20 allowed under conditions, 30 allowed under
-    # conditions only for the emergency brake, 40 allowed only for the emergency brake,
-    # 50 not allowed. eddy-current-braking and regenerative-braking: 10 allowed, 20 under
-    # conditions, 30 only for the emergency brake, 40 under conditions only for the
-    # emergency brake, 50 not allowed. "Under conditions" makes the result unknown.
-    sh:property [
-        sh:path era:hasMagneticBrake ;
-        atlas:characteristic "magneticBrake" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Magnetic track brake" ;
-        rdfs:comment "How the vehicle uses a magnetic track brake, compared with its use the track allows." ;
-        atlas:compareTo "magneticBraking" ;
-        atlas:constraint sh:in ;
-        atlas:option [ atlas:value atlas:BrakeNotFitted ; rdfs:label "Not fitted" ; sh:order 1 ;
-                atlas:anyTrack true ; atlas:pathValue false ] ,
-            [ atlas:value atlas:BrakeEmergencyOnly ; rdfs:label "Emergency brake only" ; sh:order 2 ;
-                atlas:matches mb:10, mb:40 ; atlas:maybe mb:20, mb:30 ; atlas:pathValue true ] ,
-            [ atlas:value atlas:BrakeService ; rdfs:label "Service and emergency brake" ; sh:order 3 ;
-                atlas:matches mb:10 ; atlas:maybe mb:20 ; atlas:pathValue true ] ;
-        atlas:group "Brakes" ;
-        sh:order 400 ;
-    ] ;
-    sh:property [
-        sh:path era:hasEddyCurrentBrake ;
-        atlas:characteristic "eddyCurrentBrake" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Eddy current brake" ;
-        rdfs:comment "How the vehicle uses an eddy current brake, compared with its use the track allows." ;
-        atlas:compareTo "eddyCurrentBraking" ;
-        atlas:constraint sh:in ;
-        atlas:option [ atlas:value atlas:BrakeNotFitted ; rdfs:label "Not fitted" ; sh:order 1 ;
-                atlas:anyTrack true ; atlas:pathValue false ] ,
-            [ atlas:value atlas:BrakeEmergencyOnly ; rdfs:label "Emergency brake only" ; sh:order 2 ;
-                atlas:matches ecb:10, ecb:30 ; atlas:maybe ecb:20, ecb:40 ; atlas:pathValue true ] ,
-            [ atlas:value atlas:BrakeService ; rdfs:label "Service and emergency brake" ; sh:order 3 ;
-                atlas:matches ecb:10 ; atlas:maybe ecb:20 ; atlas:pathValue true ] ;
-        atlas:group "Brakes" ;
-        sh:order 410 ;
-    ] ;
-    sh:property [
-        sh:path era:hasRegenerativeBrake ;
-        atlas:characteristic "regenerativeBrake" ;
-        atlas:category atlas:Operational ;
-        rdfs:label "Regenerative brake" ;
-        rdfs:comment "Whether the vehicle feeds braking energy back into the contact line, compared with the permission of the track's contact line system." ;
-        atlas:compareTo "contactLineSystem.conditionalRegenerativeBrake" ;
-        atlas:constraint sh:in ;
-        atlas:noneFrom "energySupplySystem" ;
-        atlas:option [ atlas:value atlas:BrakeNotFitted ; rdfs:label "Not used" ; sh:order 1 ;
-                atlas:anyTrack true ; atlas:pathValue false ] ,
-            [ atlas:value atlas:BrakeService ; rdfs:label "Used" ; sh:order 2 ;
-                atlas:matches regb:10 ; atlas:maybe regb:20 ; atlas:pathValue true ] ;
-        atlas:combineOver atlas:RaisedPantographs ;
-        atlas:group "Brakes" ;
-        sh:order 420 ;
+<https://rinf-atlas.matdata.eu/shapes/vehicle-compatibility>
+    <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> ;
+    <https://rinf-atlas.matdata.eu/ns#compatibility> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ;
+    <http://www.w3.org/2000/01/rdf-schema#label> "Vehicle compatibility" ;
+    <http://www.w3.org/ns/shacl#targetClass> <http://data.europa.eu/949/VehicleType> ;
+    <https://rinf-atlas.matdata.eu/ns#trackClass> "running-track", "track", "siding" ;
+    <https://rinf-atlas.matdata.eu/ns#sectionClass> "section-of-line" ;
+    <http://www.w3.org/ns/shacl#property> [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "wheelSetGauge" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Track gauge" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track has one of the gauges the wheelsets run on." ;
+        <http://www.w3.org/ns/shacl#order> 10 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Gauge and dimensions" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/wheelSetGauge> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "wheelSetGauge" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#hasValue> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "gaugingProfile" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Gauging profile" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track lists one of the gauging profiles the train fits." ;
+        <http://www.w3.org/ns/shacl#order> 20 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Gauge and dimensions" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/gaugingProfile> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "gaugingProfile" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#hasValue> ;
+        <https://rinf-atlas.matdata.eu/ns#alsoFits> [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/gaugings/40> ; <https://rinf-atlas.matdata.eu/ns#fits> <http://data.europa.eu/949/concepts/gaugings/10> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/gaugings/10> ; <https://rinf-atlas.matdata.eu/ns#fits> <http://data.europa.eu/949/concepts/gaugings/20> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/gaugings/20> ; <https://rinf-atlas.matdata.eu/ns#fits> <http://data.europa.eu/949/concepts/gaugings/30> ] ;
+        <https://rinf-atlas.matdata.eu/ns#checkFacet> "gaugingCheckLocation", "gaugingTransversalDocument" ;
+        <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the infrastructure manager names gauging check locations or a transversal document here ({check})." ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "energySupplySystem" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Power supply" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track's contact line has one of the energy supply systems the vehicle draws from." ;
+        <http://www.w3.org/ns/shacl#order> 30 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Energy" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/energySupplySystem> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "contactLineSystem.energySupplySystem" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#hasValue> ;
+        <https://rinf-atlas.matdata.eu/ns#noneValue> <http://data.europa.eu/949/concepts/contact-line-systems/40> ;
+        <https://rinf-atlas.matdata.eu/ns#impliedValue> [ <https://rinf-atlas.matdata.eu/ns#facet> "contactLineSystem.contactLineSystemType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/contact-line-systems/40> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/contact-line-systems/40> ] ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "pantographHead" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Pantograph head" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track accepts one of the pantograph heads fitted (TSI or other heads, pooled)." ;
+        <http://www.w3.org/ns/shacl#order> 40 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Energy" ;
+        <http://www.w3.org/ns/shacl#path> ( <http://data.europa.eu/949/configDependentParameter> <http://data.europa.eu/949/vehiclePantographHead> ) ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "tsiPantographHead", "otherPantographHead" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#hasValue> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#noneFrom> "energySupplySystem" ;
+        <https://rinf-atlas.matdata.eu/ns#missingReason> "No contact line" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "contactStripMaterial" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Contact strip material" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The contact line permits a contact strip material that every vehicle with a raised pantograph may be fitted with." ;
+        <http://www.w3.org/ns/shacl#order> 45 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Energy" ;
+        <http://www.w3.org/ns/shacl#path> ( <http://data.europa.eu/949/configDependentParameter> <http://data.europa.eu/949/contactStripMaterial> ) ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "contactStripMaterial" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#hasValue> ;
+        <https://rinf-atlas.matdata.eu/ns#valueAlias> [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/copper> ; <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/contact-strip-materials/10> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/plain-carbon> ; <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/contact-strip-materials/20> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/copper-steel> ; <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/contact-strip-materials/30> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-additive-material> ; <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/contact-strip-materials/60> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-additive-material-sk01acu> ; <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/contact-strip-materials/60> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-cladded-copper> ; <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/contact-strip-materials/70> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-cladded-copper-kasperowski-type-> ; <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/contact-strip-materials/70> ] ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#noneFrom> "energySupplySystem" ;
+        <https://rinf-atlas.matdata.eu/ns#missingReason> "No contact line" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "maximumContactWireHeight" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Maximum contact wire height reached" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track's maximum contact wire height is not above the highest wire the pantograph reaches (m)." ;
+        <http://www.w3.org/ns/shacl#order> 50 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Energy" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "M" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/maximumContactWireHeight> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "contactLineSystem.maximumContactWireHeight" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#maxInclusive> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#noneFrom> "energySupplySystem" ;
+        <https://rinf-atlas.matdata.eu/ns#missingReason> "No contact line" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "minimumContactWireHeight" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Minimum contact wire height reached" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track's minimum contact wire height is not below the lowest wire the pantograph works with (m)." ;
+        <http://www.w3.org/ns/shacl#order> 60 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Energy" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "M" ;
+        <http://www.w3.org/ns/shacl#path> ( <http://data.europa.eu/949/configDependentParameter> <http://data.europa.eu/949/minimumContactWireHeight> ) ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "contactLineSystem.minimumContactWireHeight" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#minInclusive> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#noneFrom> "energySupplySystem" ;
+        <https://rinf-atlas.matdata.eu/ns#missingReason> "No contact line" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "maxTrainCurrent" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Maximum current drawn from the contact line" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track's maximum train current is not below the current the train draws (A), the sum over the units with a raised pantograph." ;
+        <http://www.w3.org/ns/shacl#order> 65 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Energy" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "A" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#integer> ;
+        <http://www.w3.org/ns/shacl#path> ( <http://data.europa.eu/949/configDependentParameter> <http://data.europa.eu/949/catenaryMaxRatedCurrent> ) ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "contactLineSystem.maxTrainCurrent" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#minInclusive> ;
+        <https://rinf-atlas.matdata.eu/ns#unknownValue> "0"^^<http://www.w3.org/2001/XMLSchema#integer> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Sum> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+        <https://rinf-atlas.matdata.eu/ns#noneFrom> "energySupplySystem" ;
+        <https://rinf-atlas.matdata.eu/ns#missingReason> "No contact line" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "raisedPantographs" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Raised pantographs" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "One of the track's raised pantograph requirements at the train's maximum speed allows as many raised pantographs as the train has, at least the spacing between them." ;
+        <http://www.w3.org/ns/shacl#order> 66 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Energy" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#integer> ;
+        <http://www.w3.org/ns/shacl#path> ( <http://data.europa.eu/949/configDependentParameter> <http://data.europa.eu/949/numberOfPantographsInContactWithOCL> ) ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "trackRaisedPantographsDistanceAndSpeed" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#record> ;
+        <https://rinf-atlas.matdata.eu/ns#recordField> [ <https://rinf-atlas.matdata.eu/ns#name> "number" ; <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#minInclusive> ], [ <https://rinf-atlas.matdata.eu/ns#name> "distance" ; <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#maxInclusive> ; <https://rinf-atlas.matdata.eu/ns#characteristic> "pantographSpacing" ] ;
+        <https://rinf-atlas.matdata.eu/ns#selectBy> [ <https://rinf-atlas.matdata.eu/ns#name> "speed" ; <https://rinf-atlas.matdata.eu/ns#characteristic> "maxSpeed" ; <https://rinf-atlas.matdata.eu/ns#speedFacet> "maximumPermittedSpeed" ] ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Sum> ;
+        <https://rinf-atlas.matdata.eu/ns#vehicleDefault> "1"^^<http://www.w3.org/2001/XMLSchema#integer> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "pantographSpacing" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Shortest distance between raised pantographs" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "With two raised pantographs or more: the shortest distance between them (m), within a unit or between the centres of units with one raised each." ;
+        <http://www.w3.org/ns/shacl#order> 67 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Energy" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "M" ;
+        <http://www.w3.org/ns/shacl#path> ( <http://data.europa.eu/949/configDependentParameter> <http://data.europa.eu/949/shortestDistanceBetweenPantographsInContactWithOCL> ) ;
+        <https://rinf-atlas.matdata.eu/ns#input> true ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#PantographSpacing> ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#lengthFrom> "trainLength" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "automaticDroppingDevice" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Automatic dropping device" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "A track that requires an automatic dropping device is not for a train whose raised pantographs do not all have one (ERATV 4.10.11, TSI OPE Appendix D1), as in RINF Atlas." ;
+        <http://www.w3.org/ns/shacl#order> 68 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Energy" ;
+        <http://www.w3.org/ns/shacl#path> ( <http://data.europa.eu/949/configDependentParameter> <http://data.europa.eu/949/hasAutomaticDroppingDevice> ) ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "automaticDroppingDeviceRequired" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#requires> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "etcsLevel" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "ETCS level on board" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track has one of the ETCS levels the on-board equipment supports. Or one of the train's class B systems (rr:anyOf). Pick \"No ETCS installed\" for a vehicle without ETCS: it runs where the track has level N, 0 or NTC, and a track that declares ETCS not applicable counts as level N." ;
+        <http://www.w3.org/ns/shacl#order> 70 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Signalling" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/etcsEquipmentOnBoardLevel> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "etcs.etcsLevelType" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#hasValue> ;
+        <https://rinf-atlas.matdata.eu/ns#withoutValue> <http://data.europa.eu/949/concepts/etcs-levels/10> ;
+        <https://rinf-atlas.matdata.eu/ns#withoutMatches> <http://data.europa.eu/949/concepts/etcs-levels/10>, <http://data.europa.eu/949/concepts/etcs-levels/50>, <http://data.europa.eu/949/concepts/etcs-levels/60> ;
+        <https://rinf-atlas.matdata.eu/ns#withoutLabel> "No ETCS installed" ;
+        <https://rinf-atlas.matdata.eu/ns#impliedValue> [ <https://rinf-atlas.matdata.eu/ns#facet> "notApplicable" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/etcs> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/etcs-levels/10> ] ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#LeadingCab> ;
+        <https://rinf-atlas.matdata.eu/ns#anyOf> "trainProtection" ;
+        <https://rinf-atlas.matdata.eu/ns#allOf> "etcs" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "etcsSystemCompatibility" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "ETCS system compatibility (ESC)" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track's ESC is one of the ESC checks the leading cab has passed (TSI OPE Appendix D1), as in RINF Atlas. With the ETCS level it makes one alternative to class B (rr:allOf): ETCS counts only when both match. ESC \"Not Defined\" says nothing about the track." ;
+        <http://www.w3.org/ns/shacl#order> 75 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Signalling" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/etcsSystemCompatibility> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "etcs.etcsSystemCompatibility" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#hasValue> ;
+        <https://rinf-atlas.matdata.eu/ns#unknownValue> <http://data.europa.eu/949/concepts/etcs-system-compatibilities/10> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#LeadingCab> ;
+        <https://rinf-atlas.matdata.eu/ns#anyOf> "trainProtection" ;
+        <https://rinf-atlas.matdata.eu/ns#allOf> "etcs" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "protectionLegacySystem" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Class B train protection" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track has one of the class B train protection systems fitted in the leading cab, or one of its ETCS levels (rr:anyOf)." ;
+        <http://www.w3.org/ns/shacl#order> 80 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Signalling" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/protectionLegacySystem> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "protectionLegacySystem" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#hasValue> ;
+        <https://rinf-atlas.matdata.eu/ns#noneValue> <http://data.europa.eu/949/concepts/train-protection-legacy-systems/00> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#LeadingCab> ;
+        <https://rinf-atlas.matdata.eu/ns#anyOf> "trainProtection" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "trainDetectionSystemType" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Train detection systems" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "Every train detection system of the track is one the train is compatible with." ;
+        <http://www.w3.org/ns/shacl#order> 90 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Signalling" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/trainDetectionSystemType> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "trainDetectionSystem.trainDetectionSystemType" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
+        <https://rinf-atlas.matdata.eu/ns#valueAlias> [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/train-detection/eratv/axle-counters> ; <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/train-detection/20> ] ;
+        <https://rinf-atlas.matdata.eu/ns#checkFacet> "trainDetectionSystem.trainDetectionSystemSpecificCheck", "trainDetectionSystem.tdsFrenchTrainDetectionSystemLimitation" ;
+        <https://rinf-atlas.matdata.eu/ns#checkIgnore> <http://data.europa.eu/949/concepts/train-detection-specific-checks/NotApplicable>, <http://data.europa.eu/949/trackside/frenchTrainDetectionSystemLimitation/N> ;
+        <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the train detection system asks for a specific check of the vehicle ({check})." ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "voiceRadioCompatible" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Radio system compatibility, voice (RSC)" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track's GSM-R voice RSC is one the leading cab has passed (TSI OPE Appendix D1), as in RINF Atlas. With the data RSC it makes GSM-R, one alternative to class B radio (rr:allOf)." ;
+        <http://www.w3.org/ns/shacl#order> 92 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Signalling" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/voiceRadioCompatible> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "voiceRadioCompatible" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#hasValue> ;
+        <https://rinf-atlas.matdata.eu/ns#unknownValue> <http://data.europa.eu/949/concepts/radio-system-compatibilities-voice/10> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#LeadingCab> ;
+        <https://rinf-atlas.matdata.eu/ns#anyOf> "radio" ;
+        <https://rinf-atlas.matdata.eu/ns#allOf> "gsmr" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "dataRadioCompatible" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Radio system compatibility, data (RSC)" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track's GSM-R data RSC, for ETCS level 2 or 3, is one the leading cab has passed (TSI OPE Appendix D1), as in RINF Atlas. Leave it empty for a vehicle without ETCS data radio." ;
+        <http://www.w3.org/ns/shacl#order> 94 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Signalling" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/dataRadioCompatible> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "dataRadioCompatible" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#hasValue> ;
+        <https://rinf-atlas.matdata.eu/ns#unknownValue> <http://data.europa.eu/949/concepts/radio-system-compatibilities-data/10> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#LeadingCab> ;
+        <https://rinf-atlas.matdata.eu/ns#anyOf> "radio" ;
+        <https://rinf-atlas.matdata.eu/ns#allOf> "gsmr" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "legacyRadioSystem" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Class B radio" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track has one of the class B or other radio systems fitted in the leading cab, or its GSM-R radio system compatibility (rr:anyOf), as in RINF Atlas (TSI OPE Appendix D1)." ;
+        <http://www.w3.org/ns/shacl#order> 96 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Signalling" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/legacyRadioSystem> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "legacyRadioSystem" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#hasValue> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#LeadingCab> ;
+        <https://rinf-atlas.matdata.eu/ns#anyOf> "radio" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "lineCategory" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Load capability line categories" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "One of the track's load capabilities is at least the train's line category, in axle load and in mass per metre." ;
+        <http://www.w3.org/ns/shacl#order> 100 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Load" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/compatibleWithLineCategory> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "trackLoadCapability.loadCapabilityLineCategory" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#hasValue> ;
+        <https://rinf-atlas.matdata.eu/ns#recordFilter> [ <https://rinf-atlas.matdata.eu/ns#facet> "trackLoadCapability" ; <https://rinf-atlas.matdata.eu/ns#field> "category" ; <https://rinf-atlas.matdata.eu/ns#selectBy> [ <https://rinf-atlas.matdata.eu/ns#name> "speed" ; <https://rinf-atlas.matdata.eu/ns#characteristic> "maxSpeed" ; <https://rinf-atlas.matdata.eu/ns#speedFacet> "maximumPermittedSpeed" ] ] ;
+        <https://rinf-atlas.matdata.eu/ns#checkFacet> "structureCheckLocation" ;
+        <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the infrastructure manager names structure check locations here ({check})." ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "service" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Service" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "Whether the train is a passenger or a freight train, entered for the whole train. Rules for one service only do not concern the other; when empty every rule applies." ;
+        <http://www.w3.org/ns/shacl#order> 100 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Gauge and dimensions" ;
+        <http://www.w3.org/ns/shacl#path> <https://rinf-atlas.matdata.eu/ns#service> ;
+        <https://rinf-atlas.matdata.eu/ns#input> true ;
+        <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#PassengerService> ; <http://www.w3.org/2000/01/rdf-schema#label> "Passenger" ; <http://www.w3.org/ns/shacl#order> 1 ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#FreightService> ; <http://www.w3.org/2000/01/rdf-schema#label> "Freight" ; <http://www.w3.org/ns/shacl#order> 2 ] ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#Train> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "axleLoad" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Axle load" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "One of the track's load capabilities allows the train's highest axle load (t)." ;
+        <http://www.w3.org/ns/shacl#order> 102 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Load" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "TONNE" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/staticAxleLoadNormalPayload> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "trackLoadCapability.loadCapabilityLineCategory" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#minInclusive> ;
+        <https://rinf-atlas.matdata.eu/ns#termValue> [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/10> ; <https://rinf-atlas.matdata.eu/ns#value> 16.0 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/20> ; <https://rinf-atlas.matdata.eu/ns#value> 18.0 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/30> ; <https://rinf-atlas.matdata.eu/ns#value> 18.0 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/40> ; <https://rinf-atlas.matdata.eu/ns#value> 20.0 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/50> ; <https://rinf-atlas.matdata.eu/ns#value> 20.0 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/60> ; <https://rinf-atlas.matdata.eu/ns#value> 20.0 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/70> ; <https://rinf-atlas.matdata.eu/ns#value> 22.5 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/80> ; <https://rinf-atlas.matdata.eu/ns#value> 22.5 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/90> ; <https://rinf-atlas.matdata.eu/ns#value> 22.5 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/100> ; <https://rinf-atlas.matdata.eu/ns#value> 22.5 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/110> ; <https://rinf-atlas.matdata.eu/ns#value> 25.0 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/120> ; <https://rinf-atlas.matdata.eu/ns#value> 25.0 ] ;
+        <https://rinf-atlas.matdata.eu/ns#pathFactor> 1000.0 ;
+        <https://rinf-atlas.matdata.eu/ns#recordFilter> [ <https://rinf-atlas.matdata.eu/ns#facet> "trackLoadCapability" ; <https://rinf-atlas.matdata.eu/ns#field> "category" ; <https://rinf-atlas.matdata.eu/ns#selectBy> [ <https://rinf-atlas.matdata.eu/ns#name> "speed" ; <https://rinf-atlas.matdata.eu/ns#characteristic> "maxSpeed" ; <https://rinf-atlas.matdata.eu/ns#speedFacet> "maximumPermittedSpeed" ] ] ;
+        <https://rinf-atlas.matdata.eu/ns#checkFacet> "structureCheckLocation" ;
+        <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the infrastructure manager names structure check locations here ({check})." ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "massPerMetre" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Mass per metre" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "One of the track's load capabilities allows the train's highest mass per metre of length, loaded (t/m), at the train's maximum speed." ;
+        <http://www.w3.org/ns/shacl#order> 104 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Load" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "TONNE-PER-M" ;
+        <http://www.w3.org/ns/shacl#path> <https://rinf-atlas.matdata.eu/ns#massPerMetre> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "trackLoadCapability.loadCapabilityLineCategory" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#minInclusive> ;
+        <https://rinf-atlas.matdata.eu/ns#termValue> [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/10> ; <https://rinf-atlas.matdata.eu/ns#value> 5.0 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/20> ; <https://rinf-atlas.matdata.eu/ns#value> 5.0 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/30> ; <https://rinf-atlas.matdata.eu/ns#value> 6.4 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/40> ; <https://rinf-atlas.matdata.eu/ns#value> 6.4 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/70> ; <https://rinf-atlas.matdata.eu/ns#value> 6.4 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/50> ; <https://rinf-atlas.matdata.eu/ns#value> 7.2 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/80> ; <https://rinf-atlas.matdata.eu/ns#value> 7.2 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/60> ; <https://rinf-atlas.matdata.eu/ns#value> 8.0 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/90> ; <https://rinf-atlas.matdata.eu/ns#value> 8.0 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/100> ; <https://rinf-atlas.matdata.eu/ns#value> 8.0 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/110> ; <https://rinf-atlas.matdata.eu/ns#value> 8.0 ], [ <https://rinf-atlas.matdata.eu/ns#term> <http://data.europa.eu/949/concepts/load-capability-line-categories/120> ; <https://rinf-atlas.matdata.eu/ns#value> 8.8 ] ;
+        <https://rinf-atlas.matdata.eu/ns#recordFilter> [ <https://rinf-atlas.matdata.eu/ns#facet> "trackLoadCapability" ; <https://rinf-atlas.matdata.eu/ns#field> "category" ; <https://rinf-atlas.matdata.eu/ns#selectBy> [ <https://rinf-atlas.matdata.eu/ns#name> "speed" ; <https://rinf-atlas.matdata.eu/ns#characteristic> "maxSpeed" ; <https://rinf-atlas.matdata.eu/ns#speedFacet> "maximumPermittedSpeed" ] ] ;
+        <https://rinf-atlas.matdata.eu/ns#checkFacet> "structureCheckLocation" ;
+        <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the infrastructure manager names structure check locations here ({check})." ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "trainLength" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Freight train length without special permission" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track's maximum length for freight trains without special permission is not below the train's length (m), the sum of its vehicles. A passenger train is not concerned; a longer freight train needs a special permission from the infrastructure manager." ;
+        <http://www.w3.org/ns/shacl#order> 110 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Gauge and dimensions" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "M" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/lengthOfVehicle> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "maxPermittedTrainLength" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#minInclusive> ;
+        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Sum> ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+        <https://rinf-atlas.matdata.eu/ns#missingReason> "RINF publishes no freight length limit here" ;
+        <https://rinf-atlas.matdata.eu/ns#whenMissing> <https://rinf-atlas.matdata.eu/ns#NotApplicable> ;
+        <https://rinf-atlas.matdata.eu/ns#notApplicableWhen> [ <https://rinf-atlas.matdata.eu/ns#characteristic> "service" ; <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#PassengerService> ] ;
+        <https://rinf-atlas.matdata.eu/ns#notApplicableReason> "It is a passenger train" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "minWheelDiameter" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Minimum wheel diameter" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track's minimum permitted wheel diameter is not above the train's smallest wheel (mm)." ;
+        <http://www.w3.org/ns/shacl#order> 120 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Gauge and dimensions" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "MilliM" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#integer> ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/minInServiceWheelDiameter> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "minimumWheelDiameter" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#maxInclusive> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "minimumHorizontalRadius" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Minimum horizontal curve radius" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track's minimum radius of horizontal curve is not below the smallest curve the train can negotiate (m), as in RINF Atlas (TSI OPE Appendix D1)." ;
+        <http://www.w3.org/ns/shacl#order> 125 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Gauge and dimensions" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "M" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#integer> ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/minimumHorizontalRadius> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "minimumHorizontalRadius" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#minInclusive> ;
+        <https://rinf-atlas.matdata.eu/ns#unknownValue> "0"^^<http://www.w3.org/2001/XMLSchema#integer> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "temperatureRange" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Temperature range" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The EN 50125-1 temperature range the train is designed for covers the track's, as in RINF Atlas (TSI OPE Appendix D1): T1 -25 to +40 °C, T2 -40 to +35 °C, T3 -25 to +45 °C, TRX -40 to +50 °C. A range covers the ranges that lie within it." ;
+        <http://www.w3.org/ns/shacl#order> 130 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Climate" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/temperatureRange> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "temperatureRange" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
+        <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/temperature-ranges/10> ; <http://www.w3.org/2000/01/rdf-schema#label> "T1 (-25 to +40 °C)" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/10> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/temperature-ranges/20> ; <http://www.w3.org/2000/01/rdf-schema#label> "T2 (-40 to +35 °C)" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/20> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/temperature-ranges/30> ; <http://www.w3.org/2000/01/rdf-schema#label> "T3 (-25 to +45 °C)" ; <http://www.w3.org/ns/shacl#order> 3 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/10> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/30> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/temperature-ranges/40> ; <http://www.w3.org/2000/01/rdf-schema#label> "TRX (-40 to +50 °C)" ; <http://www.w3.org/ns/shacl#order> 4 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/10> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/20> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/30> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/temperature-ranges/40> ] ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "maxSpeed" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Maximum speed" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The train's maximum speed (km/h): the lowest of its vehicles', or entered for the train. Not checked on its own: the load capability rules read it." ;
+        <http://www.w3.org/ns/shacl#order> 200 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "KiloM-PER-HR" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#integer> ;
+        <http://www.w3.org/ns/shacl#path> ( <http://data.europa.eu/949/vehicleTypeMaximumSpeedAndCantDeficiency> <http://data.europa.eu/949/vehicleTypeMaximumSpeed> ) ;
+        <https://rinf-atlas.matdata.eu/ns#input> true ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "brakingDeceleration" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Braking distance" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The train's braking distance at its mean braking deceleration (m/s², entered for the whole train), from the line speed or its own maximum speed if lower, does not exceed the track's maximum braking distance." ;
+        <http://www.w3.org/ns/shacl#order> 210 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "M-PER-SEC2" ;
+        <http://www.w3.org/ns/shacl#path> <https://rinf-atlas.matdata.eu/ns#meanBrakingDeceleration> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "maximumBrakingDistance" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#brakingDistance> ;
+        <https://rinf-atlas.matdata.eu/ns#speedFacet> "maximumPermittedSpeed" ;
+        <https://rinf-atlas.matdata.eu/ns#speedFrom> "maxSpeed" ;
+        <https://rinf-atlas.matdata.eu/ns#gradientFacet> "gradientProfile" ;
+        <https://rinf-atlas.matdata.eu/ns#responseFrom> "brakeResponseTime" ;
+        <https://rinf-atlas.matdata.eu/ns#responseDefault> "2.0"^^<http://www.w3.org/2001/XMLSchema#decimal> ;
+        <https://rinf-atlas.matdata.eu/ns#checkFacet> "hasAdditionalBrakingInformation" ;
+        <https://rinf-atlas.matdata.eu/ns#checkIgnore> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ;
+        <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the infrastructure manager publishes more braking requirements." ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#Train> ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "brakeResponseTime" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Brake response time" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The equivalent response time of the train's brakes (s), entered for the whole train: it keeps its speed this long before the mean deceleration applies. Read by the braking distance; 2 s when empty, the low end for passenger trains (long freight trains in G mode take far more)." ;
+        <http://www.w3.org/ns/shacl#order> 215 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "SEC" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <http://www.w3.org/ns/shacl#path> <https://rinf-atlas.matdata.eu/ns#brakeResponseTime> ;
+        <https://rinf-atlas.matdata.eu/ns#input> true ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#Train> ;
+        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Max> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "maxDeceleration" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Maximum deceleration" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track's maximum train deceleration is not below the train's highest deceleration when braking (m/s², ERATV 4.7.1 maximum average deceleration), entered for the whole train." ;
+        <http://www.w3.org/ns/shacl#order> 220 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "M-PER-SEC2" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/maximumAverageDeceleration> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "maximumTrainDeceleration" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#minInclusive> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#Train> ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "trainIntegrity" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Train integrity confirmed on board" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "A track whose ETCS requires train integrity confirmed on board is not for a train whose leading cab does not confirm it." ;
+        <http://www.w3.org/ns/shacl#order> 300 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Equipment the track may require" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/hasTrainIntegrityConfirmation> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "etcs.trainIntegrityOnBoardRequired" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#requires> ;
+        <https://rinf-atlas.matdata.eu/ns#impliedValue> [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/10> ; <https://rinf-atlas.matdata.eu/ns#value> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/20> ; <https://rinf-atlas.matdata.eu/ns#value> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/50> ; <https://rinf-atlas.matdata.eu/ns#value> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/60> ; <https://rinf-atlas.matdata.eu/ns#value> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "notApplicable" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/etcs> ; <https://rinf-atlas.matdata.eu/ns#value> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ] ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#LeadingCab> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "safeConsistLength" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Safe consist length information on board" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "A track that needs safe consist length information is not for a train whose leading cab does not give it at the safety integrity level the track needs." ;
+        <http://www.w3.org/ns/shacl#order> 310 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Equipment the track may require" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/safeConsistLengthInformationNecessary> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "safeConsistLengthInformationNecessary" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
+        <https://rinf-atlas.matdata.eu/ns#impliedValue> [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/10> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/00> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/20> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/00> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/50> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/00> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "etcs.etcsLevelType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/etcs-levels/60> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/00> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "notApplicable" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/etcs> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/00> ] ;
+        <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/00> ; <http://www.w3.org/2000/01/rdf-schema#label> "Not available" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/safe-consist-length/00> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/02> ; <http://www.w3.org/2000/01/rdf-schema#label> "SIL 2" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/safe-consist-length/00> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/safe-consist-length/02> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/safe-consist-length/04> ; <http://www.w3.org/2000/01/rdf-schema#label> "SIL 4" ; <http://www.w3.org/ns/shacl#order> 3 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/safe-consist-length/00> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/safe-consist-length/02> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/safe-consist-length/04> ] ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#LeadingCab> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+        <https://rinf-atlas.matdata.eu/ns#valueAlias> [ <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/safe-consist-length/00> ; <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#SafeConsistLengthNone> ], [ <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/safe-consist-length/02> ; <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#SafeConsistLengthSil2> ], [ <https://rinf-atlas.matdata.eu/ns#sameAs> <http://data.europa.eu/949/concepts/safe-consist-length/04> ; <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#SafeConsistLengthSil4> ] ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "currentLimitation" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Current or power limitation on board" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "A track whose contact line requires a current or power limitation is not for a train whose raised-pantograph units do not all limit it." ;
+        <http://www.w3.org/ns/shacl#order> 320 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Equipment the track may require" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/hasCurrentLimitation> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "contactLineSystem.currentLimitationRequired" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#requires> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+        <https://rinf-atlas.matdata.eu/ns#noneFrom> "energySupplySystem" ;
+        <https://rinf-atlas.matdata.eu/ns#missingReason> "No contact line" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "redTailLights" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Steady red tail lights" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "A track that requires steady red tail lights is not for a train whose last vehicle does not show them. A track that declares the parameter not applicable does not require them." ;
+        <http://www.w3.org/ns/shacl#order> 330 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Equipment the track may require" ;
+        <http://www.w3.org/ns/shacl#path> <https://rinf-atlas.matdata.eu/ns#steadyRedTailLights> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "redLightsRequired" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#requires> ;
+        <https://rinf-atlas.matdata.eu/ns#impliedValue> [ <https://rinf-atlas.matdata.eu/ns#facet> "notApplicable" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/redLightsRequired> ; <https://rinf-atlas.matdata.eu/ns#value> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ] ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#TailVehicle> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "quiet" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Quiet vehicle (TSI NOI)" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "A quieter route is not for a train with a vehicle that does not meet the TSI NOI limits for quieter routes: the train is quiet only when every vehicle is." ;
+        <http://www.w3.org/ns/shacl#order> 340 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Equipment the track may require" ;
+        <http://www.w3.org/ns/shacl#path> <https://rinf-atlas.matdata.eu/ns#quietVehicle> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "isQuietRoute" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#requires> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "fireCategory" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Fire safety category" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "Every tunnel of the track accepts the fire safety category of the train's passenger rolling stock (TSI SRT). A track without a tunnel is not concerned." ;
+        <http://www.w3.org/ns/shacl#order> 350 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Equipment the track may require" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/fireSafetyCategory> ;
+        <https://rinf-atlas.matdata.eu/ns#linkedClass> "tunnel" ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "rollingStockFireCategory" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
+        <https://rinf-atlas.matdata.eu/ns#impliedValue> [ <https://rinf-atlas.matdata.eu/ns#facet> "notApplicable" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/rollingStockFireCategory> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/rolling-stock-fire/30> ] ;
+        <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/rolling-stock-fire/eratv/20> ; <http://www.w3.org/2000/01/rdf-schema#label> "Category B" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/rolling-stock-fire/30> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/rolling-stock-fire/10> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/rolling-stock-fire/20> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/rolling-stock-fire/eratv/10> ; <http://www.w3.org/2000/01/rdf-schema#label> "Category A" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/rolling-stock-fire/30> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/rolling-stock-fire/10> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/rolling-stock-fire/eratv/no-category-acceptable-in-unnels-shorter-then-1km> ; <http://www.w3.org/2000/01/rdf-schema#label> "No category" ; <http://www.w3.org/ns/shacl#order> 3 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/rolling-stock-fire/30> ] ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "magneticBrake" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Magnetic track brake" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "A track that does not allow a magnetic track brake, or allows it only for the emergency brake, is not for a train whose vehicles use one beyond that." ;
+        <http://www.w3.org/ns/shacl#order> 400 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Brakes" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/hasMagneticBrake> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "magneticBraking" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
+        <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeNotFitted> ; <http://www.w3.org/2000/01/rdf-schema#label> "Not fitted" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#anyTrack> true ; <https://rinf-atlas.matdata.eu/ns#pathValue> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeEmergencyOnly> ; <http://www.w3.org/2000/01/rdf-schema#label> "Emergency brake only" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/magnetic-braking/10> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/magnetic-braking/40> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/magnetic-braking/20> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/magnetic-braking/30> ; <https://rinf-atlas.matdata.eu/ns#pathValue> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeService> ; <http://www.w3.org/2000/01/rdf-schema#label> "Service and emergency brake" ; <http://www.w3.org/ns/shacl#order> 3 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/magnetic-braking/10> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/magnetic-braking/20> ; <https://rinf-atlas.matdata.eu/ns#pathValue> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ] ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+        <https://rinf-atlas.matdata.eu/ns#technicalUnless> "magneticBrakePrevention" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "magneticBrakePrevention" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Magnetic track brake can be switched off" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "Whether every vehicle that uses the brake can switch it off where the track does not allow it (TSI OPE Appendix D1). Not checked on its own: without it, rule magneticBrake stays operational; with false, its failure is technical." ;
+        <http://www.w3.org/ns/shacl#order> 405 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Brakes" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#boolean> ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/hasMagneticBrakePrevention> ;
+        <https://rinf-atlas.matdata.eu/ns#input> true ;
+        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#All> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "eddyCurrentBrake" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Eddy current brake" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "A track that does not allow an eddy current brake, or allows it only for the emergency brake, is not for a train whose vehicles use one beyond that." ;
+        <http://www.w3.org/ns/shacl#order> 410 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Brakes" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/hasEddyCurrentBrake> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "eddyCurrentBraking" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
+        <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeNotFitted> ; <http://www.w3.org/2000/01/rdf-schema#label> "Not fitted" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#anyTrack> true ; <https://rinf-atlas.matdata.eu/ns#pathValue> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeEmergencyOnly> ; <http://www.w3.org/2000/01/rdf-schema#label> "Emergency brake only" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/eddy-current-braking/10> ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/eddy-current-braking/30> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/eddy-current-braking/20> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/eddy-current-braking/40> ; <https://rinf-atlas.matdata.eu/ns#pathValue> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeService> ; <http://www.w3.org/2000/01/rdf-schema#label> "Service and emergency brake" ; <http://www.w3.org/ns/shacl#order> 3 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/eddy-current-braking/10> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/eddy-current-braking/20> ; <https://rinf-atlas.matdata.eu/ns#pathValue> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ] ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+        <https://rinf-atlas.matdata.eu/ns#technicalUnless> "eddyCurrentBrakePrevention" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "eddyCurrentBrakePrevention" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Eddy current brake can be switched off" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "Whether every vehicle that uses the brake can switch it off where the track does not allow it (TSI OPE Appendix D1). Not checked on its own: without it, rule eddyCurrentBrake stays operational; with false, its failure is technical." ;
+        <http://www.w3.org/ns/shacl#order> 415 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Brakes" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#boolean> ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/hasEddyCurrentBrakePrevention> ;
+        <https://rinf-atlas.matdata.eu/ns#input> true ;
+        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#All> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "regenerativeBrake" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Regenerative brake" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "A contact line that does not take back braking energy is not for a train whose raised-pantograph units feed it back. A track without a contact line has nothing to feed back into." ;
+        <http://www.w3.org/ns/shacl#order> 420 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Brakes" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/hasRegenerativeBrake> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "contactLineSystem.conditionalRegenerativeBrake" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
+        <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeNotFitted> ; <http://www.w3.org/2000/01/rdf-schema#label> "Not used" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#anyTrack> true ; <https://rinf-atlas.matdata.eu/ns#pathValue> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakeService> ; <http://www.w3.org/2000/01/rdf-schema#label> "Used" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#matches> <http://data.europa.eu/949/concepts/regenerative-braking/10> ; <https://rinf-atlas.matdata.eu/ns#maybe> <http://data.europa.eu/949/concepts/regenerative-braking/20> ; <https://rinf-atlas.matdata.eu/ns#pathValue> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ] ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+        <https://rinf-atlas.matdata.eu/ns#technicalUnless> "regenerativeBrakePrevention" ;
+        <https://rinf-atlas.matdata.eu/ns#noneFrom> "energySupplySystem" ;
+        <https://rinf-atlas.matdata.eu/ns#missingReason> "No contact line" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "regenerativeBrakePrevention" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Regenerative brake can be switched off" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "Whether every vehicle that uses the brake can switch it off where the track does not allow it (TSI OPE Appendix D1). Not checked on its own: without it, rule regenerativeBrake stays operational; with false, its failure is technical." ;
+        <http://www.w3.org/ns/shacl#order> 425 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Brakes" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#boolean> ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/hasRegenerativeBrakePrevention> ;
+        <https://rinf-atlas.matdata.eu/ns#input> true ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#All> ;
     ] .
