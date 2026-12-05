@@ -162,7 +162,6 @@ def _nested(st, r: _Reader, term) -> str:
 # rr: terms of rules.ttl that Atlas's evaluator has no counterpart for yet. compat_turtle leaves
 # them out, and gaps() names them per rule, so the parity test lists each one (rinf-atlas#176).
 _NOT_YET = {
-    RR + "technicalUnless": "a failure is technical unless the train can switch the brake off (rinf-atlas#156)",
     RR + "notApplicableWhen": "the rule does not concern a train with this input value (rinf-atlas#161)",
     RR + "notApplicableReason": "the reason given with rr:notApplicableWhen (rinf-atlas#161)",
     RR + "whenMissing": "a track without a value makes the rule not applicable (rinf-atlas#161)",
@@ -266,6 +265,8 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
         for src, dst in ((RR + "anyOf", ATLAS + "anyOf"), (RR + "allOf", ATLAS + "allOf")):
             if (v := r.lit(n, src)) is not None:
                 put(dst, _lit(v))
+        if (tu := r.one(n, RR + "technicalUnless")) is not None:
+            put(ATLAS + "technicalUnless", _lit(by_node.get(tu.value) or ""))
         if (nf := r.one(n, RR + "noneFrom")) is not None:
             put(ATLAS + "noneFrom", _lit(by_node.get(nf.value) or ""))
         if (mr := r.label(n, RR + "missingReason")) is not None:

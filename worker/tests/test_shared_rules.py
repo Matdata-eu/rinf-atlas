@@ -59,17 +59,14 @@ EXPECTED = {
     ("brakeResponseTime", "combine_by"): (None, "max"),
 }
 
-# Characteristics rules.ttl has that Atlas does not have yet: the brake prevention inputs (#156)
-# and the contact strip material (#162). The train's service input is in GAPS.
-SHARED_ONLY = {"contactStripMaterial", "eddyCurrentBrakePrevention", "magneticBrakePrevention", "regenerativeBrakePrevention"}
+# Characteristics rules.ttl has that Atlas does not have yet: the contact strip material
+# (#162). The train's service input is in GAPS.
+SHARED_ONLY = {"contactStripMaterial"}
 
 # rr: terms Atlas's evaluator cannot do yet, left out of the generated shape (shared_rules.gaps).
 # Each needs Atlas code before Atlas reads rules.ttl at run time (rinf-atlas#176).
 GAPS = {
     "brakingDeceleration": ["gradientPath"],
-    "eddyCurrentBrake": ["technicalUnless"],
-    "magneticBrake": ["technicalUnless"],
-    "regenerativeBrake": ["technicalUnless"],
     "service": ["input with choices"],
     "trainLength": ["notApplicableReason", "notApplicableWhen", "whenMissing"],
 }
