@@ -197,6 +197,11 @@ shape:vehicle-compatibility
     atlas:sameIri
         [ atlas:value rr:massPerMetre ; atlas:sameAs atlas:massPerMetre ] ,
         [ atlas:value rr:brakeResponseTime ; atlas:sameAs atlas:brakeResponseTime ] ,
+        [ atlas:value rr:contactLineSystemType ; atlas:sameAs atlas:contactLineSystemType ] ,
+        [ atlas:value rr:brakePosition ; atlas:sameAs atlas:brakePosition ] ,
+        [ atlas:value rr:BrakePositionG ; atlas:sameAs atlas:BrakePositionG ] ,
+        [ atlas:value rr:BrakePositionP ; atlas:sameAs atlas:BrakePositionP ] ,
+        [ atlas:value rr:BrakePositionR ; atlas:sameAs atlas:BrakePositionR ] ,
         [ atlas:value rr:service ; atlas:sameAs atlas:service ] ,
         [ atlas:value rr:PassengerService ; atlas:sameAs atlas:PassengerService ] ,
         [ atlas:value rr:FreightService ; atlas:sameAs atlas:FreightService ] ,

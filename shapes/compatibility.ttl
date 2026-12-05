@@ -43,8 +43,23 @@
         <https://rinf-atlas.matdata.eu/ns#compareTo> "contactLineSystem.energySupplySystem" ;
         <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#hasValue> ;
         <https://rinf-atlas.matdata.eu/ns#noneValue> <http://data.europa.eu/949/concepts/contact-line-systems/40> ;
-        <https://rinf-atlas.matdata.eu/ns#impliedValue> [ <https://rinf-atlas.matdata.eu/ns#facet> "contactLineSystem.contactLineSystemType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/contact-line-systems/40> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/contact-line-systems/40> ] ;
+        <https://rinf-atlas.matdata.eu/ns#impliedValue> [ <https://rinf-atlas.matdata.eu/ns#facet> "contactLineSystem.contactLineSystemType" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/concepts/contact-line-systems/40> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/contact-line-systems/40> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "notApplicable" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/energySupplySystem> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/contact-line-systems/40> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "notApplicable" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/contactLineSystem> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/contact-line-systems/40> ], [ <https://rinf-atlas.matdata.eu/ns#facet> "contactLineSystem.notApplicable" ; <https://rinf-atlas.matdata.eu/ns#when> <http://data.europa.eu/949/contactLineSystemType> ; <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/contact-line-systems/40> ] ;
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "contactLineSystemType" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Contact line type" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The track's contact line is of a type the vehicle collects current from: overhead line, third rail or fourth rail (TSI OPE Appendix D1, next to the voltage). Add \"Not electrified\" for a vehicle with own traction (diesel or battery): like the power supply, the rule then does not apply to it." ;
+        <http://www.w3.org/ns/shacl#order> 35 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Energy" ;
+        <http://www.w3.org/ns/shacl#path> <https://rinf-atlas.matdata.eu/ns#contactLineSystemType> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "contactLineSystem.contactLineSystemType" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
+        <https://rinf-atlas.matdata.eu/ns#noneValue> <http://data.europa.eu/949/concepts/contact-line-systems/40> ;
+        <https://rinf-atlas.matdata.eu/ns#unknownValue> <http://data.europa.eu/949/concepts/contact-line-systems/40> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#noneFrom> "energySupplySystem" ;
+        <https://rinf-atlas.matdata.eu/ns#missingReason> "No contact line" ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "pantographHead" ;
@@ -299,6 +314,8 @@
         <https://rinf-atlas.matdata.eu/ns#checkFacet> "structureCheckLocation" ;
         <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the infrastructure manager names structure check locations here ({check})." ;
         <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#estimateWithout> "massPerMetre" ;
+        <https://rinf-atlas.matdata.eu/ns#estimateNote> "Axle load alone is only an estimate: EN 15528 also takes the mass per metre and the axle spacing. Enter the mass per metre too for a wagon; for a locomotive or multiple unit, use the line category ERATV gives." ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "massPerMetre" ;
@@ -383,7 +400,7 @@
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "brakingDeceleration" ;
         <http://www.w3.org/2000/01/rdf-schema#label> "Braking distance" ;
-        <http://www.w3.org/2000/01/rdf-schema#comment> "The train's braking distance at its mean braking deceleration (m/s², entered for the whole train), from the line speed or its own maximum speed if lower, does not exceed the track's maximum braking distance." ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The train's braking distance, from the line speed or its own maximum speed if lower, does not exceed the track's maximum braking distance. It comes from the train's declared emergency stopping distance when every vehicle has one, else from its mean braking deceleration (m/s², entered for the whole train)." ;
         <http://www.w3.org/ns/shacl#order> 210 ;
         <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
         <https://rinf-atlas.matdata.eu/ns#unit> "M-PER-SEC2" ;
@@ -394,12 +411,25 @@
         <https://rinf-atlas.matdata.eu/ns#speedFrom> "maxSpeed" ;
         <https://rinf-atlas.matdata.eu/ns#gradientFacet> "gradientProfile" ;
         <https://rinf-atlas.matdata.eu/ns#responseFrom> "brakeResponseTime" ;
+        <https://rinf-atlas.matdata.eu/ns#declaredFrom> "emergencyStoppingDistance" ;
         <https://rinf-atlas.matdata.eu/ns#responseDefault> "2.0"^^<http://www.w3.org/2001/XMLSchema#decimal> ;
         <https://rinf-atlas.matdata.eu/ns#checkFacet> "hasAdditionalBrakingInformation" ;
         <https://rinf-atlas.matdata.eu/ns#checkIgnore> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ;
         <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the infrastructure manager publishes more braking requirements." ;
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#Train> ;
         <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "emergencyStoppingDistance" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Declared emergency stopping distance" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The stopping distance (m) with the emergency brake from the train's maximum speed, as declared for its vehicle types (ERATV 4.7.5): the longest of its vehicles', counted only when every vehicle declares one, or entered for the train. Read by the braking distance before the mean deceleration." ;
+        <http://www.w3.org/ns/shacl#order> 212 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "M" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <http://www.w3.org/ns/shacl#path> ( <http://data.europa.eu/949/emergencyBrakeProfile> <http://data.europa.eu/949/profileStoppingDistance> ) ;
+        <https://rinf-atlas.matdata.eu/ns#input> true ;
+        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Max> ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "brakeResponseTime" ;
@@ -413,6 +443,42 @@
         <https://rinf-atlas.matdata.eu/ns#input> true ;
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#Train> ;
         <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Max> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "brakedMass" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Braked mass" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The braked mass (t) of the train's vehicles (ERATV 4.7.6): their sum, each vehicle counted as often as it occurs, or entered for the train." ;
+        <http://www.w3.org/ns/shacl#order> 216 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "TONNE" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/withBrakedMass> ;
+        <https://rinf-atlas.matdata.eu/ns#input> true ;
+        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Sum> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "brakedMassPercentage" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Braked mass percentage" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The train's braked mass percentage λ (%): its braked mass over its mass. Worked out from each vehicle's braked mass and percentage (ERATV 4.7.6), only when every vehicle has both, or entered for the train." ;
+        <http://www.w3.org/ns/shacl#order> 217 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "%" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/withBrakedMassPercentage> ;
+        <https://rinf-atlas.matdata.eu/ns#input> true ;
+        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#BrakedMassPercentage> ;
+        <https://rinf-atlas.matdata.eu/ns#brakedMassFrom> "brakedMass" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "brakePosition" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Brake position" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The train's brake position, entered for the whole train: G for goods trains (slower to apply), P for passenger and most freight, R for fast passenger trains." ;
+        <http://www.w3.org/ns/shacl#order> 218 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
+        <http://www.w3.org/ns/shacl#path> <https://rinf-atlas.matdata.eu/ns#brakePosition> ;
+        <https://rinf-atlas.matdata.eu/ns#input> true ;
+        <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakePositionG> ; <http://www.w3.org/2000/01/rdf-schema#label> "G (goods)" ; <http://www.w3.org/ns/shacl#order> 1 ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakePositionP> ; <http://www.w3.org/2000/01/rdf-schema#label> "P (passenger)" ; <http://www.w3.org/ns/shacl#order> 2 ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakePositionR> ; <http://www.w3.org/2000/01/rdf-schema#label> "R (rapid)" ; <http://www.w3.org/ns/shacl#order> 3 ] ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#Train> ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "maxDeceleration" ;
