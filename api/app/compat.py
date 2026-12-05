@@ -510,47 +510,63 @@ def braking_response(rule: dict, profile: dict[str, Any]) -> float:
     return float(b.get("response_default") or 0.0) if is_empty(rv) else _number(rv, rf)
 
 
-def declared_stop(rule: dict, profile: dict[str, Any]) -> tuple[float, float] | None:
-    """The train's declared emergency stopping distance (m) and the maximum speed (km/h) it is
-    declared from (atlas:declaredFrom, rinf-routing#316), when the profile has both."""
+def declared_stop(rule: dict, profile: dict[str, Any]) -> tuple[float, float, bool] | None:
+    """The stopping distance (m) the braking distance uses before the deceleration, the speed
+    (km/h) it is from, and whether it was entered: the operator's own (atlas:stoppingDistanceFrom
+    with atlas:stoppingSpeedFrom, rinf-routing#349), else the declared emergency stopping distance
+    from the maximum speed (atlas:declaredFrom, rinf-routing#316), when the profile has both."""
     b = rule.get("braking") or {}
+    ef, es = b.get("stopping_from"), b.get("stopping_speed_from")
+    ev = profile.get(ef) if ef else None
+    esv = profile.get(es) if es else None
+    if not is_empty(ev) or not is_empty(esv):
+        if is_empty(ev) or is_empty(esv):
+            raise ProfileError(f"{ef or es}: an entered stopping distance needs both the distance (m) and the "
+                               "speed it is from (km/h)")
+        d, top = _number(ev, ef), _number(esv, es)
+        if d > 0 and top > 0:
+            return d, top, True
     df, sf = b.get("declared_from"), b.get("speed_from")
     dv = profile.get(df) if df else None
     sv = profile.get(sf) if sf else None
     if is_empty(dv) or is_empty(sv):
         return None
     d, top = _number(dv, df), _number(sv, sf)
-    return (d, top) if d > 0 and top > 0 else None
+    return (d, top, False) if d > 0 and top > 0 else None
 
 
-def declared_outcome(declared: tuple[float, float], speed: float, steepest: float, response: float,
+def declared_outcome(declared: tuple[float, float, bool], speed: float, steepest: float, response: float,
                      limit: float) -> tuple[int, str]:
     """The braking distance result from a declared stopping distance D from the maximum speed V,
     for a train running at ``speed`` <= V (rinf-routing#316, architect): at V on the level D
     decides; from a lower speed a pass is safe and a fail not proven (unknown); on a gradient the
     deceleration that gives D after the response time, less g·i/1000, gives an estimate that can
     only pass. Mirrors RINF Routing's evaluator."""
-    dist, top = declared
-    said = f"Declared emergency stopping distance from {top:g} km/h: {dist:g} m"
+    dist, top, entered = declared
+    what = "Entered stopping distance" if entered else "Declared emergency stopping distance"
+    said = f"{what} from {top:g} km/h: {dist:g} m"
+    if speed > top:  # one point: it says nothing for a faster train (rinf-routing#349)
+        return UNKNOWN, (f"{said}, but the train runs up to {speed:g} km/h here: enter a stopping distance "
+                         "from that speed or more")
     if not steepest:
         if speed >= top:
             return (OK, f"{said}: compatible") if dist <= limit else (FAIL, f"{said}, over the track's {limit:g} m")
         if dist <= limit:
             return OK, f"{said}, so less from {speed:g} km/h: compatible"
         return UNKNOWN, (f"{said}, over the track's {limit:g} m, but the train runs at most {speed:g} km/h here "
-                         "and no stopping distance is declared for that speed")
+                         "and the stopping distance is not given for that speed")
     vt = top / 3.6
     if dist <= vt * response:
-        raise ProfileError(f"the declared stopping distance ({dist:g} m) is shorter than the {vt * response:.0f} m "
+        raise ProfileError(f"the {what.lower()} ({dist:g} m) is shorter than the {vt * response:.0f} m "
                            f"the train runs in its {response:g} s response time")
     dec = on_gradient(vt * vt / (2 * (dist - vt * response)), steepest)
     need = braking_distance(speed, dec, response) if dec > 0 else math.inf
     if need <= limit:
-        return OK, (f"Estimated braking distance from {speed:g} km/h from the declared emergency stopping distance "
+        return OK, (f"Estimated braking distance from {speed:g} km/h from the {what.lower()} "
                     f"({dist:g} m from {top:g} km/h): {need:.0f} m ({response:g} s response time, {steepest:g} mm/m "
                     f"gradient): compatible on this estimate")
     return UNKNOWN, (f"{said} on the level; on this track's {steepest:g} mm/m gradient it may exceed the track's "
-                     f"{limit:g} m, and no stopping distance is declared for a gradient")
+                     f"{limit:g} m, and the stopping distance is not given for a gradient")
 
 
 # QUDT unit keys (atlas:unit) as written after a number; mirrors web/src/state.ts
@@ -872,8 +888,6 @@ def _reads(rule: dict) -> set[str]:
         out.add(rule["braking"]["speed_from"])
     if rule.get("combine_by") == "spacing":
         out.add(rule.get("length_from") or "trainLength")
-    if rule.get("combine_by") == "ratio":
-        out.add(rule.get("braked_mass_from") or "brakedMass")
     if rule.get("technical_unless"):
         out.add(rule["technical_unless"])
     out |= {na["characteristic"] for na in rule.get("not_applicable_when") or []}
@@ -945,9 +959,7 @@ def combine_phrase(rule: dict) -> str:
             "intersection": f"the values {who} have in common", "union": f"the most demanding choice among {who}",
             "all": f"yes only when {who} have it",
             "spacing": f"the shortest distance between raised pantographs, within a unit or between {who} "
-                       f"(their centres, from the vehicles' lengths)",
-            "ratio": f"the braked mass over the mass of {who}, each vehicle's mass from its own braked mass and "
-                     f"percentage; empty unless every vehicle has both"}.get(by, by)
+                       f"(their centres, from the vehicles' lengths)"}.get(by, by)
 
 
 # --- a train: combining its vehicles into one profile ------------------------------
@@ -1033,24 +1045,6 @@ def _apply(by: str, vals: list) -> Any:
     return keep or [NO_COMMON]
 
 
-def _braked_mass_percentage(train: Train, scope: list[int], key: str, bm_key: str) -> float | None:
-    """λ = Σ braked mass / Σ mass · 100; a vehicle's mass is its braked mass B · 100 / its own
-    percentage (ERATV 4.7.6). None when a vehicle lacks either value: never a partial sum.
-    Mirrors RINF Routing's rr:BrakedMassPercentage."""
-    braked = mass = 0.0
-    for i in scope:
-        v = train.vehicles[i]
-        lam, bm = v.values.get(key), v.values.get(bm_key)
-        if is_empty(lam) or is_empty(bm):
-            return None
-        lam, bm = _number(lam, key), _number(bm, bm_key)
-        if lam <= 0 or bm <= 0:
-            return None
-        braked += v.count * bm
-        mass += v.count * bm * 100 / lam
-    return round(100 * braked / mass, 1) if mass else None
-
-
 def _pantograph_spacing(train: Train, own: list[tuple[int, float]], length_key: str) -> float | None:
     """The shortest distance between raised pantographs: the units' own spacing (a unit with
     two raised) and the distance between the centres of consecutive units with a pantograph
@@ -1111,12 +1105,6 @@ def combine(rules: list[dict], train: Train) -> tuple[dict[str, Any], dict[str, 
             if is_empty(v) and default is not None:
                 v = default
             (missing if is_empty(v) else have).append((i, v))
-        if by == "ratio":  # braked mass percentage, Σ braked mass / Σ mass (rinf-routing#349)
-            val = _braked_mass_percentage(train, scope, key, r.get("braked_mass_from") or "brakedMass")
-            if val is not None:
-                profile[key] = val
-                sources[key] = {**src, "from": scope}
-            continue
         if by == "spacing":
             own = [(i, _number(v, key)) for i, v in have]
             val = _pantograph_spacing(train, own, r.get("length_from") or "trainLength")

@@ -1059,8 +1059,7 @@ RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatyp
                "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
                "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of",
                "aliases", "also_fits", "all_of", "unknown_values", "check",
-               "technical_unless", "not_applicable_when", "not_applicable_reason", "estimate_without", "estimate_note",
-               "braked_mass_from")
+               "technical_unless", "not_applicable_when", "not_applicable_reason", "estimate_without", "estimate_note")
 
 
 @router.get("/api/compatibility/rules")

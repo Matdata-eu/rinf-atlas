@@ -177,9 +177,6 @@ class CompatRule:
     vehicle_default: float | None = None
     # combine_by "spacing": the characteristic with each vehicle's length (atlas:lengthFrom)
     length_from: str | None = None
-    # combine_by "ratio": the characteristic with each vehicle's braked mass (atlas:brakedMassFrom);
-    # the train's braked mass percentage is Σ braked mass / Σ mass (rinf-routing#349)
-    braked_mass_from: str | None = None
     # Rules with the same atlas:anyOf key are alternatives (e.g. ETCS and class B train
     # protection): a track passes them when it passes any one the vehicle has a value for.
     any_of: str | None = None
@@ -794,6 +791,10 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
                        # the declared emergency stopping distance (m) from the speed_from speed,
                        # used before the deceleration (rinf-routing#316)
                        "declared_from": r.lit(prop, ATLAS + "declaredFrom"),
+                       # the stopping distance the operator entered and the speed it is from,
+                       # before the declared one (rinf-routing#349)
+                       "stopping_from": r.lit(prop, ATLAS + "stoppingDistanceFrom"),
+                       "stopping_speed_from": r.lit(prop, ATLAS + "stoppingSpeedFrom"),
                        "response_default": _number_or_error(r.lit(prop, ATLAS + "responseDefault"),
                                                             f"compatibility.{key}: atlas:responseDefault") or 0.0}
             if not braking["speed_facets"] or any(known.get(fk) is None or known[fk].kind != "range"
@@ -875,8 +876,7 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
                         ATLAS + "Train": "train"}.get(_iri(r.one(prop, ATLAS + "combineOver")))
         combine_by = {None: None, ATLAS + "Sum": "sum", ATLAS + "Max": "max", ATLAS + "Min": "min",
                       ATLAS + "Intersection": "intersection", ATLAS + "Union": "union",
-                      ATLAS + "All": "all", ATLAS + "PantographSpacing": "spacing",
-                      ATLAS + "BrakedMassPercentage": "ratio"}.get(
+                      ATLAS + "All": "all", ATLAS + "PantographSpacing": "spacing"}.get(
                           _iri(r.one(prop, ATLAS + "combineBy")), "bad")
         if combine_over is None or combine_by == "bad":
             raise ShapeError(f"compatibility.{key}: atlas:combineOver must be atlas:AllVehicles, "
@@ -913,7 +913,7 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             options=options, record=record, record_filter=record_filter, braking=braking, linked_class=linked_class,
             combine_over=combine_over, combine_by=combine_by, group=r.label(prop, ATLAS + "group"),
             vehicle_default=_number_or_error(vehicle_default, f"compatibility.{key}: atlas:vehicleDefault"),
-            length_from=r.lit(prop, ATLAS + "lengthFrom"), braked_mass_from=r.lit(prop, ATLAS + "brakedMassFrom"), any_of=r.lit(prop, ATLAS + "anyOf"),
+            length_from=r.lit(prop, ATLAS + "lengthFrom"), any_of=r.lit(prop, ATLAS + "anyOf"),
             all_of=r.lit(prop, ATLAS + "allOf"),
             unknown_values=sorted((_term(o) for o in r.objs(prop, ATLAS + "unknownValue")), key=str),
             check=check, technical_unless=r.lit(prop, ATLAS + "technicalUnless"),
@@ -926,7 +926,7 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
         refs = [f["characteristic"] for f in (x.record or {}).get("fields", [])[1:]]
         refs += [s["characteristic"] for s in ((x.record or {}).get("select"), (x.record_filter or {}).get("select")) if s]
         refs += [x.braking["speed_from"]] if x.braking and x.braking["speed_from"] else []
-        refs += [x.braking[k] for k in ("response_from", "declared_from") if x.braking and x.braking.get(k)]
+        refs += [x.braking[k] for k in ("response_from", "declared_from", "stopping_from", "stopping_speed_from") if x.braking and x.braking.get(k)]
         for ref in refs:
             if ref not in by_rule or by_rule[ref].kind != "number":
                 raise ShapeError(f"compatibility.{x.key}: characteristic {ref!r} must be a numeric characteristic")

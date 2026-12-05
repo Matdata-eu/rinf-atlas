@@ -400,7 +400,7 @@
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "brakingDeceleration" ;
         <http://www.w3.org/2000/01/rdf-schema#label> "Braking distance" ;
-        <http://www.w3.org/2000/01/rdf-schema#comment> "The train's braking distance, from the line speed or its own maximum speed if lower, does not exceed the track's maximum braking distance. It comes from the train's declared emergency stopping distance when every vehicle has one, else from its mean braking deceleration (m/s², entered for the whole train)." ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The train's braking distance, from the line speed or its own maximum speed if lower, does not exceed the track's maximum braking distance. It comes from the stopping distance entered for the train, else its declared emergency stopping distance when every vehicle has one, else its mean braking deceleration (m/s², entered for the whole train)." ;
         <http://www.w3.org/ns/shacl#order> 210 ;
         <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
         <https://rinf-atlas.matdata.eu/ns#unit> "M-PER-SEC2" ;
@@ -412,6 +412,8 @@
         <https://rinf-atlas.matdata.eu/ns#gradientFacet> "gradientProfile" ;
         <https://rinf-atlas.matdata.eu/ns#responseFrom> "brakeResponseTime" ;
         <https://rinf-atlas.matdata.eu/ns#declaredFrom> "emergencyStoppingDistance" ;
+        <https://rinf-atlas.matdata.eu/ns#stoppingDistanceFrom> "stoppingDistance" ;
+        <https://rinf-atlas.matdata.eu/ns#stoppingSpeedFrom> "stoppingDistanceSpeed" ;
         <https://rinf-atlas.matdata.eu/ns#responseDefault> "2.0"^^<http://www.w3.org/2001/XMLSchema#decimal> ;
         <https://rinf-atlas.matdata.eu/ns#checkFacet> "hasAdditionalBrakingInformation" ;
         <https://rinf-atlas.matdata.eu/ns#checkIgnore> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ;
@@ -432,6 +434,31 @@
         <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Max> ;
     ] ,
     [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "stoppingDistance" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Stopping distance" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "Enter the stopping distance from your own brake calculation (e.g. from the braked-weight percentage), with the speed it is from. It replaces the stopping distance declared for the vehicle types." ;
+        <http://www.w3.org/ns/shacl#order> 213 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "M" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <http://www.w3.org/ns/shacl#path> <https://rinf-atlas.matdata.eu/ns#stoppingDistance> ;
+        <https://rinf-atlas.matdata.eu/ns#input> true ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#Train> ;
+        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Max> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "stoppingDistanceSpeed" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Stopping distance from speed" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The speed (km/h) the entered stopping distance is from. The distance is used only where the train runs at this speed or slower." ;
+        <http://www.w3.org/ns/shacl#order> 214 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "KiloM-PER-HR" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <http://www.w3.org/ns/shacl#path> <https://rinf-atlas.matdata.eu/ns#stoppingDistanceSpeed> ;
+        <https://rinf-atlas.matdata.eu/ns#input> true ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#Train> ;
+    ] ,
+    [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "brakeResponseTime" ;
         <http://www.w3.org/2000/01/rdf-schema#label> "Brake response time" ;
         <http://www.w3.org/2000/01/rdf-schema#comment> "The equivalent response time of the train's brakes (s), entered for the whole train: it keeps its speed this long before the mean deceleration applies. Read by the braking distance; 2 s when empty, the low end for passenger trains (long freight trains in G mode take far more)." ;
@@ -443,42 +470,6 @@
         <https://rinf-atlas.matdata.eu/ns#input> true ;
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#Train> ;
         <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Max> ;
-    ] ,
-    [
-        <https://rinf-atlas.matdata.eu/ns#characteristic> "brakedMass" ;
-        <http://www.w3.org/2000/01/rdf-schema#label> "Braked mass" ;
-        <http://www.w3.org/2000/01/rdf-schema#comment> "The braked mass (t) of the train's vehicles (ERATV 4.7.6): their sum, each vehicle counted as often as it occurs, or entered for the train." ;
-        <http://www.w3.org/ns/shacl#order> 216 ;
-        <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
-        <https://rinf-atlas.matdata.eu/ns#unit> "TONNE" ;
-        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
-        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/withBrakedMass> ;
-        <https://rinf-atlas.matdata.eu/ns#input> true ;
-        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Sum> ;
-    ] ,
-    [
-        <https://rinf-atlas.matdata.eu/ns#characteristic> "brakedMassPercentage" ;
-        <http://www.w3.org/2000/01/rdf-schema#label> "Braked mass percentage" ;
-        <http://www.w3.org/2000/01/rdf-schema#comment> "The train's braked mass percentage λ (%): its braked mass over its mass. Worked out from each vehicle's braked mass and percentage (ERATV 4.7.6), only when every vehicle has both, or entered for the train." ;
-        <http://www.w3.org/ns/shacl#order> 217 ;
-        <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
-        <https://rinf-atlas.matdata.eu/ns#unit> "%" ;
-        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
-        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/withBrakedMassPercentage> ;
-        <https://rinf-atlas.matdata.eu/ns#input> true ;
-        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#BrakedMassPercentage> ;
-        <https://rinf-atlas.matdata.eu/ns#brakedMassFrom> "brakedMass" ;
-    ] ,
-    [
-        <https://rinf-atlas.matdata.eu/ns#characteristic> "brakePosition" ;
-        <http://www.w3.org/2000/01/rdf-schema#label> "Brake position" ;
-        <http://www.w3.org/2000/01/rdf-schema#comment> "The train's brake position, entered for the whole train: G for goods trains (slower to apply), P for passenger and most freight, R for fast passenger trains." ;
-        <http://www.w3.org/ns/shacl#order> 218 ;
-        <https://rinf-atlas.matdata.eu/ns#group> "Speed and braking" ;
-        <http://www.w3.org/ns/shacl#path> <https://rinf-atlas.matdata.eu/ns#brakePosition> ;
-        <https://rinf-atlas.matdata.eu/ns#input> true ;
-        <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakePositionG> ; <http://www.w3.org/2000/01/rdf-schema#label> "G (goods)" ; <http://www.w3.org/ns/shacl#order> 1 ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakePositionP> ; <http://www.w3.org/2000/01/rdf-schema#label> "P (passenger)" ; <http://www.w3.org/ns/shacl#order> 2 ], [ <https://rinf-atlas.matdata.eu/ns#value> <https://rinf-atlas.matdata.eu/ns#BrakePositionR> ; <http://www.w3.org/2000/01/rdf-schema#label> "R (rapid)" ; <http://www.w3.org/ns/shacl#order> 3 ] ;
-        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#Train> ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "maxDeceleration" ;
