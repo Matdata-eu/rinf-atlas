@@ -115,10 +115,13 @@ test('speed colours: the fixed bands, counted by TripleTrail', async ({ page, er
 });
 
 test('sections of line take the colour of their tracks', async ({ page, errors: _ }) => {
-  // The tiles ask TripleTrail for the sections' rolled-up value too (tts:rollsUpTo).
+  await openApp(page, 'c=section-of-line,running-track&col=running-track/maximumPermittedSpeed');
+  // The tiles ask TripleTrail for the sections' rolled-up value too (tts:rollsUpTo). Waited for on
+  // the tiles of a zoom, after the app has settled: the wait on the first tiles of the page timed
+  // out now and then (PRs 199 and 209), the wait on a zoom's tiles never has.
   const tile = page.waitForRequest((r) => r.url().includes(`${TT}/tiles/all/`)
     && r.url().includes('color.section-of-line=maximumPermittedSpeed'));
-  await openApp(page, 'c=section-of-line,running-track&col=running-track/maximumPermittedSpeed');
+  await page.locator('#zoom-in').click();
   const legend = page.locator('#legend');
   await expect(legend).toBeVisible();
   if (await legend.locator('.lg-toggle[aria-expanded="false"]').count()) await legend.locator('.lg-toggle').click();
@@ -136,10 +139,12 @@ test('sections of line take the colour of their tracks', async ({ page, errors: 
 });
 
 test('the data quality halo reads each feature\'s quality from the tiles', async ({ page, errors: _ }) => {
-  // Every tile carries the features' `quality` beside the colour value (tripletrail#589).
+  await openApp(page, 'c=operational-point,running-track&col=running-track/maximumPermittedSpeed');
+  // Every tile carries the features' `quality` beside the colour value (tripletrail#589): the
+  // tiles of a zoom, asked once the app has settled.
   const tile = page.waitForRequest((r) => r.url().includes(`${TT}/tiles/all/`)
     && r.url().includes('prop.operational-point=quality') && r.url().includes('color.running-track=maximumPermittedSpeed'));
-  await openApp(page, 'c=operational-point,running-track&col=running-track/maximumPermittedSpeed');
+  await page.locator('#zoom-in').click();
   const only = new URLSearchParams({ collection: 'operational-point', 'prop.operational-point': 'quality' });
   const r = await page.request.get(`${TT}/tiles/all/9/264/174.mvt?${only}`);
   expect((await r.body()).includes(Buffer.from('violation'))).toBeTruthy();
