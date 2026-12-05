@@ -17,7 +17,6 @@ so the SQL compiler, the API and the web keep working unchanged.
 
 from __future__ import annotations
 
-import hashlib
 import shutil
 from pathlib import Path
 
@@ -162,33 +161,19 @@ def _nested(st, r: _Reader, term) -> str:
 # rr: terms of rules.ttl that Atlas's evaluator has no counterpart for yet. compat_turtle leaves
 # them out, and gaps() names them per rule, so the parity test lists each one (rinf-atlas#176).
 _NOT_YET = {
-    RR + "technicalUnless": "a failure is technical unless the train can switch the brake off (rinf-atlas#156)",
-    RR + "notApplicableWhen": "the rule does not concern a train with this input value (rinf-atlas#161)",
-    RR + "notApplicableReason": "the reason given with rr:notApplicableWhen (rinf-atlas#161)",
-    RR + "whenMissing": "a track without a value makes the rule not applicable (rinf-atlas#161)",
-    RR + "gradientPath": "the steepest gradient lowers the braking deceleration (rinf-atlas#164)",
     RR + "estimateWithout": "the rule's result is an estimate without the other rule's value (rinf-atlas#166)",
     RR + "estimateNote": "what rr:estimateWithout says (rinf-atlas#166)",
 }
 
 
-def _input_with_choices(rr: _Rules, n) -> bool:
-    """An rr:Input with rr:option (the train's service): Atlas's inputs are numbers or booleans."""
-    is_input = any(True for _ in rr.st.quads_for_pattern(n, ox.NamedNode(RDF + "type"), ox.NamedNode(RR + "Input")))
-    return is_input and rr.r.one(n, RR + "option") is not None
-
-
 def gaps(rules_ttl: str) -> dict[str, list[str]]:
-    """Per rule key, the rr: terms Atlas leaves out (_NOT_YET, also on the rule's braking node),
-    and "input with choices" for an input Atlas cannot take at all."""
+    """Per rule key, the rr: terms Atlas leaves out (_NOT_YET, also on the rule's braking node)."""
     rr = _Rules(rules_ttl)
     out: dict[str, list[str]] = {}
     for n in rr.rules():
         nodes = [n, *rr.r.objs(n, RR + "brakingDistance")]
         found = sorted({q.predicate.value.removeprefix(RR) for x in nodes
                         for q in rr.st.quads_for_pattern(x, None, None) if q.predicate.value in _NOT_YET})
-        if _input_with_choices(rr, n):
-            found.append("input with choices")
         if found:
             out[rr.key_of(n)] = found
     return out
@@ -210,8 +195,6 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
 
     props = []
     for n in rr.rules():
-        if _input_with_choices(rr, n):
-            continue  # see gaps()
         key = rr.key_of(n)
         what = f"rules.ttl {key}"
         p: dict[str, list[str]] = {}
@@ -241,6 +224,7 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
             put(SH + "path", _nested(rr.st, r, vpath))
         if is_input:
             put(ATLAS + "input", "true")
+            _options(r, n, put)  # an input with choices (the train's service)
         elif not fields:
             _compared(rr, n, put, tracks, shapes, class_of, what)
         else:
@@ -271,14 +255,23 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
             put(ATLAS + "category", f"<{ATLAS}Operational>")
         if r.lit(n, RR + "derogable") == "true":
             put(ATLAS + "derogable", "true")
+        if (tu := r.one(n, RR + "technicalUnless")) is not None:
+            put(ATLAS + "technicalUnless", _lit(by_node.get(tu.value) or ""))
         if (nf := r.one(n, RR + "noneFrom")) is not None:
             put(ATLAS + "noneFrom", _lit(by_node.get(nf.value) or ""))
         if (mr := r.label(n, RR + "missingReason")) is not None:
             put(ATLAS + "missingReason", _lit(mr))
         if r.one(n, COMPAT + "whenMissing") is not None and r.one(n, COMPAT + "whenMissing").value == COMPAT + "Fail":
             put(ATLAS + "whenMissing", f"<{ATLAS}Incompatible>")
+        if (wm := r.one(n, RR + "whenMissing")) is not None and wm.value == RR + "NotApplicable":
+            put(ATLAS + "whenMissing", f"<{ATLAS}NotApplicable>")
+        for na in r.objs(n, RR + "notApplicableWhen"):
+            put(ATLAS + "notApplicableWhen", f"[ <{ATLAS}characteristic> {_lit(r.lit(na, RR + 'key'))} ; "
+                                             f"<{ATLAS}value> {_t(r.one(na, RR + 'value'))} ]")
+        if (nr := r.label(n, RR + "notApplicableReason")) is not None:
+            put(ATLAS + "notApplicableReason", _lit(nr))
 
-        for pred in (SH + "path", ATLAS + "option"):  # the vehicle paths and values Atlas stores
+        for pred in (SH + "path", ATLAS + "option", ATLAS + "notApplicableWhen"):  # vehicle paths and values Atlas stores
             if pred in p:
                 p[pred] = [_renamed(v, same) for v in p[pred]]
         p.update(over.get(key, {}))  # Atlas's own: replaces what the shared rule says
@@ -307,7 +300,7 @@ def _constraint_of(p: dict) -> str:
 
 def _numeric(p: dict) -> bool:
     c = _constraint_of(p)
-    return (ATLAS + "input" in p or c in (ATLAS + "brakingDistance", ATLAS + "record")
+    return (ATLAS + "input" in p and ATLAS + "option" not in p or c in (ATLAS + "brakingDistance", ATLAS + "record")
             or c.startswith(SH) and c[len(SH):] in ("minInclusive", "maxInclusive", "minExclusive", "maxExclusive"))
 
 
@@ -351,6 +344,8 @@ def _compared(rr: _Rules, n, put, tracks: _Facets, shapes, class_of: dict, what:
             put(ATLAS + "speedFrom", _lit(r.lit(src, RR + "key")))
         if (cav := r.one(braking, RR + "caveatPath")) is not None:
             put(ATLAS + "caveatFacet", _lit(tracks.key(r.path(cav), what)))
+        if (gp := r.one(braking, RR + "gradientPath")) is not None:
+            put(ATLAS + "gradientFacet", _lit(tracks.key(r.path(gp), what)))
         if (src := r.one(braking, RR + "responseFrom")) is not None:
             put(ATLAS + "responseFrom", _lit(r.lit(src, RR + "key")))
         if (rd := r.one(braking, RR + "responseDefault")) is not None:
@@ -386,6 +381,11 @@ def _compared(rr: _Rules, n, put, tracks: _Facets, shapes, class_of: dict, what:
             ATLAS + "alsoFits",
             f"[ <{ATLAS}value> {_t(r.one(af, RR + 'value'))} ; <{ATLAS}fits> {_t(r.one(af, RR + 'fits'))} ]",
         )
+    _options(r, n, put)
+
+
+def _options(r: _Reader, n, put) -> None:
+    """rr:option as atlas:option (a rule's vehicle choices, or an input's such as the service)."""
     for on in r.objs(n, RR + "option"):
         parts = [f"<{ATLAS}value> {_t(r.one(on, RR + 'choice'))}", f"<{RDFS}label> {_lit(r.label(on, RDFS + 'label'))}"]
         if (o := r.lit(on, SH + "order")) is not None:
@@ -455,32 +455,52 @@ def _record(rr: _Rules, n, own: list, fields: list, put, tracks: _Facets, what: 
         put(ATLAS + "selectBy", sel)
 
 
-def shapes_with_shared_rules(shapes_dir: Path, vendor_dir: Path, work_dir: Path) -> Path:
-    """A copy of ``shapes_dir`` whose compatibility.ttl is generated from the vendored rules.ttl
-    and its overlay in ``vendor_dir`` (ATLAS_SHARED_RULES, rinf-atlas#176). The copy lives under
-    ``work_dir``, named by a digest of its inputs, so an unchanged input reuses it. Rules or terms
-    Atlas cannot evaluate yet are left out (``gaps``). Raises ShapeError if a rule does not fit
-    Atlas's facets, before anything is installed."""
+GENERATED = """# GENERATED from third_party/rinf-routing/rules.ttl and compatibility-overlay.ttl by
+# `python -m atlas.shared_rules` (scripts/sync-rules.sh runs it): do not edit. RINF Atlas checks
+# vehicles with RINF Routing's shared rules (rinf-atlas#176); Atlas's own part (track classes,
+# vehicle IRIs it already stores, aliases) is the overlay, which also documents the annotations.
+"""
+
+
+def generate(shapes_dir: Path, vendor_dir: Path) -> str:
+    """shapes/compatibility.ttl as generated from the vendored rules.ttl and its overlay, checked
+    against the facet shapes of ``shapes_dir`` (its compatibility.ttl is not read). Raises
+    ShapeError if a rule does not fit Atlas's facets or the result does not load."""
+    import tempfile
+
     from .shapes import load_shapes
 
     rules = (vendor_dir / "rules.ttl").read_text(encoding="utf-8")
     overlay = (vendor_dir / "compatibility-overlay.ttl").read_text(encoding="utf-8")
-    h = hashlib.sha256()
-    for f in sorted(shapes_dir.rglob("*.ttl")):
-        h.update(f.relative_to(shapes_dir).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
-    h.update(rules.encode() + b"\0" + overlay.encode())
-    out = work_dir / f"shapes-shared-{h.hexdigest()[:16]}"
-    if (out / "compatibility.ttl").exists():
-        return out
-    ttl = compat_turtle(rules, load_shapes(shapes_dir), overlay)
-    tmp = work_dir / f".{out.name}.tmp"
-    shutil.rmtree(tmp, ignore_errors=True)
-    shutil.copytree(shapes_dir, tmp)
-    (tmp / "compatibility.ttl").write_text(ttl, encoding="utf-8")
-    load_shapes(tmp)  # the generated rules must load before they are used
-    shutil.rmtree(out, ignore_errors=True)
-    tmp.rename(out)
-    for old in work_dir.glob("shapes-shared-*"):  # copies for earlier inputs
-        if old != out:
-            shutil.rmtree(old, ignore_errors=True)
-    return out
+    with tempfile.TemporaryDirectory() as tmp:
+        facets = Path(tmp) / "shapes"
+        shutil.copytree(shapes_dir, facets, ignore=shutil.ignore_patterns("compatibility.ttl"))
+        ttl = GENERATED + "\n" + compat_turtle(rules, load_shapes(facets), overlay)
+        (facets / "compatibility.ttl").write_text(ttl, encoding="utf-8")
+        load_shapes(facets)  # the generated rules must load
+    return ttl
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    root = Path.cwd()  # the repository
+    ap = argparse.ArgumentParser(description="Generate shapes/compatibility.ttl from the shared rules.")
+    ap.add_argument("--shapes", type=Path, default=root / "shapes")
+    ap.add_argument("--vendor", type=Path, default=root / "third_party" / "rinf-routing")
+    ap.add_argument("--check", action="store_true", help="fail if the file is not up to date")
+    a = ap.parse_args(argv)
+    ttl = generate(a.shapes, a.vendor)
+    target = a.shapes / "compatibility.ttl"
+    if a.check:
+        if not target.exists() or target.read_text(encoding="utf-8") != ttl:
+            print(f"{target} is not up to date: run python -m atlas.shared_rules")
+            return 1
+        return 0
+    target.write_text(ttl, encoding="utf-8")
+    print(f"wrote {target}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

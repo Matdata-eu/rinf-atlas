@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -136,7 +137,7 @@ def none_rule(rule: dict, by_key: dict[str, dict]) -> dict | None:
     energy supply rule for the contact line), or None when missing data is just unknown."""
     if rule.get("none_from"):
         return by_key[rule["none_from"]]
-    if rule.get("none_value") or rule.get("when_missing") == "incompatible":
+    if rule.get("none_value") or rule.get("when_missing") in ("incompatible", "not_applicable"):
         return rule
     return None
 
@@ -295,7 +296,7 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Ch
         v = profile.get(r["key"])
         if r["constraint"] == "input":
             if not is_empty(v):
-                _number(v, r["key"])
+                _input_value(r, v)
             continue
         if is_empty(v):
             continue
@@ -330,7 +331,8 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Ch
         # what a track without a value gives
         nr = none_rule(r, by_key)
         bypass = nr is not None and bool(nr.get("none_value")) and none_accepted(r, by_key, profile)
-        absent = OK if none_accepted(r, by_key, profile) else FAIL if r.get("when_missing") == "incompatible" else UNKNOWN
+        absent = (OK if none_accepted(r, by_key, profile) or r.get("when_missing") == "not_applicable"
+                  else FAIL if r.get("when_missing") == "incompatible" else UNKNOWN)
         if r.get("linked_class"):
             # no linked feature (no tunnel): nothing to comply with; linked ones without a value: unknown
             has, has_p = _has_linked(r)
@@ -344,6 +346,10 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Ch
             missing, missing_p = f"CASE WHEN jsonb_array_length({sys_vals}) = 0 THEN {absent} ELSE {UNKNOWN} END", sys_p
         head = f"CASE WHEN jsonb_array_length({own}) = 0 THEN {missing} "
         head_p = own_p + missing_p
+
+        if not_applicable(r, profile):
+            checks.append(Check(key, r["applies_to"], str(OK), []))
+            continue
 
         def add(sql: str, params: list) -> None:
             chk = r.get("check")
@@ -470,6 +476,30 @@ def braking_distance(speed: float, dec: float, response: float = 0.0) -> float:
 def braking_speed(dist: float, dec: float, response: float = 0.0) -> float:
     """The highest speed (km/h) that stops within `dist` metres (braking_distance solved for v)."""
     return 3.6 * dec * (math.sqrt(response * response + 2 * dist / dec) - response)
+
+
+_GRADIENT = re.compile(r"([+-]?\d+(?:\.\d+)?)\s*\(")
+
+
+def gradients(vals: list) -> list[float]:
+    """The gradients (mm/m, as magnitudes) of RINF gradient profiles: numbers, or literals
+    "+4.0(+38.115), -2.5(39.200)", each a gradient and the km where it starts (1.1.1.1.3.6)."""
+    out: list[float] = []
+    for v in vals:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            out.append(abs(float(v)))
+        elif isinstance(v, str):
+            out += [abs(float(m)) for m in _GRADIENT.findall(v)]
+    return out
+
+
+def steepest_gradient(vals: list) -> float:
+    return max(gradients(vals), default=0.0)
+
+
+def on_gradient(dec: float, steepest: float) -> float:
+    """The mean deceleration left on a gradient of `steepest` mm/m: a - g·i/1000."""
+    return dec - 9.81 * steepest / 1000
 
 
 def braking_response(rule: dict, profile: dict[str, Any]) -> float:
@@ -611,14 +641,17 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         speed = (f"the lower of the vehicle's {_quote(sf.get('label') or sf['key'])} and the {where}'s highest {spd}"
                  if sf else f"the {where}'s highest {spd}")
         cav = _join([_quote(flabel.get(x, x)) for x in b.get("caveat_facets") or []], "or")
+        grad = _join([_quote(flabel.get(x, x)) for x in b.get("gradient_facets") or []], "or")
         rf = by_key.get(b.get("response_from") or "")
         resp = (f"plus the distance run during the {_quote(rf.get('label') or rf['key'])} ({b.get('response_default') or 0:g} s "
                 f"when not filled in) at that speed, " if rf else "")
         say("compare", f"The braking distance is estimated from {speed} at {own} (speed² / 2 × deceleration, "
                        f"{resp}speed in m/s). Every {names} value on the {where} must be at least that distance. "
-                       f"It is an estimate: it does not take the gradient or the vehicle's declared stopping "
-                       f"distances into account, so a compatible result is compatible on this estimate. Without a "
-                       f"speed the result is unknown." + (f" A {where} whose {cav} is true is unknown: its "
+                       + (f"The steepest gradient of the {where}'s {grad} lowers the deceleration by g × gradient / 1000. "
+                          if grad else "")
+                       + "It is an estimate: it does not take the vehicle's declared stopping "
+                       "distances into account, so a compatible result is compatible on this estimate. Without a "
+                       "speed the result is unknown." + (f" A {where} whose {cav} is true is unknown: its "
                                                          f"infrastructure manager has more requirements." if cav else ""))
     elif c == "hasValue":
         say("compare", f"The {where} must offer at least one of the vehicle's values (sh:hasValue): it is "
@@ -659,6 +692,8 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
                        f"value is unknown.")
     elif rule.get("when_missing") == "incompatible":
         say("missing", f"A {where} with no {any_names} value is not compatible{reason}.")
+    elif rule.get("when_missing") == "not_applicable":
+        say("missing", f"A {where} with no {any_names} value is compatible{reason}: the rule does not apply there.")
     else:
         say("missing", f"A {where} with no {any_names} value is unknown: the data cannot tell.")
 
@@ -695,6 +730,21 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         more = [_quote(labels.get(b) or _local_name(b)) for b in also_fits(rule, [a])[1:]]
         say("alsoFits", f"A vehicle with {_quote(labels.get(a) or _local_name(a))} also fits "
                         f"{', '.join(more[:-1]) + ' and ' + more[-1] if len(more) > 1 else more[0]}.")
+
+    # rules that do not concern some trains (e.g. the freight length for a passenger train)
+    for na in rule.get("not_applicable_when") or []:
+        src = by_key.get(na["characteristic"]) or {}
+        val = next((o["label"] for o in src.get("options") or [] if o["value"] == na["value"]), None) or str(na["value"])
+        why = f" ({rule['not_applicable_reason']})" if rule.get("not_applicable_reason") else ""
+        say("notApplicable", f"It does not concern a train whose {_quote(src.get('label') or na['characteristic'])} "
+                             f"is {_quote(val)}{why}: every {where} is then compatible.")
+
+    # technical unless the train can switch the brake off
+    tu = rule.get("technical_unless")
+    if tu:
+        tl = _quote((by_key.get(tu) or {}).get("label") or tu)
+        say("technical", f"A failure is technical when the train's {tl} is no (a vehicle fitted with it cannot "
+                         f"switch it off), operational when yes; only the vehicles fitted with it count.")
 
     # a specific check (e.g. structure check locations)
     chk = rule.get("check")
@@ -784,7 +834,58 @@ def _reads(rule: dict) -> set[str]:
         out.add(rule["braking"]["speed_from"])
     if rule.get("combine_by") == "spacing":
         out.add(rule.get("length_from") or "trainLength")
+    if rule.get("technical_unless"):
+        out.add(rule["technical_unless"])
+    out |= {na["characteristic"] for na in rule.get("not_applicable_when") or []}
     return out - {rule["key"]}
+
+
+def _input_value(r: dict, v: Any) -> None:
+    """Validate an input's value: a number, true/false for a boolean input, or one of its options."""
+    if r.get("kind") == "boolean":
+        _terms(v, r["key"], "boolean")
+    elif r.get("options"):
+        known = {o["value"] for o in r["options"]}
+        for x in _terms(v, r["key"], "terms"):
+            if x not in known:
+                raise ProfileError(f"{r['key']}: {x!r} is not one of the options")
+    else:
+        _number(v, r["key"])
+
+
+def not_applicable(rule: dict, profile: dict[str, Any]) -> bool:
+    """The rule does not concern the train (atlas:notApplicableWhen, e.g. a passenger train for the
+    freight length): every track is compatible."""
+    for na in rule.get("not_applicable_when") or []:
+        v = profile.get(na["characteristic"])
+        if not is_empty(v) and na["value"] in (v if isinstance(v, list) else [v]):
+            return True
+    return False
+
+
+def fitted_with(rules: list[dict], key: str) -> tuple[str, set[str]] | None:
+    """For an input a rule names in technical_unless: that rule's key and its choices that mean
+    "not fitted" (atlas:anyTrack options). Only vehicles fitted with the system count."""
+    for r in rules:
+        if r.get("technical_unless") == key:
+            return r["key"], {o["value"] for o in r.get("options") or [] if o.get("any")}
+    return None
+
+
+def brake_note(rule: dict, profile: dict[str, Any], labels: dict[str, str] | None = None) -> str | None:
+    """For a failing rule with technical_unless: technical or operational, by the train's input."""
+    tu = rule.get("technical_unless")
+    if not tu:
+        return None
+    said = profile.get(tu)
+    said = [] if is_empty(said) else (said if isinstance(said, list) else [said])
+    name = _quote((labels or {}).get(tu) or tu)
+    if said == [False]:
+        return f"Technical: a vehicle fitted with it cannot switch it off ({name} is no)"
+    if said == [True]:
+        return f"Operational: the train can switch it off here ({name} is yes)"
+    return ("Brake isolation not stated: whether the vehicles can switch the brake off decides between "
+            "operational and technical")
 
 
 _OVER = {"all": "all vehicles", "pantograph": "the units with a raised pantograph", "leading": "the leading cab",
@@ -940,6 +1041,10 @@ def combine(rules: list[dict], train: Train) -> tuple[dict[str, Any], dict[str, 
         if default is not None and sum(train.vehicles[i].count for i in scope) < 2 \
                 and all(is_empty(train.vehicles[i].values.get(key)) for i in scope):
             default = None
+        fw = fitted_with(rules, key) if r["constraint"] == "input" else None
+        if fw:  # only the vehicles fitted with the brake count (rr:technicalUnless)
+            scope = [i for i in scope if not is_empty(train.vehicles[i].values.get(fw[0]))
+                     and not set(_terms(train.vehicles[i].values[fw[0]], fw[0], "terms")) <= fw[1]]
         have, missing = [], []
         for i in scope:
             v = train.vehicles[i].values.get(key)
@@ -992,6 +1097,8 @@ def check_note(rule: dict, row: dict, profile: dict[str, Any], vals: list, raw: 
     hits = check_hits(rule, facets)
     if hits and raw != FAIL:
         return check_message(rule, hits)
+    if raw == FAIL and rule.get("technical_unless"):
+        return brake_note(rule, profile, {k: r.get("label") or k for k, r in rules.items()})
     if c == "brakingDistance":
         b = rule["braking"]
         if any(True in (facets.get(fk) or []) for fk in b.get("caveat_facets") or []):
@@ -1003,8 +1110,13 @@ def check_note(rule: dict, row: dict, profile: dict[str, Any], vals: list, raw: 
             return "No speed to work out the braking distance from"
         v = min(cand)
         dec, t = _number(profile[rule["key"]], rule["key"]), braking_response(rule, profile)
+        steep = steepest_gradient([x for fk in b.get("gradient_facets") or [] for x in facets.get(fk) or []])
+        dec = on_gradient(dec, steep)
+        if dec <= 0:
+            return f"On a {steep:g} mm/m gradient the train's deceleration does not stop it"
         d = braking_distance(v, dec, t)
-        est = f"Estimated braking distance from {v:g} km/h: {d:.0f} m ({t:g} s response time)"
+        terms = f"{t:g} s response time" + (f", {steep:g} mm/m gradient" if steep else "")
+        est = f"Estimated braking distance from {v:g} km/h: {d:.0f} m ({terms})"
         limits = _numbers(vals)
         if limits and min(limits) < d:
             return f"{est}; the track allows {min(limits):g} m, met up to {braking_speed(min(limits), dec, t):.0f} km/h"
