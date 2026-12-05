@@ -360,7 +360,27 @@ function setVisible(on: boolean) {
   for (const id of LAYERS) if (mapRef.getLayer(id)) mapRef.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
 }
 
+const resultListeners = new Set<() => void>();
+/** Called whenever the check's result changes (or the check is turned off): the line profile's row. */
+export function onCompatResult(fn: () => void): () => void {
+  resultListeners.add(fn);
+  return () => resultListeners.delete(fn);
+}
+
+/** What the line profile shows of the vehicle check (rinf-atlas#165), or null while it is off or has no result. */
+export interface CompatView {
+  name: string; input: CompatInput;
+  status(iri: string): CompatColour | undefined; worst(iri: string): CompatColour | undefined;
+  colour: Readonly<Record<CompatColour, string>>; text: Readonly<Record<CompatColour, string>>;
+}
+export function compatView(): CompatView | null {
+  if (!saved.show || !result) return null;
+  return { name: checkName(), input: checkInput(), status: (i) => statusById.get(i), worst: (i) => worstById.get(i),
+    colour: COLOUR, text: STATUS_TEXT };
+}
+
 function applyResult(r: CompatResponse | null) {
+  queueMicrotask(() => { for (const fn of resultListeners) fn(); });
   statusById.clear();
   worstById.clear();
   if (r) for (const c of ORDER) for (const id of r[c] ?? []) statusById.set(String(id), c);
@@ -1093,7 +1113,8 @@ function checkRow(c: CompatCheck, byKey: Map<string, CompatRule>): HTMLElement {
 function renderExplain(el: HTMLElement, x: CompatExplain) {
   const tracks = x.tracks.map((t, i) => h('details', { class: 'compat-track', open: i === 0 || x.tracks.length <= 2 },
     h('summary', {}, h('span', { class: 'compat-swatch', style: `background:${COLOUR[t.status]}` }), ' ',
-      t.label ?? t.iri, h('small', { class: 'muted' }, ` · ${STATUS_TEXT[t.status]}`)),
+      t.label ?? t.iri, t.direction ? h('small', {}, ` · direction ${t.direction}`) : null,
+      h('small', { class: 'muted' }, ` · ${STATUS_TEXT[t.status]}`)),
     checksTable(t.results)));
   el.replaceChildren(
     h('div', { class: 'compat-detail-head' },

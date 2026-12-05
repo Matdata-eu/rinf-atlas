@@ -2,7 +2,8 @@
 
 S1 has track T1 (standard gauge, 25 kV, ETCS level 2, a tunnel, two load capability rows,
 160 km/h) and, by era:hasPart, T2 (standard gauge, not electrified); S2 has T3 (Iberian gauge,
-no ETCS, class B PZB); S3 has no track.
+no ETCS, class B PZB); S3 has no track. Operational point OP1 has sidings Y1 (standard gauge)
+and, by era:hasPart, Y2 (Iberian); OP2 has none.
 """
 import importlib
 import json
@@ -64,6 +65,10 @@ INSERT DATA {{ GRAPH <{G}> {{
   <http://ex/S1> era:hasPart <http://ex/T2> .
   <http://ex/T2> a era:RunningTrack ; era:wheelSetGauge <{STD}> ; era:voiceRadioCompatible <{RSC_V_UNDEF}> ;
      era:minimumHorizontalRadius 0 .
+  <http://ex/T1> era:trackDirection <{C}track-running-directions/10> .
+  <http://ex/OP1> a era:OperationalPoint . <http://ex/OP2> a era:OperationalPoint .
+  <http://ex/Y1> a era:Siding ; era:isPartOf <http://ex/OP1> ; era:wheelSetGauge <{STD}> .
+  <http://ex/OP1> era:hasPart <http://ex/Y2> . <http://ex/Y2> a era:Siding ; era:wheelSetGauge <{IBERIAN}> .
   <http://ex/T3> a era:RunningTrack ; era:isPartOf <http://ex/S2> ; era:wheelSetGauge <{IBERIAN}> ;
      era:notApplicable era:etcs ; era:protectionLegacySystem <{PZB}> ; era:legacyRadioSystem <{RADIO_B}> ;
      era:trainDetectionSystem [ era:trainDetectionSystemType <{TD}10> ] , [ era:trainDetectionSystemType <{TD}N> ] .
@@ -124,6 +129,7 @@ def test_index(client):
     x = client.get("/api/compatibility/index", params={"env": "prod"}).json()
     assert x["sections"] == 3 and x["tracks"]["running-track"] == 3 and x["linked"] == {"tunnel": 1}
     assert x["section_links"] == 3  # by era:isPartOf and by ^era:hasPart
+    assert (x["operational_points"], x["op_links"]) == (1, 2)  # OP1's sidings, both ways too
 
 
 def test_gauge(client):
@@ -304,9 +310,9 @@ def test_rules(client):
     r = client.get("/api/compatibility/rules", params={"env": "prod"}).json()
     rules = {x["key"]: x for x in r["rules"]}
     gauge = {v["value"]: v["count"] for v in rules["wheelSetGauge"]["values"]}
-    assert gauge[STD] == 2 and gauge[IBERIAN] == 1
+    assert gauge[STD] == 3 and gauge[IBERIAN] == 2  # with the sidings of OP1
     energy = rules["energySupplySystem"]["values"]
-    assert energy[0]["value"] == NONE and energy[0]["count"] == 2  # tracks without a contact line
+    assert energy[0]["value"] == NONE and energy[0]["count"] == 4  # tracks without a contact line
     assert rules["minimumContactWireHeight"]["range"] == {"min": 5.0, "max": 5.0, "count": 1}
     assert all(x["explanation"] for x in r["rules"])
     assert rules["etcsLevel"]["any_of"] == rules["protectionLegacySystem"]["any_of"] == "trainProtection"
@@ -553,3 +559,26 @@ def test_a_section_where_only_some_tracks_pass(client):
     e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1",
                                                         "profile": {"wheelSetGauge": [STD]}}).json()
     assert "some_tracks" not in e
+
+
+def test_operational_points_from_their_tracks(client):
+    """rinf-atlas#165: an operational point takes the best of its tracks and sidings (OP1: Y1
+    standard gauge, Y2 Iberian), says when only some fit, and is null without indexed tracks."""
+    def points(profile):
+        r = client.post("/api/compatibility/points", json={"env": "prod", "profile": profile,
+                                                           "iris": ["http://ex/OP1", "http://ex/OP2"]})
+        assert r.status_code == 200, r.text
+        return r.json()["points"]
+    assert points({"wheelSetGauge": [STD]}) == {
+        "http://ex/OP1": {"status": "green", "tracks": 2, "worst": "red"}, "http://ex/OP2": None}
+    assert points({"wheelSetGauge": [C + "nominal-track-gauges/10"]})["http://ex/OP1"] == {"status": "red", "tracks": 2}
+    # the sidings are not part of a section: S1 to S3 keep their colours
+    assert check(client, {"wheelSetGauge": [STD]})["green"] == ["http://ex/S1"]
+
+
+def test_explain_names_the_direction_of_a_track(client):
+    e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1",
+                                                        "profile": {"wheelSetGauge": [STD]}}).json()
+    by = {t["iri"]: t for t in e["tracks"]}
+    assert by["http://ex/T1"]["direction"] == "10"  # no label in the test data: the code
+    assert by["http://ex/T2"]["direction"] is None

@@ -470,6 +470,7 @@ export interface CompatResponse {
   /** For a train: its values as combined, and where they come from. */
   profile?: VehicleValues; sources?: Record<string, CompatSource>;
 }
+export interface CompatPoint { status: CompatColour; worst?: CompatColour; tracks: number }
 export type CompatResult = 'ok' | 'unknown' | 'conditions' | 'fail';
 /** What a failure of a rule means (rinf-atlas#163): technical fails, unless derogable; operational leaves conditions. */
 export type CompatCategory = 'technical' | 'operational';
@@ -486,7 +487,8 @@ export interface CompatCheck {
 export interface CompatExplain {
   iri: string; id: number | string; status: CompatColour; checked: string[]; ignored: string[];
   section: CompatCheck[];
-  tracks: { id: number | string; iri: string; label: string | null; class: string; status: CompatColour; results: CompatCheck[] }[];
+  /** `direction`: the track's normal running direction where RINF gives it (rinf-atlas#165). */
+  tracks: { id: number | string; iri: string; label: string | null; class: string; status: CompatColour; direction?: string | null; results: CompatCheck[] }[];
   /** Only some tracks have the status (rinf-atlas#165): how many do, of how many, and the worst track's colour. */
   some_tracks?: { worst: CompatColour; tracks: number; with_status: number };
 }
@@ -586,6 +588,9 @@ export const api = {
     post<CompatResponse>('/compatibility', { env, ...input }, signal),
   compatExplain: (env: string, input: CompatInput, iri: string, signal?: AbortSignal) =>
     post<CompatExplain>('/compatibility/explain', { env, ...input, iri }, signal),
+  /** Operational points' status from their tracks and sidings (rinf-atlas#165); null without indexed tracks. */
+  compatPoints: (env: string, input: CompatInput, iris: string[], signal?: AbortSignal) =>
+    post<{ env: string; points: Record<string, CompatPoint | null> }>('/compatibility/points', { env, ...input, iris }, signal),
   /** A train's vehicles combined into the values the check uses, and where each comes from. */
   compatCombine: (train: Train, signal?: AbortSignal) => post<CompatCombined>('/compatibility/combine', { train }, signal),
   lines: (env: string, q: string, signal?: AbortSignal) => request<LineHit[]>(`/lines?${qs({ env, q })}`, { signal }),

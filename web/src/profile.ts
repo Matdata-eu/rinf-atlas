@@ -2,9 +2,10 @@
 // a route between two operational points, laid out along cumulative distance with one
 // row per parameter (taken from the tracks of each section). POST /api/profile.
 import {
-  api, isAbort, type FacetMeta, type LineHit, type ProfileCell, type ProfileParam, type ProfileResponse,
+  api, isAbort, type CompatPoint, type FacetMeta, type LineHit, type ProfileCell, type ProfileParam, type ProfileResponse,
   type ProfileSection, type ProfileSpec, type SearchItem,
 } from './api';
+import { compatView, onCompatResult } from './compat';
 import { fitBbox, onProfileHover, resizeMap, setClickHook, setProfileData, setProfileHover, type ClickedFeature } from './map';
 import { changed, debounce, fmt, h, store, unitLabel } from './state';
 import { isApplyingUrl } from './url';
@@ -50,6 +51,10 @@ let opHits: SearchItem[] = [];
 /** Elements of each strip column (section i), for highlighting. */
 let columns: HTMLElement[][] = [];
 let maximized = false;
+/** The vehicle check's status of the profile's operational points (rinf-atlas#165), by IRI. */
+let checkPts: Record<string, CompatPoint | null> = {};
+let ptsKey = '';
+let ptsCtl: AbortController | null = null;
 
 // ---------- row choice: store.profileRows (in the link), remembered per viewer ----------
 function readParams(): string[] | null {
@@ -291,11 +296,34 @@ async function load() {
     if (pts.length) routeDraft = { from: { iri: spec.from, label: pts[0].label ?? spec.from }, to: { iri: spec.to, label: pts[pts.length - 1].label ?? spec.to } };
   }
   renderAll();
+  void loadPoints();
   // Zoom the map to a newly chosen line or route (not on every section click).
   const key = fitKey(spec);
   if (data && key && key !== fittedFor) { fittedFor = key; fitMap(); }
 }
 const loadSoon = debounce(load, 120);
+
+/** The operational points' status for the vehicle check, when it is on (rinf-atlas#165). */
+async function loadPoints() {
+  const v = compatView();
+  const env = store.get().env;
+  const iris = [...new Set((data?.points ?? []).flatMap((p) => (p.iri ? [p.iri] : [])))];
+  const key = v && data && env && store.get().profileOpen ? JSON.stringify([env, v.input, iris]) : '';
+  if (key === ptsKey) { if (data) renderStrip(); return; }
+  ptsKey = key;
+  ptsCtl?.abort();
+  checkPts = {};
+  if (data) renderStrip();
+  if (!key || !iris.length) return;
+  ptsCtl = new AbortController();
+  try {
+    checkPts = (await api.compatPoints(env!, v!.input, iris, ptsCtl.signal)).points;
+  } catch (e) {
+    if (isAbort(e)) return;
+    checkPts = {};
+  }
+  renderStrip();
+}
 const fitKey = (spec: ProfileSpec | null) => !spec || spec.mode === 'sections' ? '' : JSON.stringify({ ...spec, reverse: false });
 
 function fitMap() {
@@ -450,12 +478,12 @@ function renderStrip() {
   }, withText ? '⋯' : ''));
 
   // operational points and kilometres, at section boundaries
-  const marks: { x: number; label: string; km: number }[] = [];
+  const marks: { x: number; label: string; km: number; iri: string | null }[] = [];
   let pi = 0;
   d.sections.forEach((s, i) => {
-    if (i === 0 || s.gap_before) { const p = d.points[pi++]; if (p) marks.push({ x: xs[i].x, label: p.label ?? '?', km: p.km }); }
+    if (i === 0 || s.gap_before) { const p = d.points[pi++]; if (p) marks.push({ x: xs[i].x, label: p.label ?? '?', km: p.km, iri: p.iri }); }
     const p = d.points[pi++];
-    if (p) marks.push({ x: xs[i].x + xs[i].w, label: p.label ?? '?', km: p.km });
+    if (p) marks.push({ x: xs[i].x + xs[i].w, label: p.label ?? '?', km: p.km, iri: p.iri });
   });
   let lastLabel = -1e9, lastKm = -1e9;
   const opEls: Node[] = [], kmEls: Node[] = [];
@@ -482,6 +510,42 @@ function renderStrip() {
     row('strip-sections', 'Sections (km)', [...gaps(true), ...sectionCells], 'Sections of line; width follows length (short ones get a minimum width)'),
   ];
   const legends: HTMLElement[] = [];
+  // The vehicle check, when it is on (rinf-atlas#165): each section's colour (striped where only
+  // some tracks have it) and a dot per operational point from its own tracks and sidings.
+  const cv = compatView();
+  if (cv) {
+    const cells = d.sections.map((s, i) => {
+      const st = cv.status(s.iri), w = cv.worst(s.iri);
+      const bg = !st ? '' : w ? `repeating-linear-gradient(135deg, ${cv.colour[st]} 0 5px, ${cv.colour[w]} 5px 9px)` : cv.colour[st];
+      const el = h('div', {
+        class: 'cell cell-check' + (st ? '' : ' empty'), 'data-i': String(i),
+        style: `left:${xs[i].x}px;width:${xs[i].w}px;` + (bg ? `background:${bg}` : ''),
+      });
+      columns[i].push(el);
+      return el;
+    });
+    const seen = new Set<string>();
+    const dots = marks.flatMap((m) => {
+      if (!m.iri || seen.has(m.iri) || !(m.iri in checkPts)) return [];
+      seen.add(m.iri);
+      const pt = checkPts[m.iri];
+      const text = pt ? `${cv.text[pt.status]}${pt.worst ? ` (some tracks only; worst: ${cv.text[pt.worst].toLowerCase()})` : ''} · ${pt.tracks} track${pt.tracks === 1 ? '' : 's'}`
+        : 'no tracks or sidings indexed';
+      return [h('div', {
+        class: 'op-check' + (pt ? '' : ' none'), role: 'img', 'aria-label': `${m.label}: ${text}`, title: `${m.label}: ${text}`,
+        style: `left:${m.x}px;` + (pt ? `background:${pt.worst ? `linear-gradient(135deg, ${cv.colour[pt.status]} 50%, ${cv.colour[pt.worst]} 50%)` : cv.colour[pt.status]}` : ''),
+      })];
+    });
+    rows.push(row('strip-check', h('span', {}, 'Vehicle check', h('small', { class: 'muted' }, ` (${cv.name})`)),
+      [...gaps(), ...cells, ...dots], `Vehicle check: ${cv.name}. Sections of line, and a dot per operational point from its own tracks`));
+    const failing = marks.filter((m, i, a) => m.iri && checkPts[m.iri]?.status === 'red' && a.findIndex((x) => x.iri === m.iri) === i);
+    legends.push(h('div', { class: 'legend-row' }, h('span', { class: 'legend-name' }, 'Vehicle check'),
+      ...(['green', 'yellow', 'orange', 'red'] as const).map((c) => h('span', { class: 'legend-item' },
+        h('span', { class: 'swatch', style: `background:${cv.colour[c]}` }), cv.text[c])),
+      h('span', { class: 'muted small' }, ' · striped = only some tracks · dot = operational point')));
+    if (failing.length) legends.push(h('div', { class: 'legend-row check-failing' },
+      ...failing.map((m) => h('span', { class: 'error small' }, `At ${m.label}: no compatible track`))));
+  }
   for (const p of d.params) {
     const sc = scaleFor(p, d.sections);
     const cells = d.sections.map((s, i) => {
@@ -561,6 +625,12 @@ function fillTip(s: ProfileSection) {
     h('div', { class: 'muted' }, `km ${km1.format(s.start_km)}–${km1.format(s.end_km)} · ${km1.format(s.length_km)} km${s.length_estimated ? ' (from the geometry)' : ''}`),
     h('div', { class: 'muted' }, `${opLabel(s.from)} → ${opLabel(s.to)}${s.reversed ? ' (recorded the other way)' : ''}`),
   ];
+  const cv = compatView();
+  const st = cv?.status(s.iri);
+  if (cv && st) {
+    const w = cv.worst(s.iri);
+    lines.push(h('div', {}, h('span', { class: 'muted' }, 'Vehicle check: '), cv.text[st], w ? ` (some tracks only; worst: ${cv.text[w].toLowerCase()})` : ''));
+  }
   if (s.gap_before) lines.push(h('div', { class: 'gap-note' }, `Not connected to the previous section${s.gap_km != null ? ` (${km1.format(s.gap_km)} km apart)` : ''}`));
   const tbl = h('table', {});
   for (const p of d.params) {
@@ -723,6 +793,7 @@ export function initProfile(fromLink = false) {
     if (e.key === 'Escape' && maximized && !(e.target as HTMLElement).closest('input, select, dialog')) { e.stopPropagation(); setMaximized(false); }
   });
   onProfileHover((i) => setHover(i, null));
+  onCompatResult(() => { if (store.get().profileOpen && data) void loadPoints(); });
   window.addEventListener('resize', debounce(() => { if (store.get().profileOpen) renderStrip(); }, 150));
   store.subscribe((s, prev) => {
     if (changed(s, prev, 'env')) { lineHits = []; opHits = []; routeDraft = {}; if (prev.env) fittedFor = ''; }

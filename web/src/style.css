@@ -1102,6 +1102,11 @@ body.profile-max .detail { position: fixed; top: 0; right: 0; bottom: 0; width: 
 .cell.empty { background: repeating-linear-gradient(135deg, var(--surface-2) 0 4px, transparent 4px 8px); }
 .cell-section { background: var(--surface-2); color: var(--muted); box-shadow: inset -1px 0 0 var(--border); font-variant-numeric: tabular-nums; }
 .cell-section.estimated { font-style: italic; }
+.strip-check { height: 22px; }
+.cell-check { cursor: pointer; }
+.op-check { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; z-index: 1; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--text); }
+.op-check.none { background: var(--surface); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--muted); }
+.check-failing { gap: 4px 14px; }
 .cell.hot { outline: 2px solid #ffd400; outline-offset: -2px; z-index: 1; }
 .cell-section.hot { background: var(--accent-soft); color: var(--text); }
 .strip-gap {
