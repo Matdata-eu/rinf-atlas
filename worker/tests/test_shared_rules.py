@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[2]
 VENDOR = ROOT / "third_party" / "rinf-routing"
 SKIP = {"source", "infra", "comment", "label"}  # wording is RINF Routing's
 CL40 = "http://data.europa.eu/949/concepts/contact-line-systems/40"
-ATLAS = "https://rinf-atlas.matdata.eu/ns#"
 SCL = "http://data.europa.eu/949/concepts/safe-consist-length/"
 ETCS_NONE = [("etcs.etcsLevelType", "http://data.europa.eu/949/concepts/etcs-levels/" + c) for c in ("10", "20", "50", "60")]
 ETCS_NONE.append(("notApplicable", "http://data.europa.eu/949/etcs"))
@@ -27,9 +26,6 @@ def _imp(facet_when, value):
     return {"facet": facet_when[0], "when": facet_when[1], "value": value}
 
 
-def _scl(label, value, order, *codes):
-    return {"any": False, "label": label, "matches": [SCL + c for c in codes], "maybe": [], "order": order,
-            "path_value": None, "value": value}
 
 # (characteristic, field): (Atlas today, shared) -- why
 EXPECTED = {
@@ -49,34 +45,6 @@ EXPECTED = {
     ("regenerativeBrake", "missing_reason"): (None, "No contact line"),
     # Atlas gains: a vehicle stating "no class B system" (/00) makes the class B rule not applicable
     ("protectionLegacySystem", "none_value"): (None, "http://data.europa.eu/949/concepts/train-protection-legacy-systems/00"),
-    # rules.ttl moved ahead of Atlas's own shapes; Atlas takes these over when it reads the
-    # shared file at run time (rinf-atlas#176). Vehicle paths are ERA's properties (#157); saved
-    # profiles under the old IRIs need a migration then.
-    ("brakingDeceleration", "path"): (
-        ["http://data.europa.eu/949/maximumAverageDeceleration"],
-        ["http://w3id.org/rinf-routing/ns#meanBrakingDeceleration"],
-    ),
-    ("maxDeceleration", "path"): (
-        ["https://rinf-atlas.matdata.eu/ns#maximumDeceleration"], ["http://data.europa.eu/949/maximumAverageDeceleration"]
-    ),
-    ("minWheelDiameter", "path"): (
-        ["http://data.europa.eu/949/minWheelDiameter"], ["http://data.europa.eu/949/minInServiceWheelDiameter"]
-    ),
-    ("currentLimitation", "path"): (
-        ["https://rinf-atlas.matdata.eu/ns#currentLimitation"], ["http://data.europa.eu/949/hasCurrentLimitation"]
-    ),
-    ("safeConsistLength", "path"): (
-        ["https://rinf-atlas.matdata.eu/ns#safeConsistLength"],
-        ["http://data.europa.eu/949/safeConsistLengthInformationNecessary"],
-    ),
-    ("safeConsistLength", "options"): (
-        [_scl("Not available", ATLAS + "SafeConsistLengthNone", 1, "00"),
-         _scl("SIL 2", ATLAS + "SafeConsistLengthSil2", 2, "00", "02"),
-         _scl("SIL 4", ATLAS + "SafeConsistLengthSil4", 3, "00", "02", "04")],
-        [_scl("Not available", SCL + "00", 1, "00"),
-         _scl("SIL 2", SCL + "02", 2, "00", "02"),
-         _scl("SIL 4", SCL + "04", 3, "00", "02", "04")],
-    ),
     # #159: current limitation is not applicable without a contact line; 0 A says nothing
     ("currentLimitation", "none_from"): (None, "energySupplySystem"),
     ("currentLimitation", "missing_reason"): (None, "No contact line"),
@@ -205,6 +173,11 @@ def test_shapes_with_shared_rules_loads_and_is_reused(tmp_path):
     before = (out / "compatibility.ttl").stat().st_mtime_ns
     assert shared_rules.shapes_with_shared_rules(ROOT / "shapes", VENDOR, tmp_path) == out
     assert (out / "compatibility.ttl").stat().st_mtime_ns == before
+    assert [p.name for p in tmp_path.iterdir()] == [out.name]
+    # a copy for earlier inputs is removed once a new one is built
+    (tmp_path / "shapes-shared-0123456789abcdef").mkdir()
+    (out / "compatibility.ttl").unlink()
+    assert shared_rules.shapes_with_shared_rules(ROOT / "shapes", VENDOR, tmp_path) == out
     assert [p.name for p in tmp_path.iterdir()] == [out.name]
 
 

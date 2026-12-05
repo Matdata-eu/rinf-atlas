@@ -470,4 +470,7 @@ def shapes_with_shared_rules(shapes_dir: Path, vendor_dir: Path, work_dir: Path)
     load_shapes(tmp)  # the generated rules must load before they are used
     shutil.rmtree(out, ignore_errors=True)
     tmp.rename(out)
+    for old in work_dir.glob("shapes-shared-*"):  # copies for earlier inputs
+        if old != out:
+            shutil.rmtree(old, ignore_errors=True)
     return out

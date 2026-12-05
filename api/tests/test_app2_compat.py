@@ -466,3 +466,17 @@ def test_a_vehicle_fits_larger_gauging_profiles():
     rule = next(r for r in rules if r["key"] == "gaugingProfile")
     steps = cx.explain_rule(rule, {r["key"]: r for r in rules}, ["track"], "section")["steps"]
     assert "also fits \u201c20\u201d and \u201c30\u201d" in next(s["text"] for s in steps if s["topic"] == "alsoFits")
+
+
+def test_a_saved_profile_with_an_old_value_still_runs():
+    """#188: saved profiles keep Atlas's old safe consist length values (atlas:valueAlias)."""
+    from app import compat as cx
+    old = "https://rinf-atlas.matdata.eu/ns#SafeConsistLengthSil2"
+    scl = "http://data.europa.eu/949/concepts/safe-consist-length/"
+    f = {"safeConsistLengthInformationNecessary": [scl + "02"]}
+    assert _run({"safeConsistLength": [old]}, f) == _run({"safeConsistLength": [scl + "02"]}, f)
+    assert _run({"safeConsistLength": [old]}, {"safeConsistLengthInformationNecessary": [scl + "04"]}) \
+        == {"safeConsistLength": 2}
+    rules = _defs()["compat"]["rules"]
+    train = cx.Train.model_validate({"vehicles": [{"values": {"safeConsistLength": [old]}}]})
+    assert cx.combine(rules, train)[0]["safeConsistLength"] == [scl + "02"]

@@ -510,7 +510,7 @@ shape:vehicle-compatibility
         sh:order 110 ;
     ] ;
     sh:property [
-        sh:path era:minWheelDiameter ;
+        sh:path era:minInServiceWheelDiameter ;  # ERATV 4.8.2 (#157)
         atlas:characteristic "minWheelDiameter" ;
         rdfs:label "Minimum wheel diameter" ;
         rdfs:comment "Smallest wheel diameter in service; the track's minimum permitted wheel diameter (fixed obtuse crossings) must not be above it." ;
@@ -565,7 +565,8 @@ shape:vehicle-compatibility
         sh:order 200 ;
     ] ;
     sh:property [
-        sh:path era:maximumAverageDeceleration ;
+        # entered: ERATV's maximum average deceleration is a peak, not the mean (#157)
+        sh:path atlas:meanBrakingDeceleration ;
         atlas:characteristic "brakingDeceleration" ;
         rdfs:label "Mean braking deceleration" ;
         rdfs:comment "Mean deceleration of the train in a full service brake application (m/s²). The estimated braking distance from the line speed (or the train's maximum speed, if lower), including the brake response time, must not exceed the track's maximum braking distance. An estimate: gradients and declared stopping distances are not taken into account." ;
@@ -601,7 +602,7 @@ shape:vehicle-compatibility
     ] ;
     sh:property [
         # ERA has no vehicle type property for it
-        sh:path atlas:maximumDeceleration ;
+        sh:path era:maximumAverageDeceleration ;  # ERATV 4.7.1 (#157)
         atlas:characteristic "maxDeceleration" ;
         rdfs:label "Maximum deceleration" ;
         rdfs:comment "Highest deceleration of the train when braking (m/s²); the track's maximum train deceleration must not be below it." ;
@@ -671,26 +672,29 @@ shape:vehicle-compatibility
         sh:order 300 ;
     ] ;
     sh:property [
-        # ERA has no vehicle type property for it
-        sh:path atlas:safeConsistLength ;
+        # ERA's own codes, as on the track (#157, rinf-routing PR 318); a profile saved with the
+        # earlier atlas: choices keeps its value through atlas:valueAlias (#188)
+        sh:path era:safeConsistLengthInformationNecessary ;
         atlas:characteristic "safeConsistLength" ;
         rdfs:label "Safe consist length information on board" ;
         rdfs:comment "Whether the on-board equipment gives safe consist length information, and at which safety integrity level." ;
         atlas:compareTo "safeConsistLengthInformationNecessary" ;
         atlas:constraint sh:in ;
-        atlas:option [ atlas:value atlas:SafeConsistLengthNone ; rdfs:label "Not available" ; sh:order 1 ;
+        atlas:option [ atlas:value scl:00 ; rdfs:label "Not available" ; sh:order 1 ;
                 atlas:matches scl:00 ] ,
-            [ atlas:value atlas:SafeConsistLengthSil2 ; rdfs:label "SIL 2" ; sh:order 2 ;
+            [ atlas:value scl:02 ; rdfs:label "SIL 2" ; sh:order 2 ;
                 atlas:matches scl:00, scl:02 ] ,
-            [ atlas:value atlas:SafeConsistLengthSil4 ; rdfs:label "SIL 4" ; sh:order 3 ;
+            [ atlas:value scl:04 ; rdfs:label "SIL 4" ; sh:order 3 ;
                 atlas:matches scl:00, scl:02, scl:04 ] ;
+        atlas:valueAlias [ atlas:value atlas:SafeConsistLengthNone ; atlas:sameAs scl:00 ] ,
+            [ atlas:value atlas:SafeConsistLengthSil2 ; atlas:sameAs scl:02 ] ,
+            [ atlas:value atlas:SafeConsistLengthSil4 ; atlas:sameAs scl:04 ] ;
         atlas:combineOver atlas:LeadingCab ;
         atlas:group "Equipment the track may require" ;
         sh:order 310 ;
     ] ;
     sh:property [
-        # ERA has no vehicle type property for it
-        sh:path atlas:currentLimitation ;
+        sh:path era:hasCurrentLimitation ;  # ERATV 4.10.14 (#157)
         atlas:characteristic "currentLimitation" ;
         rdfs:label "Current or power limitation on board" ;
         rdfs:comment "Whether the vehicle limits the current or power it draws. A track that requires it is not compatible with a vehicle without it." ;

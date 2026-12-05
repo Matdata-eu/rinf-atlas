@@ -182,7 +182,8 @@ def option_sets(rule: dict, picked: list) -> tuple[list[str], list[str]]:
     ok: set[str] | None = None
     maybe: set[str] | None = None
     every = {x for o in by_value.values() for x in o["matches"] + o["maybe"]}
-    for v in picked:
+    al = rule.get("aliases") or {}  # a saved profile's old value (atlas:valueAlias, #188)
+    for v in dict.fromkeys(al.get(v, v) for v in picked):
         o = by_value.get(v)
         if o is None:
             raise ProfileError(f"{rule['key']}: {v!r} is not one of the options")
