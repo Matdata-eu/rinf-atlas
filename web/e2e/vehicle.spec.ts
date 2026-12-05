@@ -90,3 +90,21 @@ test('a type from ERATV is looked up by the worker', async ({ page, errors: _ })
   expect(body.id).toMatch(/^[0-9a-f]{32}$/);
   await expect(panel.locator('.eratv [role=status]')).toContainText('11-999-0000-0-001-001');
 });
+
+test('an ERA vehicle type with a magnetic track brake imports as emergency brake only', async ({ page, errors: _ }) => {
+  await openApp(page);
+  const panel = await openCheck(page);
+  // ERA records only that the brakes are fitted (era:has...Brake true), not how they are used
+  const ttl = [
+    'PREFIX era: <http://data.europa.eu/949/>',
+    'PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>',
+    '<urn:rinf-atlas:vehicle-type:brakes> a era:VehicleType ; rdfs:label "Brakes fitted" ;',
+    '  era:hasMagneticBrake true ; era:hasEddyCurrentBrake true ; era:hasRegenerativeBrake false .',
+  ].join('\n');
+  await panel.locator('.compat-io input[type=file]').setInputFiles({ name: 'brakes.ttl', mimeType: 'text/turtle', buffer: Buffer.from(ttl) });
+  await expect(panel.getByText('Imported 1 profile from brakes.ttl.')).toBeVisible();
+  await expect(panel.locator('.compat-select')).toHaveValue('brakes');
+  const head = (key: string) => panel.locator(`[data-rule="${key}"] .compat-filled`);
+  await expect(head('magneticBrake')).toHaveText('Emergency brake only');
+  await expect(head('eddyCurrentBrake')).toHaveText('Emergency brake only');
+});

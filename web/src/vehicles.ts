@@ -504,9 +504,10 @@ function valuesAlongPaths(s: Term, objs: Objects, rules: CompatRule[]): VehicleV
       if (Number.isFinite(n)) values[r.key] = n;
     } else if (r.kind === 'boolean') values[r.key] = [...new Set(nodes.map((n) => n.v === 'true' || n.v === '1'))];
     else if (r.options?.length && nodes.every((n) => n.t === 'lit')) {
-      // ERA's boolean: the most restrictive choice with that value (e.g. true: used as a service brake)
+      // ERA's boolean says only that the brake is fitted, not how it is used: the least demanding
+      // choice with that value (true: emergency brake only), which the user can raise (rinf-atlas#156)
       const want = nodes.some((n) => n.v === 'true' || n.v === '1');
-      const pick = r.options.filter((o) => o.path_value === want).sort((a, b) => b.order - a.order)[0];
+      const pick = r.options.filter((o) => o.path_value === want).sort((a, b) => a.order - b.order)[0];
       if (pick) values[r.key] = [pick.value];
     } else values[r.key] = [...new Set(nodes.map((n) => n.v))];
   }
