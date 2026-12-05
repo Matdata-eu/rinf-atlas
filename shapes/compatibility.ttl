@@ -128,6 +128,13 @@
 #                      selectBy, only the field of the rows that apply is
 #                      compared (e.g. the line categories at the train's speed);
 #                      atlas:speedFacet and the slower rows as for atlas:record
+#   atlas:category     what a failure means (rinf-atlas#163, rr:category in
+#                      rinf-routing): atlas:Technical (default; the vehicle cannot
+#                      run there) or atlas:Operational (it can, under a condition the
+#                      railway undertaking handles: compatible with conditions)
+#   atlas:derogable    true: a failed technical rule can be accepted by the
+#                      infrastructure manager on request (an exceptional transport):
+#                      compatible with conditions, not not compatible
 #   atlas:linkedClass  compare the facets of the features of this class that are
 #                      part of the track (its tunnels) instead of the track; a
 #                      track without one is compatible
@@ -200,6 +207,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:gaugingProfile ;
         atlas:characteristic "gaugingProfile" ;
+        atlas:derogable true ;
         # points that need a specific gauging check: a fitting profile is not enough there
         atlas:checkFacet "gaugingCheckLocation", "gaugingTransversalDocument" ;
         atlas:checkMessage "Specific check needed: the infrastructure manager names gauging check locations or a transversal document here ({check})."@en ;
@@ -283,6 +291,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path ( era:configDependentParameter era:catenaryMaxRatedCurrent ) ;
         atlas:characteristic "maxTrainCurrent" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Maximum current drawn from the contact line" ;
         rdfs:comment "Highest current the vehicle (or train) draws from the contact line; the track's maximum train current must not be below it." ;
         atlas:compareTo "contactLineSystem.maxTrainCurrent" ;
@@ -422,6 +431,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:compatibleWithLineCategory ;
         atlas:characteristic "lineCategory" ;
+        atlas:derogable true ;
         # structures that need a specific check (rr:checkPath in rinf-routing, rinf-atlas#183)
         atlas:checkFacet "structureCheckLocation" ;
         atlas:checkMessage "Specific check needed: the infrastructure manager names structure check locations here ({check})."@en ;
@@ -448,6 +458,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:staticAxleLoadNormalPayload ;
         atlas:characteristic "axleLoad" ;
+        atlas:derogable true ;
         # structures that need a specific check (rr:checkPath in rinf-routing, rinf-atlas#183)
         atlas:checkFacet "structureCheckLocation" ;
         atlas:checkMessage "Specific check needed: the infrastructure manager names structure check locations here ({check})."@en ;
@@ -487,6 +498,7 @@ shape:vehicle-compatibility
         # ERA has no vehicle type property for the mass per metre
         sh:path atlas:massPerMetre ;
         atlas:characteristic "massPerMetre" ;
+        atlas:derogable true ;
         # structures that need a specific check (rr:checkPath in rinf-routing, rinf-atlas#183)
         atlas:checkFacet "structureCheckLocation" ;
         atlas:checkMessage "Specific check needed: the infrastructure manager names structure check locations here ({check})."@en ;
@@ -523,6 +535,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:lengthOfVehicle ;
         atlas:characteristic "trainLength" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Train length" ;
         rdfs:comment "Length of the vehicle or fixed formation; the track's maximum permitted train length must not be below it." ;
         atlas:compareTo "maxPermittedTrainLength" ;
@@ -562,6 +575,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:temperatureRange ;
         atlas:characteristic "temperatureRange" ;
+        atlas:derogable true ;
         rdfs:label "Temperature range" ;
         rdfs:comment "EN 50125-1 temperature range the vehicle is designed for (TSI OPE Appendix D1); it must cover the track's: T1 -25 to +40 °C, T2 -40 to +35 °C, T3 -25 to +45 °C, TRX -40 to +50 °C." ;
         atlas:compareTo "temperatureRange" ;
@@ -592,6 +606,7 @@ shape:vehicle-compatibility
         # entered: ERATV's maximum average deceleration is a peak, not the mean (#157)
         sh:path atlas:meanBrakingDeceleration ;
         atlas:characteristic "brakingDeceleration" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Mean braking deceleration" ;
         rdfs:comment "Mean deceleration of the train in a full service brake application (m/s²). The estimated braking distance from the line speed (or the train's maximum speed, if lower), including the brake response time, must not exceed the track's maximum braking distance. An estimate: gradients and declared stopping distances are not taken into account." ;
         atlas:constraint atlas:brakingDistance ;
@@ -630,6 +645,7 @@ shape:vehicle-compatibility
         # ERA has no vehicle type property for it
         sh:path era:maximumAverageDeceleration ;  # ERATV 4.7.1 (#157)
         atlas:characteristic "maxDeceleration" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Maximum deceleration" ;
         rdfs:comment "Highest deceleration of the train when braking (m/s²); the track's maximum train deceleration must not be below it." ;
         atlas:compareTo "maximumTrainDeceleration" ;
@@ -643,6 +659,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path ( era:configDependentParameter era:numberOfPantographsInContactWithOCL ) ;
         atlas:characteristic "raisedPantographs" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Raised pantographs" ;
         rdfs:comment "Number of pantographs in contact with the contact line. The track's requirement for the train's speed (the row for the lowest speed at least the maximum speed, or the track's maximum permitted speed when lower) must allow that many, at least the spacing between them." ;
         atlas:constraint atlas:record ;
@@ -676,6 +693,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path ( era:configDependentParameter era:hasAutomaticDroppingDevice ) ;
         atlas:characteristic "automaticDroppingDevice" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Automatic dropping device" ;
         rdfs:comment "Whether the pantographs have an automatic dropping device (ERATV 4.10.11). A track that requires one is not compatible with a vehicle without it (TSI OPE Appendix D1)." ;
         atlas:constraint atlas:requires ;
@@ -689,6 +707,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:hasTrainIntegrityConfirmation ;
         atlas:characteristic "trainIntegrity" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Train integrity confirmed on board" ;
         rdfs:comment "Whether the train confirms its integrity on board (not the driver). A track that requires it is not compatible with a train without it." ;
         atlas:constraint atlas:requires ;
@@ -702,6 +721,7 @@ shape:vehicle-compatibility
         # earlier atlas: choices keeps its value through atlas:valueAlias (#188)
         sh:path era:safeConsistLengthInformationNecessary ;
         atlas:characteristic "safeConsistLength" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Safe consist length information on board" ;
         rdfs:comment "Whether the on-board equipment gives safe consist length information, and at which safety integrity level." ;
         atlas:compareTo "safeConsistLengthInformationNecessary" ;
@@ -722,6 +742,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:hasCurrentLimitation ;  # ERATV 4.10.14 (#157)
         atlas:characteristic "currentLimitation" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Current or power limitation on board" ;
         rdfs:comment "Whether the vehicle limits the current or power it draws. A track that requires it is not compatible with a vehicle without it." ;
         atlas:constraint atlas:requires ;
@@ -734,6 +755,7 @@ shape:vehicle-compatibility
         # ERA has no vehicle type property for it
         sh:path atlas:steadyRedTailLights ;
         atlas:characteristic "redTailLights" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Steady red tail lights" ;
         rdfs:comment "Whether the end of the train shows steady red lights. In a train: the last vehicle." ;
         atlas:constraint atlas:requires ;
@@ -747,6 +769,7 @@ shape:vehicle-compatibility
         # ERA has no vehicle type property for it (it has the noise levels)
         sh:path atlas:quietVehicle ;
         atlas:characteristic "quiet" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Quiet vehicle (TSI NOI)" ;
         rdfs:comment "Whether the vehicle complies with the noise limits for quieter routes (TSI NOI). A train is quiet only when every vehicle is." ;
         atlas:constraint atlas:requires ;
@@ -757,6 +780,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:fireSafetyCategory ;
         atlas:characteristic "fireCategory" ;
+        atlas:derogable true ;
         rdfs:label "Fire safety category" ;
         rdfs:comment "Fire safety category of passenger rolling stock (TSI SRT), compared with the category the track's tunnels require. A track without a tunnel is compatible." ;
         atlas:compareTo "rollingStockFireCategory" ;
@@ -782,6 +806,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:hasMagneticBrake ;
         atlas:characteristic "magneticBrake" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Magnetic track brake" ;
         rdfs:comment "How the vehicle uses a magnetic track brake, compared with its use the track allows." ;
         atlas:compareTo "magneticBraking" ;
@@ -798,6 +823,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:hasEddyCurrentBrake ;
         atlas:characteristic "eddyCurrentBrake" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Eddy current brake" ;
         rdfs:comment "How the vehicle uses an eddy current brake, compared with its use the track allows." ;
         atlas:compareTo "eddyCurrentBraking" ;
@@ -814,6 +840,7 @@ shape:vehicle-compatibility
     sh:property [
         sh:path era:hasRegenerativeBrake ;
         atlas:characteristic "regenerativeBrake" ;
+        atlas:category atlas:Operational ;
         rdfs:label "Regenerative brake" ;
         rdfs:comment "Whether the vehicle feeds braking energy back into the contact line, compared with the permission of the track's contact line system." ;
         atlas:compareTo "contactLineSystem.conditionalRegenerativeBrake" ;

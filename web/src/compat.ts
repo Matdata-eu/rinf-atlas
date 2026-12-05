@@ -1,5 +1,5 @@
 // Vehicle compatibility: the "Vehicle check" map panel (profiles kept in this browser), the
-// green / yellow / red thematic layer of sections of line, its map legend, and the
+// green / yellow / orange / red thematic layer of sections of line, its map legend, and the
 // explanation shown in the detail panel. Self-contained: its own source and layers.
 // The profile shown on the map is mirrored in store.vehicle (its content, so a shared link
 // carries it); a profile that arrives with a link is used as is and can be saved.
@@ -25,21 +25,36 @@ const SRC = 'compat';
 /** TripleTrail only: the same tiles again, for their generalised features (see ensureLayers). */
 const SRC_LOW = 'compat-low';
 const LAYERS = ['compat-casing', 'compat-line', 'compat-low-casing', 'compat-low-line'];
-const COLOUR: Record<CompatColour, string> = { green: '#12b76a', yellow: '#f5b301', red: '#e5484d' };
-const CODE: Record<CompatColour, number> = { green: 0, yellow: 1, red: 2 };
+const COLOUR: Record<CompatColour, string> = { green: '#12b76a', yellow: '#f5b301', orange: '#c2410c', red: '#e5484d' };
+const CODE: Record<CompatColour, number> = { green: 0, yellow: 1, red: 2, orange: 3 };
+/** Best first, as the legend lists them (rinf-atlas#163: orange between unknown and not compatible). */
+const ORDER = ['green', 'yellow', 'orange', 'red'] as const;
 const STATUS_TEXT: Record<CompatColour, string> = {
-  green: 'Compatible', yellow: 'Compatible as far as known', red: 'Not compatible',
+  green: 'Compatible', yellow: 'Compatible as far as known', orange: 'Compatible with conditions', red: 'Not compatible',
 };
 const STATUS_HELP: Record<CompatColour, string> = {
   green: 'at least one running track meets every filled-in characteristic',
   yellow: 'no track fails, but some characteristics could not be checked (no data on the section)',
-  red: 'every running track fails at least one filled-in characteristic (an electric vehicle fails on a track without a contact line)',
+  orange: 'the best running track fails only operational characteristics (a condition the railway undertaking handles in its planning) or limits the infrastructure manager can accept on request (an exceptional transport)',
+  red: 'every running track fails at least one technical characteristic (an electric vehicle fails on a track without a contact line)',
 };
-const RESULT_TEXT: Record<CompatCheck['result'], string> = { ok: 'Compatible', unknown: 'No data', fail: 'Not compatible' };
-const RESULT_ICON: Record<CompatCheck['result'], string> = { ok: '✓', unknown: '?', fail: '✗' };
+const RESULT_TEXT: Record<CompatCheck['result'], string> = { ok: 'Compatible', unknown: 'No data', conditions: 'With conditions', fail: 'Not compatible' };
+const RESULT_ICON: Record<CompatCheck['result'], string> = { ok: '✓', unknown: '?', conditions: '!', fail: '✗' };
+/** The kinds of rule, in the order the detail lists them (rinf-atlas#163). */
+const KIND_TEXT = {
+  technical: 'Technical: the vehicle cannot run there',
+  exceptional: 'Exceptional transport: the infrastructure manager can accept it on request',
+  operational: 'Operational: the railway undertaking handles it in its planning',
+} as const;
+type RuleKind = keyof typeof KIND_TEXT;
+const kindOf = (x: { category?: string; derogable?: boolean } | undefined): RuleKind =>
+  x?.category === 'operational' ? 'operational' : x?.derogable ? 'exceptional' : 'technical';
 export const RULE_HELP = 'A section of line is green when at least one of its running tracks is compatible with every ' +
   'characteristic you filled in, yellow when no track is incompatible but some characteristics could not be checked ' +
-  'because the section has no data for them, and red when every track is incompatible on at least one characteristic. ' +
+  'because the section has no data for them, orange when the best track fails only characteristics that leave the ' +
+  'vehicle compatible with conditions (an operational condition the railway undertaking handles, such as a lower speed ' +
+  'or a brake switched off, or an exceptional transport the infrastructure manager can accept, such as out of gauge or ' +
+  'above the line category), and red when every track fails at least one technical characteristic. ' +
   'A track without a contact line is incompatible with an electric vehicle (energy supply, pantograph, contact wire and ' +
   'current), unless you add “Not electrified” to its energy supply systems for a bi-mode vehicle. ' +
   'Characteristics left empty are not checked.';
@@ -284,7 +299,7 @@ export function featureNumber(iri: string): number {
 let baseCode = -1;
 const statusExpr = (base: number) => ['coalesce', ['feature-state', 's'], base] as ExpressionSpecification;
 const lineColour = (st: ExpressionSpecification) =>
-  ['match', st, 0, COLOUR.green, 1, COLOUR.yellow, 2, COLOUR.red, 'rgba(0,0,0,0)'] as ExpressionSpecification;
+  ['match', st, 0, COLOUR.green, 1, COLOUR.yellow, 2, COLOUR.red, 3, COLOUR.orange, 'rgba(0,0,0,0)'] as ExpressionSpecification;
 const casingOpacity = (st: ExpressionSpecification) => ['case', ['>=', st, 0], 0.45, 0] as ExpressionSpecification;
 
 function ensureLayers(m: maplibregl.Map) {
@@ -336,15 +351,15 @@ function setVisible(on: boolean) {
 
 function applyResult(r: CompatResponse | null) {
   statusById.clear();
-  if (r) for (const c of ['green', 'yellow', 'red'] as const) for (const id of r[c]) statusById.set(String(id), c);
+  if (r) for (const c of ORDER) for (const id of r[c] ?? []) statusById.set(String(id), c);
   setVisible(saved.show);
   if (r?.version && r.version !== tilesVersion) { tilesVersion = r.version; updateSource(); }
   if (!mapRef) return;
   ensureLayers(mapRef);
   // the most common status is the layers' default; the other sections get a feature state
-  const counts = { green: 0, yellow: 0, red: 0 };
+  const counts = { green: 0, yellow: 0, orange: 0, red: 0 };
   for (const c of statusById.values()) counts[c]++;
-  const base = r ? (['green', 'yellow', 'red'] as const).reduce((a, c) => (counts[c] > counts[a] ? c : a)) : null;
+  const base = r ? ORDER.reduce((a, c) => (counts[c] > counts[a] ? c : a)) : null;
   const code = base ? CODE[base] : -1;
   if (code !== baseCode) {
     baseCode = code;
@@ -389,10 +404,10 @@ function renderLegend() {
   legend.hidden = !saved.show;
   if (!saved.show) return;
   const name = checkName();
-  const rows = (['green', 'yellow', 'red'] as const).map((c) => h('li', { title: STATUS_HELP[c] },
+  const rows = ORDER.map((c) => h('li', { title: STATUS_HELP[c] },
     h('span', { class: 'compat-swatch', style: `background:${COLOUR[c]}` }),
     h('span', { class: 'lbl' }, STATUS_TEXT[c]),
-    h('span', { class: 'count' }, result ? fmt.format(result.counts[c]) : '')));
+    h('span', { class: 'count' }, result ? fmt.format(result.counts[c] ?? 0) : '')));
   const body = !rules ? h('p', { class: 'muted small' }, rulesErr ? 'Compatibility rules unavailable.' : 'Loading…')
     : !hasFilled() ? h('p', { class: 'muted small' }, trainMode() ? 'Add vehicles with at least one characteristic filled in.' : 'Fill in at least one characteristic of the vehicle.')
     : resultErr ? h('p', { class: 'error small' }, resultErr)
@@ -619,10 +634,10 @@ function renderStatus() {
     ? 'Add vehicles to the train with at least one characteristic filled in.' : 'Fill in at least one characteristic below.'));
   else if (resultErr) parts.push(h('p', { class: 'error small' }, `Check failed: ${resultErr}`));
   else {
-    parts.push(h('ul', { class: 'compat-rows' + (busy ? ' busy' : '') }, ...(['green', 'yellow', 'red'] as const).map((c) =>
+    parts.push(h('ul', { class: 'compat-rows' + (busy ? ' busy' : '') }, ...ORDER.map((c) =>
       h('li', {}, h('span', { class: 'compat-swatch', style: `background:${COLOUR[c]}` }),
         h('span', { class: 'lbl' }, h('strong', {}, STATUS_TEXT[c]), h('small', { class: 'muted' }, ` · ${STATUS_HELP[c]}`)),
-        h('span', { class: 'count' }, result ? fmt.format(result.counts[c]) : '…')))));
+        h('span', { class: 'count' }, result ? fmt.format(result.counts[c] ?? 0) : '…')))));
     if (result?.ignored.length) parts.push(h('p', { class: 'muted small' }, `Not checked (no rule): ${result.ignored.join(', ')}`));
   }
   statusEl.replaceChildren(...parts);
@@ -1029,20 +1044,28 @@ function renderResult() {
 // ---------- detail panel ----------
 function checksTable(checks: CompatCheck[]): HTMLElement {
   const byKey = new Map((rules?.rules ?? []).map((r) => [r.key, r]));
-  return h('table', { class: 'kv compat-table' }, h('tbody', {}, ...checks.map((c) => {
-    const r = byKey.get(c.key);
-    const unit = r?.unit ? ` ${unitLabel(r.unit)}` : '';
-    // a record row (e.g. raised pantographs per speed) comes labelled by the API
-    const vals = c.values.map((v) => typeof v.value === 'number' ? `${fmt.format(v.value)}${unit}`
-      : v.value !== null && typeof v.value === 'object' ? v.label : valueLabel(v.value, v.label));
-    return h('tr', {},
-      h('th', {}, r?.label ?? c.key, r?.explanation ? explainButton(r, rules, 'icon') : null),
-      h('td', {}, h('span', { class: `compat-result ${c.result}` }, `${RESULT_ICON[c.result]} ${RESULT_TEXT[c.result]}`),
-        c.note ? h('div', { class: 'compat-note-reason small' }, c.note) : null,
-        vals.length ? h('div', { class: 'muted small' }, `Track: ${vals.join(', ')}`) : null,
-        c.source && trainMode() ? h('div', { class: 'muted small compat-source' }, c.source.entered ? 'Train: entered for the whole train'
-          : `Train: ${c.source.text}${c.source.from.length ? ` · set by ${[...new Set(c.source.from)].join(', ')}` : ''}`) : null));
-  })));
+  // grouped by what a failure means (rinf-atlas#163): technical, exceptional transport, operational
+  const kinds = Object.keys(KIND_TEXT) as RuleKind[];
+  const groups = kinds.map((k) => [k, checks.filter((c) => kindOf(c.category ? c : byKey.get(c.key)) === k)] as const).filter(([, cs]) => cs.length);
+  return h('table', { class: 'kv compat-table' }, ...groups.map(([k, cs]) => h('tbody', {},
+    groups.length > 1 ? h('tr', { class: 'compat-kind' }, h('th', { colspan: '2', scope: 'colgroup' }, KIND_TEXT[k])) : null,
+    ...cs.map((c) => checkRow(c, byKey)))));
+}
+
+function checkRow(c: CompatCheck, byKey: Map<string, CompatRule>): HTMLElement {
+  const r = byKey.get(c.key);
+  const unit = r?.unit ? ` ${unitLabel(r.unit)}` : '';
+  // a record row (e.g. raised pantographs per speed) comes labelled by the API
+  const vals = c.values.map((v) => typeof v.value === 'number' ? `${fmt.format(v.value)}${unit}`
+    : v.value !== null && typeof v.value === 'object' ? v.label : valueLabel(v.value, v.label));
+  return h('tr', {},
+    h('th', {}, r?.label ?? c.key, r?.explanation ? explainButton(r, rules, 'icon') : null),
+    h('td', {}, h('span', { class: `compat-result ${c.result}` }, `${RESULT_ICON[c.result]} ${RESULT_TEXT[c.result]}`),
+      c.condition ? h('div', { class: 'compat-condition small' }, c.condition) : null,
+      c.note ? h('div', { class: 'compat-note-reason small' }, c.note) : null,
+      vals.length ? h('div', { class: 'muted small' }, `Track: ${vals.join(', ')}`) : null,
+      c.source && trainMode() ? h('div', { class: 'muted small compat-source' }, c.source.entered ? 'Train: entered for the whole train'
+        : `Train: ${c.source.text}${c.source.from.length ? ` · set by ${[...new Set(c.source.from)].join(', ')}` : ''}`) : null));
 }
 
 function renderExplain(el: HTMLElement, x: CompatExplain) {

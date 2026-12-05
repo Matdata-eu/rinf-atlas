@@ -17,6 +17,7 @@
   --accent-soft: #e4ecf4;
   --signal: #f5b700;
   --danger: #b42318;
+  --conditions: #c2410c;
   --ok: #12b76a;
   --warn: #f79009;
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 4px 12px rgb(16 24 40 / 8%);
@@ -40,6 +41,8 @@
     --accent: #8fb6dc;
     --accent-soft: #19324d;
     --danger: #f97066;
+  --conditions: #fb923c;
+    --conditions: #fb923c;
     --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 4px 12px rgb(0 0 0 / 35%);
   }
 }
@@ -874,6 +877,9 @@ details.compat-disclaimer[open] summary { margin-bottom: 4px; }
 .compat-result.unknown { color: var(--warn); }
 .compat-note-reason { font-weight: 600; color: var(--text); }
 .compat-result.fail { color: var(--danger); }
+.compat-result.conditions { color: var(--conditions, #c2410c); }
+.compat-condition { color: var(--text); margin-top: 2px; }
+.compat-table .compat-kind th { font-weight: 600; font-size: 12px; color: var(--muted); padding-top: 10px; text-align: left; }
 
 /* "How is this checked?" */
 .explain-link {

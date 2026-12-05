@@ -754,13 +754,22 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
                             f"line, where RINF records it for some lines.")
         cls = _join([class_labels.get(k, k).lower() for k in track_classes], "or")
         say("rollup", f"Every {cls} of a section of line is checked. Per track the worst result of all "
-                      f"characteristics counts (not compatible, then unknown, then compatible). The section of "
-                      f"line takes the best track: green when at least one track is compatible on every "
-                      f"characteristic, yellow when the best track is unknown or no track is linked to it, red "
-                      f"when every track is not compatible.")
+                      f"characteristics counts (not compatible, then compatible with conditions, then unknown, "
+                      f"then compatible). The section of line takes the best track: green when at least one "
+                      f"track is compatible on every characteristic, yellow when the best track is unknown or no "
+                      f"track is linked to it, orange when the best track is compatible with conditions, red when "
+                      f"every track is not compatible.")
     else:
         say("rollup", f"This characteristic is checked on the {class_labels.get(section_class, section_class).lower()} "
                       f"itself, not per track. Its result can only make the colour its tracks give worse.")
+    # what a failure means (rinf-atlas#163)
+    if rule.get("category") == "operational":
+        say("category", "Operational: when it fails, the vehicle can still run under a condition the railway "
+                        "undertaking handles in its planning, so the track is compatible with conditions (orange), "
+                        "not red.")
+    elif rule.get("derogable"):
+        say("category", "Technical, but the infrastructure manager can accept it on request (an exceptional "
+                        "transport): when it fails, the track is compatible with conditions (orange), not red.")
     say("train", f"In a train: {combine_phrase(rule)}.")
     say("empty", "Leave it empty and it is not checked.")
     return {"vehicle_path": " / ".join(compact(p) for p in rule.get("path") or []), "steps": steps}

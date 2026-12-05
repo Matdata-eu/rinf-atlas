@@ -185,6 +185,20 @@ PostGIS is read.
   characteristics are unknown (or no track is indexed), red if every track
   fails. Rules with `atlas:appliesTo "section"` check the section itself and
   can only make it worse. Empty characteristics are not checked.
+- What a failure means (rinf-atlas#163, as RINF Routing's `rr:category` and
+  `rr:derogable`). A rule is technical (default: the vehicle cannot run
+  there) or `atlas:category atlas:Operational` (it can, under a condition the
+  railway undertaking handles in its planning or safety management system:
+  a lower speed, a brake switched off, fewer pantographs, a shorter train;
+  TSI OPE Appendix D1 says the same for brakes, train length and gradients).
+  A technical rule with `atlas:derogable true` can be accepted by the
+  infrastructure manager on request (an exceptional transport: out of
+  gauge, above the line category). A failed operational or derogable rule
+  gives a fourth result, **compatible with conditions** (orange), between
+  unknown and not compatible: a track is red only when a technical rule that
+  is not derogable fails, orange when only conditional ones fail, and a
+  section still takes its best track. The explanation groups the rules by
+  these kinds and says, per conditional failure, what it asks for.
 - Parameters are looked up wherever RINF puts them. The facets a rule
   compares are indexed on every track class, also where that class's own
   facet shape does not list them (a track typed `era:Track` gets the
