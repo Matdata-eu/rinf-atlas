@@ -66,6 +66,16 @@ rule:gaugingProfile a compat:Rule ;
     rr:category rr:Technical ; rr:derogable true ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:OtherRoute, rr:ExceptionalTransport, rr:Transloading ;
+    # A vehicle built to a profile also fits the larger ones: G1 ⊂ GA ⊂ GB ⊂ GC (UIC 506,
+    # EN 15273 parts 1-3; architect, #229). ERA's gaugings scheme states no containment itself.
+    # G2, GB1/GB2 and the national profiles match only themselves until an entry cites a source.
+    rr:alsoFits
+        [ rr:value <http://data.europa.eu/949/concepts/gaugings/40> ;   # "G1"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/10> ] ,  # "GA"
+        [ rr:value <http://data.europa.eu/949/concepts/gaugings/10> ;   # "GA"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/20> ] ,  # "GB"
+        [ rr:value <http://data.europa.eu/949/concepts/gaugings/20> ;   # "GB"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/30> ] ;  # "GC"
     sh:message "The track's gauging profiles are {edge} and the train fits {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF has no gauging profile for this track."@en .
 
