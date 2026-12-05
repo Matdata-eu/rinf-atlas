@@ -160,7 +160,8 @@ _I = sys.intern
 
 
 def _load_facets(env: str, d: dict, classes: list[str], keys: set[str],
-                 narrower: dict[str, list[str]], only: dict[str, set[str]] | None = None) -> dict[str, dict[str, list]]:
+                 narrower: dict[str, list[str]], only: dict[str, set[str]] | None = None,
+                 steepest: set[str] = frozenset()) -> dict[str, dict[str, list]]:
     """{IRI: {key: [values]}} of every feature of these classes, one query per facet (its path in
     the first class that has it), streamed; repeated strings are interned. `only`: the values
     that matter of a facet (IRIs), read alone (era:notApplicable names every property a track
@@ -193,6 +194,9 @@ def _load_facets(env: str, d: dict, classes: list[str], keys: set[str],
             if v is _MISSING:
                 b = m._tsv_term(raw)
                 v = _typed(b, kind) if b else None
+                if k in steepest and v is not None:
+                    # a gradient profile: only its steepest gradient is read, and most tracks share it
+                    v = cx.steepest_gradient([v])
                 typed[raw] = v = _I(v) if isinstance(v, str) else v
             if v is None:
                 continue
@@ -384,7 +388,7 @@ def _rule_keys(r: dict, by_key: dict[str, dict]) -> set[str]:
     """Every facet a rule reads, on the feature it applies to."""
     keys = set(r["facets"]) | set(r.get("section_facets") or [])
     b = r.get("braking") or {}
-    keys |= set(b.get("speed_facets") or []) | set(b.get("caveat_facets") or [])
+    keys |= set(b.get("speed_facets") or []) | set(b.get("caveat_facets") or []) | set(b.get("gradient_facets") or [])
     keys |= set((r.get("check") or {}).get("facets") or [])
     if r.get("record_filter"):
         keys.add(r["record_filter"]["facet"])
@@ -442,7 +446,8 @@ def _build(env: str, version: str) -> Index:
     sections = sorted(set(_members(env, d, sc, narrower)))
     # one facets dict per track, shared by its classes (a running track is a track too)
     only = _implied_only(cdef["rules"], by_key)
-    tf = _load_facets(env, d, cdef["track_classes"], track_keys, narrower, only)
+    steep = {fk for r in cdef["rules"] for fk in (r.get("braking") or {}).get("gradient_facets") or []}
+    tf = _load_facets(env, d, cdef["track_classes"], track_keys, narrower, only, steep)
     track = {cls: {t: tf.get(t, _EMPTY) for t in _members(env, d, cls, narrower)} for cls in cdef["track_classes"]}
     tracks_of: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for cls in cdef["track_classes"]:
@@ -640,17 +645,32 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
         v = profile.get(r["key"])
         if r["constraint"] == "input":
             if not cx.is_empty(v):
-                cx._number(v, r["key"])
+                cx._input_value(r, v)
             continue
         if cx.is_empty(v):
+            continue
+        if cx.not_applicable(r, profile):  # e.g. the freight length for a passenger train
+            reason = r.get("not_applicable_reason") or "Not applicable to this train"
+            checks.append(PyCheck(r["key"], r["applies_to"], lambda x: (OK, None), note=lambda x, s=reason: s))
             continue
         c = _compile_rule(r, v, profile, by_key, allowed)
         if c is not None and r.get("check") and not r.get("linked_class"):
             c = _with_check(c, r)
         if c is not None:
-            c = replace(c, category=r.get("category") or "technical", derogable=bool(r.get("derogable")))
+            c = replace(c, category=_category(r, profile), derogable=bool(r.get("derogable")))
         checks.append(c)
     return [c for c in checks if c is not None], ignored
+
+
+def _category(r: dict, profile: dict[str, Any]) -> str:
+    """The rule's category; with technical_unless (rinf-atlas#192) it follows the train's input: operational
+    only when the train says it can switch the system off, technical when it says no or says nothing."""
+    tu = r.get("technical_unless")
+    if not tu:
+        return r.get("category") or "technical"
+    said = profile.get(tu)
+    said = [] if cx.is_empty(said) else (said if isinstance(said, list) else [said])
+    return "operational" if said == [True] else "technical"
 
 
 def _with_check(c: PyCheck, r: dict) -> PyCheck:
@@ -718,7 +738,8 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
     nr = cx.none_rule(r, by_key)
     accepted = cx.none_accepted(r, by_key, profile)
     bypass = nr is not None and bool(nr.get("none_value")) and accepted
-    absent = OK if accepted else FAIL if r.get("when_missing") == "incompatible" else UNKNOWN
+    absent = (OK if accepted or r.get("when_missing") == "not_applicable"
+              else FAIL if r.get("when_missing") == "incompatible" else UNKNOWN)
 
     def missing(x: Feat) -> int:
         if lc:
@@ -844,7 +865,11 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             speed = min(svn, vmax if vmax is not None else math.inf) if svn is not None else vmax
             if speed is None or speed == math.inf:
                 return UNKNOWN
-            dist = cx.braking_distance(speed, dec, resp)
+            # the steepest gradient lowers the deceleration (rr:gradientPath, #186)
+            d = cx.on_gradient(dec, cx.steepest_gradient(_pooled(x, b.get("gradient_facets") or [], set(), track)))
+            if d <= 0:
+                return FAIL
+            dist = cx.braking_distance(speed, d, resp)
             return FAIL if any(_is_num(y) and y < dist for y in vals) else OK
         return check(braking)
     if c in cx._VIOLATION and r.get("term_values"):
@@ -1116,7 +1141,8 @@ RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatyp
                "when_missing", "none_value", "none_from", "missing_reason", "without_value", "without_label",
                "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
                "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of",
-               "aliases", "also_fits", "all_of", "unknown_values", "check", "category", "derogable")
+               "aliases", "also_fits", "all_of", "unknown_values", "check", "category", "derogable",
+               "technical_unless", "not_applicable_when", "not_applicable_reason")
 
 
 @router.get("/api/compatibility/rules")

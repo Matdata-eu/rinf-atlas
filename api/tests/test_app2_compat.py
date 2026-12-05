@@ -58,6 +58,7 @@ INSERT DATA {{ GRAPH <{G}> {{
      era:voiceRadioCompatible <{RSC_V}> ; era:dataRadioCompatible <{RSC_D}> ;
      era:trainDetectionSystem [ era:trainDetectionSystemType <{C}train-detection/20> ] ;
      era:minimumHorizontalRadius 300 ; era:temperatureRange <{T1_RANGE}> ; era:automaticDroppingDeviceRequired true ;
+     era:gradientProfile "+1.0(0.745), -12.5(144.676)" ;
      era:contactLineSystem [ era:energySupplySystem <{AC25}> ; era:minimumContactWireHeight 5.0 ] ;
      era:trackLoadCapability [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/D4> ; era:loadCapabilitySpeed 100 ] ,
                              [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/C2> ; era:loadCapabilitySpeed 160 ] .
@@ -141,10 +142,12 @@ def test_gauge(client):
 
 
 def test_contact_line(client):
-    # T1 is 25 kV, T2 has no contact line (incompatible for an electric vehicle): S1 green through T1
+    # T1 is 25 kV, T2 and T3 state no contact line data: S1 green through T1
     assert check(client, {"energySupplySystem": [AC25]})["green"] == ["http://ex/S1"]
-    # a contact wire of at least 5.2 m: T1 fails, T2 and T3 have no contact line at all
-    assert check(client, {"minimumContactWireHeight": 5.2})["red"] == ["http://ex/S1", "http://ex/S2"]
+    # a contact wire of at least 5.2 m: T1 fails; missing contact line data is unknown, not "none"
+    # (the shared rules: only contact-line-systems/40 says not electrified)
+    assert check(client, {"minimumContactWireHeight": 5.2}) == {
+        "green": [], "yellow": ["http://ex/S1", "http://ex/S2", "http://ex/S3"], "red": []}
     # a bi-mode vehicle can run without one: every track is compatible
     assert "http://ex/S1" in check(client, {"energySupplySystem": [AC25, NONE], "minimumContactWireHeight": 5.2})["green"]
 
@@ -287,13 +290,13 @@ def test_explain(client):
                                                          "profile": {"minimumContactWireHeight": 5.2, "wheelSetGauge": [STD]}})
     assert r.status_code == 200, r.text
     e = r.json()
-    assert (e["iri"], e["status"]) == ("http://ex/S1", "red")
+    assert (e["iri"], e["status"]) == ("http://ex/S1", "yellow")
     by = {t["iri"]: {x["key"]: x for x in t["results"]} for t in e["tracks"]}
     assert set(by) == {"http://ex/T1", "http://ex/T2"}
     t1 = by["http://ex/T1"]["minimumContactWireHeight"]
     assert t1["result"] == "fail" and [v["value"] for v in t1["values"]] == [5]
     t2 = by["http://ex/T2"]["minimumContactWireHeight"]
-    assert t2["result"] == "fail" and t2["note"] == "No contact line"
+    assert t2["result"] == "unknown"  # T2 states no contact line data
     assert by["http://ex/T2"]["wheelSetGauge"]["result"] == "ok"
     # T1 allows 160 km/h: a 200 km/h train is checked against the C2 row there
     lc = LC + "40"  # the data's load-capability-line-categories/C2 is outside the code list: C2 is /40
@@ -545,14 +548,15 @@ def test_a_specific_check_turns_a_pass_into_unknown():
 
 def test_a_section_where_only_some_tracks_pass(client):
     """rinf-atlas#165: S1 is green through T1, but T2 has no contact line. The section keeps its
-    best track's colour and says that only some tracks have it, and the colour of the worst."""
+    best track's colour and says that only some tracks have it, and the colour of the worst (unknown
+    since the shared rules: a track without a value is unknown, #196)."""
     j = client.post("/api/compatibility", json={"env": "prod", "profile": {"energySupplySystem": [AC25]}}).json()
     assert "http://ex/S1" in j["green"]
-    assert j["some_tracks"] == {"red": ["http://ex/S1"]} and j["some_tracks_count"] == 1
+    assert j["some_tracks"] == {"yellow": ["http://ex/S1"]} and j["some_tracks_count"] == 1
     e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1",
                                                         "profile": {"energySupplySystem": [AC25]}}).json()
     assert e["status"] == "green"
-    assert e["some_tracks"] == {"worst": "red", "tracks": 2, "with_status": 1}
+    assert e["some_tracks"] == {"worst": "yellow", "tracks": 2, "with_status": 1}
     # the same gauge on both tracks: every track has the section's status
     j = client.post("/api/compatibility", json={"env": "prod", "profile": {"wheelSetGauge": [STD]}}).json()
     assert j["some_tracks"] == {} and j["some_tracks_count"] == 0
@@ -582,3 +586,84 @@ def test_explain_names_the_direction_of_a_track(client):
     by = {t["iri"]: t for t in e["tracks"]}
     assert by["http://ex/T1"]["direction"] == "10"  # no label in the test data: the code
     assert by["http://ex/T2"]["direction"] is None
+
+
+def test_a_brake_failure_is_technical_unless_the_train_can_switch_it_off():
+    """rr:technicalUnless in rinf-routing (atlas:technicalUnless, #184)."""
+    from app import compat as cx
+    rules = _defs()["compat"]["rules"]
+    by_key = {r["key"]: r for r in rules}
+    mb = "http://data.europa.eu/949/concepts/magnetic-braking/"
+    f = {"magneticBraking": [mb + "50"]}
+    service = [ATLAS + "BrakeService"]
+    assert _run({"magneticBrake": service, "magneticBrakePrevention": [False]}, f) == {"magneticBrake": 2}
+    with pytest.raises(cx.ProfileError, match="true or false"):
+        _run({"magneticBrake": service, "magneticBrakePrevention": 1}, f)
+    note = lambda p: cx.check_note(by_key["magneticBrake"], {"facets": f}, p, [mb + "50"], 2, by_key)  # noqa: E731
+    assert note({"magneticBrake": service, "magneticBrakePrevention": [False]}).startswith("Technical")
+    assert note({"magneticBrake": service, "magneticBrakePrevention": [True]}).startswith("Operational")
+    assert note({"magneticBrake": service}).startswith("Brake isolation not stated")
+    # only the vehicles fitted with the brake count for the input
+    train = cx.Train.model_validate({"vehicles": [
+        {"values": {"magneticBrake": [ATLAS + "BrakeNotFitted"], "magneticBrakePrevention": [False]}},
+        {"values": {"magneticBrake": service, "magneticBrakePrevention": [True]}}]})
+    assert cx.combine(rules, train)[0]["magneticBrakePrevention"] == [True]
+    steps = cx.explain_rule(by_key["magneticBrake"], by_key, ["track"], "section")["steps"]
+    assert any(s["topic"] == "technical" for s in steps)
+    # with #163 the input decides the category: only "can switch it off" is compatible with conditions
+    from app2 import compat2 as c2
+    cat = lambda p: next(c for c in c2.compile_profile(rules, p)[0] if c.key == "magneticBrake").category  # noqa: E731
+    assert cat({"magneticBrake": service, "magneticBrakePrevention": [True]}) == "operational"
+    assert cat({"magneticBrake": service, "magneticBrakePrevention": [False]}) == "technical"
+    assert cat({"magneticBrake": service}) == "technical"
+
+
+def test_contact_strip_material():
+    """#187: the contact line must permit one of the vehicle's strips; ERATV's wording counts as RINF's code."""
+    csm = C + "contact-strip-materials/"
+    f = {"contactStripMaterial": [csm + "20", csm + "60"]}
+    assert _run({"contactStripMaterial": [csm + "eratv/plain-carbon"]}, f) == {"contactStripMaterial": 0}
+    assert _run({"contactStripMaterial": [csm + "10"]}, f) == {"contactStripMaterial": 2}
+
+
+def test_the_steepest_gradient_lowers_the_deceleration():
+    """rr:gradientPath in rinf-routing (atlas:gradientFacet, #186): a - g·i/1000, either sign."""
+    from app import compat as cx
+    assert cx.gradients(["+3.0(0.001), -12.5(+144.676)", 4]) == [3.0, 12.5, 4.0]
+    f = {"maximumBrakingDistance": [1000], "maximumPermittedSpeed": [160]}
+    now = {"brakingDeceleration": 1.0, "brakeResponseTime": 0}
+    assert _run(now, f) == {"brakingDeceleration": 0}  # 988 m
+    steep = {**f, "gradientProfile": ["+1.0(0.745), -12.5(144.676)"]}  # 1.0 - 0.123 m/s²: 1127 m
+    assert _run(now, steep) == {"brakingDeceleration": 2}
+    assert _run({**now, "brakingDeceleration": 0.1}, steep) == {"brakingDeceleration": 2}  # does not stop
+    rules = {r["key"]: r for r in _defs()["compat"]["rules"]}
+    note = cx.check_note(rules["brakingDeceleration"], {"facets": steep}, now, [1000], 2, rules)
+    assert "12.5 mm/m gradient" in note
+    note = cx.check_note(rules["brakingDeceleration"], {"facets": steep}, {**now, "brakingDeceleration": 0.1}, [1000], 2, rules)
+    assert note == "On a 12.5 mm/m gradient the train's deceleration does not stop it"
+
+
+def test_the_index_keeps_the_steepest_gradient(client):
+    from app2 import compat2 as c2
+    idx = c2.index("prod")
+    t1 = next(fs for cls in idx.track.values() for iri, fs in cls.items() if iri == "http://ex/T1")
+    assert t1["gradientProfile"] == [12.5]
+
+
+def test_the_freight_length_does_not_concern_a_passenger_train():
+    """rr:notApplicableWhen / rr:whenMissing rr:NotApplicable in rinf-routing (#185)."""
+    from app import compat as cx
+    p, fr = ATLAS + "PassengerService", ATLAS + "FreightService"
+    f = {"maxPermittedTrainLength": [500]}
+    assert _run({"trainLength": 600}, f) == {"trainLength": 2}
+    assert _run({"trainLength": 600, "service": [fr]}, f) == {"trainLength": 2}
+    assert _run({"trainLength": 600, "service": [p]}, f) == {"trainLength": 0}
+    assert _run({"trainLength": 600}, {}) == {"trainLength": 0}  # no freight length limit here
+    with pytest.raises(cx.ProfileError, match="not one of the options"):
+        _run({"trainLength": 600, "service": [ATLAS + "Other"]}, f)
+    rules = {r["key"]: r for r in _defs()["compat"]["rules"]}
+    steps = cx.explain_rule(rules["trainLength"], rules, ["track"], "section")["steps"]
+    assert any(s["topic"] == "notApplicable" and "Passenger" in s["text"] for s in steps)
+    # the service is entered for the whole train
+    train = cx.Train.model_validate({"vehicles": [{"values": {"trainLength": 300}}], "values": {"service": [p]}})
+    assert cx.combine(list(rules.values()), train)[0]["service"] == [p]
