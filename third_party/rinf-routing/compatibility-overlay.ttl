@@ -1,0 +1,29 @@
+PREFIX atlas: <https://rinf-atlas.matdata.eu/ns#>
+PREFIX shape: <https://rinf-atlas.matdata.eu/shapes/>
+PREFIX sh:    <http://www.w3.org/ns/shacl#>
+PREFIX era:   <http://data.europa.eu/949/>
+PREFIX rr:    <http://w3id.org/rinf-routing/ns#>
+PREFIX rdfs:  <http://www.w3.org/2000/01/rdf-schema#>
+
+shape:vehicle-compatibility
+    a sh:NodeShape ;
+    atlas:compatibility true ;
+    rdfs:label "Vehicle compatibility" ;
+    sh:targetClass era:VehicleType ;
+    atlas:trackClass "running-track", "track", "siding" ;
+    atlas:sectionClass "section-of-line" ;
+    # Vehicle paths and option values that rules.ttl names in rr: and Atlas's vehicle data and
+    # saved profiles already hold in atlas: (no ERA property exists for them).
+    atlas:sameIri
+        [ atlas:value rr:massPerMetre ; atlas:sameAs atlas:massPerMetre ] ,
+        [ atlas:value rr:maximumDeceleration ; atlas:sameAs atlas:maximumDeceleration ] ,
+        [ atlas:value rr:safeConsistLength ; atlas:sameAs atlas:safeConsistLength ] ,
+        [ atlas:value rr:currentLimitation ; atlas:sameAs atlas:currentLimitation ] ,
+        [ atlas:value rr:steadyRedTailLights ; atlas:sameAs atlas:steadyRedTailLights ] ,
+        [ atlas:value rr:quietVehicle ; atlas:sameAs atlas:quietVehicle ] ,
+        [ atlas:value rr:BrakeNotFitted ; atlas:sameAs atlas:BrakeNotFitted ] ,
+        [ atlas:value rr:BrakeEmergencyOnly ; atlas:sameAs atlas:BrakeEmergencyOnly ] ,
+        [ atlas:value rr:BrakeService ; atlas:sameAs atlas:BrakeService ] ,
+        [ atlas:value rr:SafeConsistLengthNone ; atlas:sameAs atlas:SafeConsistLengthNone ] ,
+        [ atlas:value rr:SafeConsistLengthSil2 ; atlas:sameAs atlas:SafeConsistLengthSil2 ] ,
+        [ atlas:value rr:SafeConsistLengthSil4 ; atlas:sameAs atlas:SafeConsistLengthSil4 ] .
