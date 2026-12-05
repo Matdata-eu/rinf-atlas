@@ -81,6 +81,36 @@ const statusByNumber = new Map<number, CompatColour>();
 /** Operational point IRI -> colour from its own tracks, and its worst track's where only some fit (rinf-atlas#202). */
 const opById = new Map<string, CompatColour>();
 const opWorstById = new Map<string, CompatColour>();
+/** Points already asked for with the current result, and the request under way. */
+const opAsked = new Set<string>();
+let opCtl: AbortController | null = null;
+
+/** The status of the operational points the map shows (rinf-atlas#202): only those in view from
+ *  zoom OP_MINZOOM, so a check does not send every point of the network. */
+async function loadPoints() {
+  const m = mapRef;
+  const env = store.get().env;
+  if (!m || !result || !saved.show || !env || m.getZoom() < OP_MINZOOM || !m.getSource(SRC_OP)) return;
+  const iris = [...new Set(m.querySourceFeatures(SRC_OP, { sourceLayer: OP_CLASS })
+    .map((f) => f.properties?.iri).filter((x): x is string => typeof x === 'string' && !opAsked.has(x)))].slice(0, 5000);
+  if (!iris.length) return;
+  for (const x of iris) opAsked.add(x);
+  const mine = result;
+  opCtl = new AbortController();
+  try {
+    const r = await api.compatPoints(env, checkInput(), iris, opCtl.signal);
+    if (mine !== result || mapRef !== m) return;
+    for (const [id, pt] of Object.entries(r.points)) {
+      if (!pt) continue;
+      opById.set(id, pt.status);
+      if (pt.worst) opWorstById.set(id, pt.worst);
+      m.setFeatureState({ source: SRC_OP, sourceLayer: OP_CLASS, id }, { s: CODE[pt.status], ...(pt.worst ? { w: CODE[pt.worst] } : {}) });
+    }
+  } catch (e) {
+    if (!isAbort(e)) for (const x of iris) opAsked.delete(x);
+  }
+}
+const loadPointsSoon = debounce(loadPoints, 300);
 /** feature id -> the colour of its worst track, where only some tracks have its status (rinf-atlas#165). */
 const worstById = new Map<string, CompatColour>();
 const SOME_TEXT = 'Some tracks only';
@@ -430,17 +460,13 @@ function applyResult(r: CompatResponse | null) {
       if (mapRef.getLayer(`${p}-casing`)) mapRef.setPaintProperty(`${p}-casing`, 'line-opacity', casingOpacity(st));
     }
   }
+  // the operational points' dots are asked for when the map shows them (loadPoints)
   opById.clear();
   opWorstById.clear();
-  if (r?.points) for (const c of ORDER) for (const id of r.points[c] ?? []) opById.set(id, c);
-  if (r?.points_some) for (const c of ORDER) for (const id of r.points_some[c] ?? []) opWorstById.set(id, c);
-  if (mapRef.getSource(SRC_OP)) {
-    mapRef.removeFeatureState({ source: SRC_OP, sourceLayer: OP_CLASS });
-    for (const [id, c] of opById) {
-      const w = opWorstById.get(id);
-      mapRef.setFeatureState({ source: SRC_OP, sourceLayer: OP_CLASS, id }, { s: CODE[c], ...(w ? { w: CODE[w] } : {}) });
-    }
-  }
+  opAsked.clear();
+  opCtl?.abort();
+  if (mapRef.getSource(SRC_OP)) mapRef.removeFeatureState({ source: SRC_OP, sourceLayer: OP_CLASS });
+  if (r) loadPointsSoon();
   const sl = sourceLayer();
   mapRef.removeFeatureState({ source: SRC, sourceLayer: sl });
   if (mapRef.getSource(SRC_LOW)) mapRef.removeFeatureState({ source: SRC_LOW, sourceLayer: sl });
@@ -490,8 +516,8 @@ function renderLegend() {
     h('span', { class: 'count' }, result ? fmt.format(result.counts[c] ?? 0) : '')));
   if (result?.some_tracks_count) rows.push(h('li', { class: 'compat-some-row', title: SOME_HELP }, someSwatch(), h('span', { class: 'lbl' }, SOME_TEXT),
     h('span', { class: 'count' }, fmt.format(result.some_tracks_count))));
-  if (result?.points_count) rows.push(h('li', { class: 'compat-some-row', title: OP_HELP }, h('span', { class: 'compat-swatch compat-op-dot', 'aria-hidden': 'true' }),
-    h('span', { class: 'lbl' }, 'Operational points'), h('span', { class: 'count' }, fmt.format(result.points_count))));
+  if (result) rows.push(h('li', { class: 'compat-some-row', title: OP_HELP }, h('span', { class: 'compat-swatch compat-op-dot', 'aria-hidden': 'true' }),
+    h('span', { class: 'lbl' }, `Operational points (from zoom ${OP_MINZOOM})`), h('span', { class: 'count' }, '')));
   const body = !rules ? h('p', { class: 'muted small' }, rulesErr ? 'Compatibility rules unavailable.' : 'Loading…')
     : !hasFilled() ? h('p', { class: 'muted small' }, trainMode() ? 'Add vehicles with at least one characteristic filled in.' : 'Fill in at least one characteristic of the vehicle.')
     : resultErr ? h('p', { class: 'error small' }, resultErr)
@@ -1214,6 +1240,7 @@ export function initCompat(fromLink = false) {
     mapRef = m;
     ensureLayers(m);
     applyResult(result);
+    m.on('idle', () => { if (result && saved.show && m.getZoom() >= OP_MINZOOM) loadPointsSoon(); });
   });
   store.subscribe((s, prev) => {
     if (changed(s, prev, 'env') && s.env) { result = null; applyResult(null); updateSource(); loadRules(s.env); }

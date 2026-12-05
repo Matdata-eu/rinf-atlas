@@ -1237,22 +1237,10 @@ def compatibility(req: cx.CompatRequest):
             if worst != st:
                 some[STATUS[worst]].append(s)
         some = {k: v for k, v in some.items() if v}
-        # operational points with indexed tracks, for the map (rinf-atlas#202): by colour, and
-        # those where only some tracks have it by their worst colour; points without tracks are left out
-        pts: dict[str, list[str]] = {c: [] for c in COLOURS}
-        pts_some: dict[str, list[str]] = {c: [] for c in COLOURS}
-        for op, rg in op_ranges(idx, checks, sorted(idx.op_combos_of)).items():
-            if rg is None:
-                continue
-            pts[STATUS[rg[0]]].append(op)
-            if rg[1] != rg[0]:
-                pts_some[STATUS[rg[1]]].append(op)
         hit = {"env": req.env, "version": hashlib.sha1(idx.version.encode()).hexdigest()[:12],
                "checked": [c.key for c in checks], "ignored": ignored,
                "counts": {k: len(v) for k, v in ids.items()}, **ids,
-               "some_tracks": some, "some_tracks_count": sum(len(v) for v in some.values()),
-               "points": {k: v for k, v in pts.items() if v}, "points_some": {k: v for k, v in pts_some.items() if v},
-               "points_count": sum(len(v) for v in pts.values())}
+               "some_tracks": some, "some_tracks_count": sum(len(v) for v in some.values())}
         if len(_results) > 200:
             _results.clear()
         _results[ckey] = hit
