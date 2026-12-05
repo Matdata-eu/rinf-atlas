@@ -174,6 +174,11 @@ def test_shapes_with_shared_rules_loads_and_is_reused(tmp_path):
     assert shared_rules.shapes_with_shared_rules(ROOT / "shapes", VENDOR, tmp_path) == out
     assert (out / "compatibility.ttl").stat().st_mtime_ns == before
     assert [p.name for p in tmp_path.iterdir()] == [out.name]
+    # a copy for earlier inputs is removed once a new one is built
+    (tmp_path / "shapes-shared-0123456789abcdef").mkdir()
+    (out / "compatibility.ttl").unlink()
+    assert shared_rules.shapes_with_shared_rules(ROOT / "shapes", VENDOR, tmp_path) == out
+    assert [p.name for p in tmp_path.iterdir()] == [out.name]
 
 
 def test_shared_rules_setting(monkeypatch):
