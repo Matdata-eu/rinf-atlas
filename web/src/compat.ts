@@ -24,7 +24,7 @@ import * as TE from './train-editor';
 const SRC = 'compat';
 /** TripleTrail only: the same tiles again, for their generalised features (see ensureLayers). */
 const SRC_LOW = 'compat-low';
-const LAYERS = ['compat-casing', 'compat-line', 'compat-low-casing', 'compat-low-line'];
+const LAYERS = ['compat-casing', 'compat-line', 'compat-some', 'compat-low-casing', 'compat-low-line', 'compat-low-some'];
 const COLOUR: Record<CompatColour, string> = { green: '#12b76a', yellow: '#f5b301', orange: '#c2410c', red: '#e5484d' };
 const CODE: Record<CompatColour, number> = { green: 0, yellow: 1, red: 2, orange: 3 };
 /** Best first, as the legend lists them (rinf-atlas#163: orange between unknown and not compatible). */
@@ -74,6 +74,11 @@ let ctl: AbortController | null = null;
 const statusById = new Map<string, CompatColour>();
 /** TripleTrail's low-zoom number of each section (featureNumber), for the hover tooltip. */
 const statusByNumber = new Map<number, CompatColour>();
+/** feature id -> the colour of its worst track, where only some tracks have its status (rinf-atlas#165). */
+const worstById = new Map<string, CompatColour>();
+const SOME_TEXT = 'Some tracks only';
+const SOME_HELP = 'striped: only some running tracks have the colour, the stripes show the worst track. A train in normal operation uses the track of its direction, so check which tracks pass';
+const someSwatch = () => h('span', { class: 'compat-swatch compat-some', 'aria-hidden': 'true' });
 /** Detail-panel blocks to refresh when the result changes. */
 const liveBlocks = new Set<{ el: HTMLElement; feature: Feature }>();
 const expandedRules = new Set<string>();
@@ -301,6 +306,10 @@ const statusExpr = (base: number) => ['coalesce', ['feature-state', 's'], base] 
 const lineColour = (st: ExpressionSpecification) =>
   ['match', st, 0, COLOUR.green, 1, COLOUR.yellow, 2, COLOUR.red, 3, COLOUR.orange, 'rgba(0,0,0,0)'] as ExpressionSpecification;
 const casingOpacity = (st: ExpressionSpecification) => ['case', ['>=', st, 0], 0.45, 0] as ExpressionSpecification;
+/** Where only some tracks have the section's status (rinf-atlas#165), dashes in the colour of the
+ *  worst track (feature state `w`) over the section's colour: green and red stripes. */
+const someColour = lineColour(['coalesce', ['feature-state', 'w'], -1] as ExpressionSpecification);
+const SOME_DASH = [1.2, 1.4];
 
 function ensureLayers(m: maplibregl.Map) {
   if (m.getSource(SRC)) {
@@ -320,6 +329,8 @@ function ensureLayers(m: maplibregl.Map) {
   const add = (src: string, prefix: string, filter?: FilterSpecification) => {
     m.addLayer({ id: `${prefix}-casing`, type: 'line', source: src, 'source-layer': sl, layout, paint: casing, ...(filter ? { filter } : {}) }, OVERLAY_BEFORE);
     m.addLayer({ id: `${prefix}-line`, type: 'line', source: src, 'source-layer': sl, layout, paint: line, ...(filter ? { filter } : {}) }, OVERLAY_BEFORE);
+    m.addLayer({ id: `${prefix}-some`, type: 'line', source: src, 'source-layer': sl, layout: { ...layout, 'line-cap': 'butt' },
+      paint: { ...line, 'line-color': someColour, 'line-dasharray': SOME_DASH }, ...(filter ? { filter } : {}) }, OVERLAY_BEFORE);
     addPickableLayer(`${prefix}-line`);
   };
   if (!onTT()) {
@@ -351,7 +362,9 @@ function setVisible(on: boolean) {
 
 function applyResult(r: CompatResponse | null) {
   statusById.clear();
+  worstById.clear();
   if (r) for (const c of ORDER) for (const id of r[c] ?? []) statusById.set(String(id), c);
+  if (r?.some_tracks) for (const c of ORDER) for (const id of r.some_tracks[c] ?? []) worstById.set(String(id), c);
   setVisible(saved.show);
   if (r?.version && r.version !== tilesVersion) { tilesVersion = r.version; updateSource(); }
   if (!mapRef) return;
@@ -374,18 +387,20 @@ function applyResult(r: CompatResponse | null) {
   if (mapRef.getSource(SRC_LOW)) mapRef.removeFeatureState({ source: SRC_LOW, sourceLayer: sl });
   statusByNumber.clear();
   for (const [id, c] of statusById) {
+    const w = worstById.get(id);
+    const state = { ...(c === base ? {} : { s: CODE[c] }), ...(w ? { w: CODE[w] } : {}) };
     if (onTT()) {
       // the tooltip finds a low-zoom section by its number; two with the same number keep the first colour
       const n = featureNumber(id);
       const first = !statusByNumber.has(n);
       if (first) statusByNumber.set(n, c);
-      if (c === base) continue;
-      mapRef.setFeatureState({ source: SRC, sourceLayer: sl, id }, { s: CODE[c] });
-      if (first) mapRef.setFeatureState({ source: SRC_LOW, sourceLayer: sl, id: n }, { s: CODE[c] });
+      if (c === base && !w) continue;
+      mapRef.setFeatureState({ source: SRC, sourceLayer: sl, id }, state);
+      if (first) mapRef.setFeatureState({ source: SRC_LOW, sourceLayer: sl, id: n }, state);
       continue;
     }
     const n = Number(id);
-    if (c !== base && Number.isFinite(n)) mapRef.setFeatureState({ source: SRC, sourceLayer: sl, id: n }, { s: CODE[c] });
+    if ((c !== base || w) && Number.isFinite(n)) mapRef.setFeatureState({ source: SRC, sourceLayer: sl, id: n }, state);
   }
 }
 
@@ -394,7 +409,9 @@ function tipNote(f: MapGeoJSONFeature): string | null {
   const id = f.properties.id ?? f.id;
   const c = (id != null ? statusById.get(String(id)) : undefined) ?? (f.properties.iri ? statusById.get(String(f.properties.iri)) : undefined)
     ?? (typeof id === 'number' ? statusByNumber.get(id) : undefined);
-  return c ? `${STATUS_TEXT[c]} · ${checkName()}` : null;
+  const key = id != null && statusById.has(String(id)) ? String(id) : f.properties.iri ? String(f.properties.iri) : null;
+  const w = key ? worstById.get(key) : undefined;
+  return c ? `${STATUS_TEXT[c]}${w ? ` (some tracks only; worst: ${STATUS_TEXT[w].toLowerCase()})` : ''} · ${checkName()}` : null;
 }
 
 // ---------- map legend ----------
@@ -408,6 +425,8 @@ function renderLegend() {
     h('span', { class: 'compat-swatch', style: `background:${COLOUR[c]}` }),
     h('span', { class: 'lbl' }, STATUS_TEXT[c]),
     h('span', { class: 'count' }, result ? fmt.format(result.counts[c] ?? 0) : '')));
+  if (result?.some_tracks_count) rows.push(h('li', { class: 'compat-some-row', title: SOME_HELP }, someSwatch(), h('span', { class: 'lbl' }, SOME_TEXT),
+    h('span', { class: 'count' }, fmt.format(result.some_tracks_count))));
   const body = !rules ? h('p', { class: 'muted small' }, rulesErr ? 'Compatibility rules unavailable.' : 'Loading…')
     : !hasFilled() ? h('p', { class: 'muted small' }, trainMode() ? 'Add vehicles with at least one characteristic filled in.' : 'Fill in at least one characteristic of the vehicle.')
     : resultErr ? h('p', { class: 'error small' }, resultErr)
@@ -637,7 +656,10 @@ function renderStatus() {
     parts.push(h('ul', { class: 'compat-rows' + (busy ? ' busy' : '') }, ...ORDER.map((c) =>
       h('li', {}, h('span', { class: 'compat-swatch', style: `background:${COLOUR[c]}` }),
         h('span', { class: 'lbl' }, h('strong', {}, STATUS_TEXT[c]), h('small', { class: 'muted' }, ` · ${STATUS_HELP[c]}`)),
-        h('span', { class: 'count' }, result ? fmt.format(result.counts[c] ?? 0) : '…')))));
+        h('span', { class: 'count' }, result ? fmt.format(result.counts[c] ?? 0) : '…'))),
+      result?.some_tracks_count ? h('li', { class: 'compat-some-row' }, someSwatch(),
+        h('span', { class: 'lbl' }, h('strong', {}, SOME_TEXT), h('small', { class: 'muted' }, ` · ${SOME_HELP}`)),
+        h('span', { class: 'count' }, fmt.format(result.some_tracks_count))) : null));
     if (result?.ignored.length) parts.push(h('p', { class: 'muted small' }, `Not checked (no rule): ${result.ignored.join(', ')}`));
   }
   statusEl.replaceChildren(...parts);
@@ -1077,6 +1099,9 @@ function renderExplain(el: HTMLElement, x: CompatExplain) {
     h('div', { class: 'compat-detail-head' },
       h('span', { class: 'compat-swatch big', style: `background:${COLOUR[x.status]}` }),
       h('div', {}, h('strong', {}, STATUS_TEXT[x.status]), h('div', { class: 'muted small' }, `for ${trainMode() ? 'the train ' : ''}“${checkName()}”: ${STATUS_HELP[x.status]}`))),
+    x.some_tracks ? h('p', { class: 'compat-some-note small' }, someSwatch(), ' ',
+      h('strong', {}, `Only ${x.some_tracks.with_status} of ${x.some_tracks.tracks} running tracks`),
+      ` ${x.some_tracks.with_status === 1 ? 'is' : 'are'} ${STATUS_TEXT[x.status].toLowerCase()}; the worst is ${STATUS_TEXT[x.some_tracks.worst].toLowerCase()}. A train in normal operation uses the track of its direction: check below which tracks pass.`) : '',
     x.section.length ? h('div', {}, h('h3', { class: 'compat-sub' }, 'Section of line'), checksTable(x.section)) : '',
     x.tracks.length ? h('h3', { class: 'compat-sub' }, `Running tracks (${x.tracks.length})`) : '',
     ...tracks,

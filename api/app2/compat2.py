@@ -52,6 +52,7 @@ RANK = {OK: 0, UNKNOWN: 1, CONDITIONS: 2, FAIL: 3}
 STATUS = {**cx.STATUS, CONDITIONS: "orange"}
 RESULT = {**cx.RESULT, CONDITIONS: "conditions"}
 COLOURS = ("green", "yellow", "orange", "red")
+CODE_OF = {v: k for k, v in STATUS.items()}
 
 
 def _worst(xs) -> int:
@@ -940,10 +941,12 @@ def _sig(x: Feat) -> str:
                        sorted((lc, sorted(json.dumps(canon(t)) for t in ts)) for lc, ts in x.linked.items() if ts)])
 
 
-def statuses(idx: Index, checks: list[PyCheck], one: str | None = None) -> dict[str, int]:
-    """{section IRI: 0/1/2} (status_sql): per section the best of its tracks (each the worst of
-    its track checks, alternatives (atlas:anyOf) counting as their best; unknown without tracks),
-    and the worst of that and the section checks."""
+def ranges(idx: Index, checks: list[PyCheck], one: str | None = None) -> dict[str, tuple[int, int]]:
+    """{section IRI: (status, worst)}: per section the best and the worst of its tracks (each the
+    worst of its track checks, alternatives (atlas:anyOf) counting as their best; unknown without
+    tracks), each combined with the section checks (the worst of the two). The status is the best:
+    a section is as good as its best track. Where the worst differs, only some of its tracks have
+    that status (rinf-atlas#165): a train in normal operation uses the track of its direction."""
     track = [c for c in checks if c.applies_to == "track"]
     section = [c for c in checks if c.applies_to == "section"]
     memo: dict[int, int] = {}
@@ -954,17 +957,26 @@ def statuses(idx: Index, checks: list[PyCheck], one: str | None = None) -> dict[
             x = idx.combos[i]
             w = memo[i] = result_of(track, x)
         return w
-    out: dict[str, int] = {}
+    out: dict[str, tuple[int, int]] = {}
     for s in ([one] if one else idx.sections):
-        st = OK
+        best = worst = OK
         if track:
             ids = idx.combos_of.get(s)
-            st = _best(combo(i) for i in ids) if ids else UNKNOWN
+            if ids:
+                rs = [combo(i) for i in ids]
+                best, worst = _best(rs), _worst(rs)
+            else:
+                best = worst = UNKNOWN
         if section:
-            x = Feat(idx.section.get(s, {}))
-            st = _worst((st, result_of(section, x)))
-        out[s] = st
+            sr = result_of(section, Feat(idx.section.get(s, {})))
+            best, worst = _worst((best, sr)), _worst((worst, sr))
+        out[s] = (best, worst)
     return out
+
+
+def statuses(idx: Index, checks: list[PyCheck], one: str | None = None) -> dict[str, int]:
+    """{section IRI: status} (status_sql): the best of its tracks, see ranges."""
+    return {s: b for s, (b, _) in ranges(idx, checks, one).items()}
 
 
 # ---------- endpoints ----------
@@ -1174,11 +1186,17 @@ def compatibility(req: cx.CompatRequest):
     hit = _results.get(ckey)
     if hit is None:
         ids: dict[str, list[str]] = {c: [] for c in COLOURS}
-        for s, st in statuses(idx, checks).items():
+        # sections where only some tracks have the status, by the colour of their worst track
+        some: dict[str, list[str]] = {c: [] for c in COLOURS}
+        for s, (st, worst) in ranges(idx, checks).items():
             ids[STATUS[st]].append(s)
+            if worst != st:
+                some[STATUS[worst]].append(s)
+        some = {k: v for k, v in some.items() if v}
         hit = {"env": req.env, "version": hashlib.sha1(idx.version.encode()).hexdigest()[:12],
                "checked": [c.key for c in checks], "ignored": ignored,
-               "counts": {k: len(v) for k, v in ids.items()}, **ids}
+               "counts": {k: len(v) for k, v in ids.items()}, **ids,
+               "some_tracks": some, "some_tracks_count": sum(len(v) for v in some.values())}
         if len(_results) > 200:
             _results.clear()
         _results[ckey] = hit
@@ -1199,7 +1217,7 @@ def compatibility_explain(req: cx.ExplainRequest):
     idx = index(env)
     if iri not in set(idx.sections):
         raise HTTPException(404, f"not an indexed {cdef['section_class']}")
-    status = statuses(idx, checks, iri)[iri]
+    status, worst_status = ranges(idx, checks, iri)[iri]
     track = [c for c in checks if c.applies_to == "track"]
     section = [c for c in checks if c.applies_to == "section"]
     rules = {r["key"]: r for r in cdef["rules"]}
@@ -1295,6 +1313,10 @@ def compatibility_explain(req: cx.ExplainRequest):
     lab(sec)
     out = {"iri": iri, "id": iri, "status": STATUS[status], "checked": [c.key for c in checks],
            "ignored": ignored, "section": sec, "tracks": tracks}
+    if worst_status != status:
+        # only some tracks (rinf-atlas#165): how many have the section's status, and the worst
+        out["some_tracks"] = {"worst": STATUS[worst_status], "tracks": len(tracks),
+                              "with_status": sum(RANK[CODE_OF[t["status"]]] <= RANK[status] for t in tracks)}
     if sources is not None:
         out["profile"] = profile
     return out

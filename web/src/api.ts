@@ -465,6 +465,8 @@ export interface CompatResponse {
   checked: string[]; ignored: string[];
   counts: Record<CompatColour, number>;
   green: (number | string)[]; yellow: (number | string)[]; orange: (number | string)[]; red: (number | string)[];
+  /** Sections where only some tracks have the section's status (rinf-atlas#165), by the colour of their worst track. */
+  some_tracks?: Partial<Record<CompatColour, (number | string)[]>>; some_tracks_count?: number;
   /** For a train: its values as combined, and where they come from. */
   profile?: VehicleValues; sources?: Record<string, CompatSource>;
 }
@@ -485,6 +487,8 @@ export interface CompatExplain {
   iri: string; id: number | string; status: CompatColour; checked: string[]; ignored: string[];
   section: CompatCheck[];
   tracks: { id: number | string; iri: string; label: string | null; class: string; status: CompatColour; results: CompatCheck[] }[];
+  /** Only some tracks have the status (rinf-atlas#165): how many do, of how many, and the worst track's colour. */
+  some_tracks?: { worst: CompatColour; tracks: number; with_status: number };
 }
 
 /** An extra map layer configured by whoever deploys this instance (config/layers.yaml, docs/layers.md). */

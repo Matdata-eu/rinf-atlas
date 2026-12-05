@@ -535,3 +535,21 @@ def test_a_specific_check_turns_a_pass_into_unknown():
     assert note.startswith("Specific check needed") and "(223.224 and 224.100)" in note
     steps = cx.explain_rule(rules["gaugingProfile"], rules, ["track"], "section")["steps"]
     assert "needs a specific check" in next(s["text"] for s in steps if s["topic"] == "check")
+
+
+def test_a_section_where_only_some_tracks_pass(client):
+    """rinf-atlas#165: S1 is green through T1, but T2 has no contact line. The section keeps its
+    best track's colour and says that only some tracks have it, and the colour of the worst."""
+    j = client.post("/api/compatibility", json={"env": "prod", "profile": {"energySupplySystem": [AC25]}}).json()
+    assert "http://ex/S1" in j["green"]
+    assert j["some_tracks"] == {"red": ["http://ex/S1"]} and j["some_tracks_count"] == 1
+    e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1",
+                                                        "profile": {"energySupplySystem": [AC25]}}).json()
+    assert e["status"] == "green"
+    assert e["some_tracks"] == {"worst": "red", "tracks": 2, "with_status": 1}
+    # the same gauge on both tracks: every track has the section's status
+    j = client.post("/api/compatibility", json={"env": "prod", "profile": {"wheelSetGauge": [STD]}}).json()
+    assert j["some_tracks"] == {} and j["some_tracks_count"] == 0
+    e = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1",
+                                                        "profile": {"wheelSetGauge": [STD]}}).json()
+    assert "some_tracks" not in e

@@ -199,6 +199,15 @@ PostGIS is read.
   is not derogable fails, orange when only conditional ones fail, and a
   section still takes its best track. The explanation groups the rules by
   these kinds and says, per conditional failure, what it asks for.
+- Only some tracks (rinf-atlas#165, part 1). A section keeps its best
+  track's colour, but where its worst track has another status (one
+  electrified track and one not, one cleared for the gauge and one not) the
+  map stripes it in the worst track's colour, the legend counts these
+  sections and the detail says how many of its tracks have the section's
+  status. A train in normal operation uses the track of its direction (TSI
+  OPE asks for compatibility with the routes the train is planned on), so a
+  green section with red stripes is not a route a train can count on. Not
+  yet: `era:trackDirection` and a status for operational points.
 - Parameters are looked up wherever RINF puts them. The facets a rule
   compares are indexed on every track class, also where that class's own
   facet shape does not list them (a track typed `era:Track` gets the
