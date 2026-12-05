@@ -24,7 +24,11 @@ import * as TE from './train-editor';
 const SRC = 'compat';
 /** TripleTrail only: the same tiles again, for their generalised features (see ensureLayers). */
 const SRC_LOW = 'compat-low';
-const LAYERS = ['compat-casing', 'compat-line', 'compat-some', 'compat-low-casing', 'compat-low-line', 'compat-low-some'];
+const LAYERS = ['compat-casing', 'compat-line', 'compat-some', 'compat-low-casing', 'compat-low-line', 'compat-low-some', 'compat-op'];
+/** Operational points coloured from their own tracks (rinf-atlas#202), from TripleTrail's tiles of the class. */
+const SRC_OP = 'compat-op';
+const OP_CLASS = 'operational-point';
+const OP_MINZOOM = 8;
 const COLOUR: Record<CompatColour, string> = { green: '#12b76a', yellow: '#f5b301', orange: '#c2410c', red: '#e5484d' };
 const CODE: Record<CompatColour, number> = { green: 0, yellow: 1, red: 2, orange: 3 };
 /** Best first, as the legend lists them (rinf-atlas#163: orange between unknown and not compatible). */
@@ -74,10 +78,44 @@ let ctl: AbortController | null = null;
 const statusById = new Map<string, CompatColour>();
 /** TripleTrail's low-zoom number of each section (featureNumber), for the hover tooltip. */
 const statusByNumber = new Map<number, CompatColour>();
+/** Operational point IRI -> colour from its own tracks, and its worst track's where only some fit (rinf-atlas#202). */
+const opById = new Map<string, CompatColour>();
+const opWorstById = new Map<string, CompatColour>();
+/** Points already asked for with the current result, and the request under way. */
+const opAsked = new Set<string>();
+let opCtl: AbortController | null = null;
+
+/** The status of the operational points the map shows (rinf-atlas#202): only those in view from
+ *  zoom OP_MINZOOM, so a check does not send every point of the network. */
+async function loadPoints() {
+  const m = mapRef;
+  const env = store.get().env;
+  if (!m || !result || !saved.show || !env || m.getZoom() < OP_MINZOOM || !m.getSource(SRC_OP)) return;
+  const iris = [...new Set(m.querySourceFeatures(SRC_OP, { sourceLayer: OP_CLASS })
+    .map((f) => f.properties?.iri).filter((x): x is string => typeof x === 'string' && !opAsked.has(x)))].slice(0, 5000);
+  if (!iris.length) return;
+  for (const x of iris) opAsked.add(x);
+  const mine = result;
+  opCtl = new AbortController();
+  try {
+    const r = await api.compatPoints(env, checkInput(), iris, opCtl.signal);
+    if (mine !== result || mapRef !== m) return;
+    for (const [id, pt] of Object.entries(r.points)) {
+      if (!pt) continue;
+      opById.set(id, pt.status);
+      if (pt.worst) opWorstById.set(id, pt.worst);
+      m.setFeatureState({ source: SRC_OP, sourceLayer: OP_CLASS, id }, { s: CODE[pt.status], ...(pt.worst ? { w: CODE[pt.worst] } : {}) });
+    }
+  } catch (e) {
+    if (!isAbort(e)) for (const x of iris) opAsked.delete(x);
+  }
+}
+const loadPointsSoon = debounce(loadPoints, 300);
 /** feature id -> the colour of its worst track, where only some tracks have its status (rinf-atlas#165). */
 const worstById = new Map<string, CompatColour>();
 const SOME_TEXT = 'Some tracks only';
 const SOME_HELP = 'striped: only some running tracks have the colour, the stripes show the worst track. A train in normal operation uses the track of its direction, so check which tracks pass';
+const OP_HELP = `dots, from zoom level ${OP_MINZOOM}: an operational point in the colour of its best own track or siding, ringed in the worst one's where only some fit; points without indexed tracks have no dot`;
 const someSwatch = () => h('span', { class: 'compat-swatch compat-some', 'aria-hidden': 'true' });
 /** Detail-panel blocks to refresh when the result changes. */
 const liveBlocks = new Set<{ el: HTMLElement; feature: Feature }>();
@@ -317,7 +355,7 @@ function ensureLayers(m: maplibregl.Map) {
     const layer = m.getLayer('compat-line') as { sourceLayer?: string } | undefined;
     if (!layer || layer.sourceLayer === sourceLayer()) return;
     for (const id of LAYERS) if (m.getLayer(id)) m.removeLayer(id);
-    for (const id of [SRC, SRC_LOW]) if (m.getSource(id)) m.removeSource(id);
+    for (const id of [SRC, SRC_LOW, SRC_OP]) if (m.getSource(id)) m.removeSource(id);
   }
   const vis = saved.show ? 'visible' : 'none';
   const sl = sourceLayer();
@@ -346,11 +384,31 @@ function ensureLayers(m: maplibregl.Map) {
   m.addSource(SRC_LOW, { type: 'vector', tiles: [sourceTiles()], minzoom: 0, maxzoom: 14 });
   add(SRC, 'compat', ['has', 'iri']);
   add(SRC_LOW, 'compat-low', ['!', ['has', 'iri']]);
+  // Operational points from their own tracks and sidings (rinf-atlas#202): a dot in the colour of
+  // the best track, ringed in the worst one's where only some fit; points without tracks stay bare.
+  m.addSource(SRC_OP, { type: 'vector', tiles: [opTiles()], minzoom: 0, maxzoom: 14, promoteId: { [OP_CLASS]: 'iri' } });
+  const s = ['coalesce', ['feature-state', 's'], -1] as ExpressionSpecification;
+  const w = ['coalesce', ['feature-state', 'w'], -1] as ExpressionSpecification;
+  m.addLayer({ id: 'compat-op', type: 'circle', source: SRC_OP, 'source-layer': OP_CLASS, minzoom: OP_MINZOOM, layout: { visibility: vis },
+    filter: ['has', 'iri'],
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], OP_MINZOOM, 3.5, 14, 7] as ExpressionSpecification,
+      'circle-color': lineColour(s),
+      'circle-stroke-color': ['case', ['>=', w, 0], lineColour(w), '#101828'] as ExpressionSpecification,
+      'circle-stroke-width': ['case', ['>=', w, 0], 2.5, 1] as ExpressionSpecification,
+      'circle-stroke-opacity': ['case', ['>=', s, 0], 1, 0] as ExpressionSpecification,
+    } }, OVERLAY_BEFORE);
+}
+
+function opTiles(): string {
+  const url = api.tilesUrl({ env: store.get().env, classes: [OP_CLASS], filters: {} });
+  return tilesVersion ? `${url}&v=${encodeURIComponent(tilesVersion)}` : url;
 }
 
 function updateSource() {
   if (!mapRef) return;
   for (const id of [SRC, SRC_LOW]) (mapRef.getSource(id) as maplibregl.VectorTileSource | undefined)?.setTiles([sourceTiles()]);
+  (mapRef.getSource(SRC_OP) as maplibregl.VectorTileSource | undefined)?.setTiles([opTiles()]);
 }
 
 function setVisible(on: boolean) {
@@ -402,6 +460,13 @@ function applyResult(r: CompatResponse | null) {
       if (mapRef.getLayer(`${p}-casing`)) mapRef.setPaintProperty(`${p}-casing`, 'line-opacity', casingOpacity(st));
     }
   }
+  // the operational points' dots are asked for when the map shows them (loadPoints)
+  opById.clear();
+  opWorstById.clear();
+  opAsked.clear();
+  opCtl?.abort();
+  if (mapRef.getSource(SRC_OP)) mapRef.removeFeatureState({ source: SRC_OP, sourceLayer: OP_CLASS });
+  if (r) loadPointsSoon();
   const sl = sourceLayer();
   mapRef.removeFeatureState({ source: SRC, sourceLayer: sl });
   if (mapRef.getSource(SRC_LOW)) mapRef.removeFeatureState({ source: SRC_LOW, sourceLayer: sl });
@@ -425,6 +490,10 @@ function applyResult(r: CompatResponse | null) {
 }
 
 function tipNote(f: MapGeoJSONFeature): string | null {
+  if (saved.show && f.properties.class === OP_CLASS && f.properties.iri) {
+    const c = opById.get(String(f.properties.iri)), w = opWorstById.get(String(f.properties.iri));
+    return c ? `${STATUS_TEXT[c]}${w ? ` (some tracks only; worst: ${STATUS_TEXT[w].toLowerCase()})` : ''} · ${checkName()}` : null;
+  }
   if (!saved.show || f.properties.class !== sectionClass()) return null;
   const id = f.properties.id ?? f.id;
   const c = (id != null ? statusById.get(String(id)) : undefined) ?? (f.properties.iri ? statusById.get(String(f.properties.iri)) : undefined)
@@ -447,6 +516,8 @@ function renderLegend() {
     h('span', { class: 'count' }, result ? fmt.format(result.counts[c] ?? 0) : '')));
   if (result?.some_tracks_count) rows.push(h('li', { class: 'compat-some-row', title: SOME_HELP }, someSwatch(), h('span', { class: 'lbl' }, SOME_TEXT),
     h('span', { class: 'count' }, fmt.format(result.some_tracks_count))));
+  if (result) rows.push(h('li', { class: 'compat-some-row', title: OP_HELP }, h('span', { class: 'compat-swatch compat-op-dot', 'aria-hidden': 'true' }),
+    h('span', { class: 'lbl' }, `Operational points (from zoom ${OP_MINZOOM})`), h('span', { class: 'count' }, '')));
   const body = !rules ? h('p', { class: 'muted small' }, rulesErr ? 'Compatibility rules unavailable.' : 'Loading…')
     : !hasFilled() ? h('p', { class: 'muted small' }, trainMode() ? 'Add vehicles with at least one characteristic filled in.' : 'Fill in at least one characteristic of the vehicle.')
     : resultErr ? h('p', { class: 'error small' }, resultErr)
@@ -1169,6 +1240,7 @@ export function initCompat(fromLink = false) {
     mapRef = m;
     ensureLayers(m);
     applyResult(result);
+    m.on('idle', () => { if (result && saved.show && m.getZoom() >= OP_MINZOOM) loadPointsSoon(); });
   });
   store.subscribe((s, prev) => {
     if (changed(s, prev, 'env') && s.env) { result = null; applyResult(null); updateSource(); loadRules(s.env); }
