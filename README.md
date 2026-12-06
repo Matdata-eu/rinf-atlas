@@ -83,7 +83,8 @@ Open `http://<host>:8080`. The first sync loads every provider graph of PROD and
 TripleTrail (about 40 M and 27 M triples; the largest are DB InfraGO and SNCF Réseau).
 Measured on a 4-core test box with all of PROD (101 datasets): the sync took 16 minutes and
 data quality validation 46 minutes more; the map fills in as graphs land. After each start
-TripleTrail needs 8 to 11 minutes to warm up on all of PROD before the map draws. To try it on
+TripleTrail needs about 6 minutes to warm up on all of PROD before the map draws (TripleTrail
+0.4.0, 4 cores). To try it on
 a few countries first, set for example `ATLAS_ONLY_GRAPHS=0088,0084,0082` (Infrabel, ProRail,
 CFL) in `.env`.
 
@@ -95,6 +96,34 @@ the largest dataset (Germany, 11.7 M triples) needs more than 8.6 GB in the work
 Measured on all of PROD: uncached map tiles 1 to 5 ms (the slowest at zoom 3, 0.3 s), a
 vehicle check over 69,711 sections 0.35 s, a line profile of 100 sections 5 s the first time
 and 0.05 s cached.
+
+### Upgrading TripleTrail
+
+A newer TripleTrail (a new `tripletrail` image in `docker-compose.yml`, as from 0.3.x to 0.4.0)
+upgrades each dataset as it opens it, with `upgrade:` lines in its log; on all of PROD that took
+16 s. A dataset it has upgraded cannot be opened by the older version, so back up the
+`tripletrail` volume first:
+
+```sh
+docker compose stop tripletrail
+# back up the volume (`docker volume inspect rinf-atlas-2_tripletrail` shows where it is)
+docker compose pull && docker compose up -d
+```
+
+TripleTrail also keeps a restore point in each upgraded dataset (`pre-upgrade-<version>/`).
+Count on the store's size once more on disk (3 GB for PROD) until you remove it. To go back to
+the older image, stop the server and roll each dataset back with the newer image; the worker
+syncs again what was written since:
+
+```sh
+docker compose stop tripletrail
+for ds in prod uat atlas; do
+  docker compose run --rm --no-deps tripletrail store rollback --location /data --dataset $ds
+done
+```
+
+Once the new version runs well, remove the restore points the same way with
+`store upgrade --finish --location /data --dataset $ds` (with `tripletrail` stopped).
 
 ### Upgrading from 1.x
 
@@ -186,11 +215,9 @@ facet indexes from the data it holds; nothing is downloaded again. Invalid
 shapes are logged and the current set is kept.
 
 The search finds features by their label and by the values of their `text`
-facets (codes such as a uopid, a track or tunnel ID). TripleTrail indexes those
-properties from its `--text-properties` flags in `docker-compose.yml`, one per
-text facet whose path is a single property: add a line there when you add such
-a facet (a test checks they match) and restart TripleTrail. Text facets on a
-longer path are not searchable yet.
+facets (codes such as a uopid, a track or tunnel ID, a border point ID). TripleTrail
+indexes them from the installed shapes, so a new text facet is searchable once the
+worker has installed it; nothing to configure.
 
 Geometry comes from `atlas:geometryPath`; features without their own
 geometry get one from linked features: `atlas:lineBetween (era:opStart
@@ -397,7 +424,7 @@ the data the app shows or the services it loads at runtime:
   and `THIRD_PARTY_NOTICES.md` (the licences of the libraries compiled into it
   and embedded in its HTML reports, all permissive) ship with it in the image
   under `/usr/share/licenses/shacl-report/`.
-- **TripleTrail**: the `tripletrail` service runs its published 0.3.4 image
+- **TripleTrail**: the `tripletrail` service runs its published 0.4.0 image
   ([TripleTrail](https://github.com/Matdata-eu/tripletrail), Apache-2.0)
   unmodified, and the worker image includes the same binary to validate the
   datasets and convert the facet shapes; its `LICENSE`, `NOTICE` and
