@@ -16,11 +16,11 @@ name: rinf-atlas-2
 services:
   # One dataset per environment (prod, uat) with a named graph per ERA graph and the facet shapes
   # as its shape set, and the dataset `atlas` with the app's own state (worker/atlas/state.py).
-  # --text-properties: the search (q=) finds features by these literals besides their label, so
-  # codes such as a uopid are found. One per direct-path `atlas:kind "text"` facet in shapes/
-  # (worker/tests/test_search_codes.py checks they match).
+  # The search (q=) finds features by their label and by their `atlas:kind "text"` facets, such
+  # as a uopid (TripleTrail 0.4.0, tripletrail#820). A newer TripleTrail upgrades the datasets
+  # as it opens them and keeps a restore point (README.md "Upgrading TripleTrail").
   tripletrail:
-    image: ghcr.io/matdata-eu/tripletrail:0.3.4
+    image: ghcr.io/matdata-eu/tripletrail:0.4.0
     restart: unless-stopped
     command: >
       serve --bind 0.0.0.0:7878 --location /data
@@ -28,17 +28,6 @@ services:
             --union-default-graph prod --union-default-graph uat
             --allowed-host tripletrail --timeout 120
             --base-path /tt
-            --text-properties "*=http://data.europa.eu/949/kmPostName"
-            --text-properties "*=http://data.europa.eu/949/opName"
-            --text-properties "*=http://data.europa.eu/949/platformId"
-            --text-properties "*=http://data.europa.eu/949/primaryLocationCode"
-            --text-properties "*=http://data.europa.eu/949/primaryLocationName"
-            --text-properties "*=http://data.europa.eu/949/radioNetworkId"
-            --text-properties "*=http://data.europa.eu/949/sidingId"
-            --text-properties "*=http://data.europa.eu/949/signalId"
-            --text-properties "*=http://data.europa.eu/949/trackId"
-            --text-properties "*=http://data.europa.eu/949/tunnelIdentification"
-            --text-properties "*=http://data.europa.eu/949/uopid"
     environment:
       TRIPLETRAIL_ADMIN_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
       TRIPLETRAIL_UPDATE_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}

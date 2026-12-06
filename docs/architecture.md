@@ -25,7 +25,7 @@ flowchart LR
 
 | Service | Technology | Role |
 |---|---|---|
-| `tripletrail` | [TripleTrail](https://github.com/Matdata-eu/tripletrail) 0.3.4 | The store: one dataset per environment (`prod`, `uat`) with a named graph per ERA graph, the facet shapes as its shape set, and the data quality results; plus the dataset `atlas` with the app's own state. From the shapes it serves the map API (vector tiles, facet counts, feature lists), an OGC API – Features, describe pages and SPARQL. |
+| `tripletrail` | [TripleTrail](https://github.com/Matdata-eu/tripletrail) 0.4.0 | The store: one dataset per environment (`prod`, `uat`) with a named graph per ERA graph, the facet shapes as its shape set, and the data quality results; plus the dataset `atlas` with the app's own state. From the shapes it serves the map API (vector tiles, facet counts, feature lists), an OGC API – Features, describe pages and SPARQL. |
 | `worker` | Python 3.14, TripleTrail (Python package and CLI), shacl-report | Polls ERA and writes changed named graphs to TripleTrail (one Graph Store PUT each), installs the facet shapes, validates each changed dataset against ERA's SHACL shapes (`tripletrail validate`), runs the export jobs and ERATV lookups the api queues. See [datasets.md](datasets.md). |
 | `api` | Python 3.14, FastAPI, uvicorn | What TripleTrail does not answer itself: environments and metadata, dataset status and data quality, the compiled shapes, feature details and describe (over SPARQL), line profiles, the vehicle check, the views' scorecard, export jobs and quick exports, ERATV lookups and the proxy for extra map layers. Contract: [api.md](api.md). |
 | `web` | TypeScript, Vite, MapLibre GL JS, vis-network, nginx | The single-page UI; nginx serves the build, proxies `/api/` to the api and `/tt/{env}/tiles\|ogc\|describe` to TripleTrail, read only. |
@@ -47,8 +47,8 @@ flowchart LR
   severity; the UI adds a copy of each map layer per class. Facet counts,
   search and the results list come from TripleTrail's `/tiles/facets` and
   `/tiles/features`. The search reads TripleTrail's full-text index: labels
-  plus the properties of the direct-path `text` facets, passed as
-  `--text-properties` in `docker-compose.yml`.
+  plus the values of each class's `text` facets (codes such as a uopid), on
+  any path (TripleTrail 0.4.0, tripletrail#820).
 - **Facet semantics.** Shared facets (country, infrastructure manager) apply
   to every class. A class's own facets are scoped to that class
   (`class/key`), so filtering operational points leaves other classes alone.

@@ -1,12 +1,10 @@
 """The search (TripleTrail's `q=`) finds features by their codes, not only by their label.
 
-TripleTrail's map search reads its full-text index, which holds rdfs:label and the properties
-given with `--text-properties`. docker-compose.yml passes one per direct-path `atlas:kind
-"text"` facet of shapes/, as 1.x put those values in its search text: a uopid such as NOKVG
-finds Kongsvinger. These tests keep the two lists equal and check the search against a real
-TripleTrail server started with the compose file's flags.
+Since TripleTrail 0.4.0 (tripletrail#820) its map search also reads the `atlas:kind "text"`
+facets of the installed shapes, on any path, as 1.x put those values in its search text: a
+uopid such as NOKVG finds Kongsvinger, a border point ID its operational point. These tests check
+the search against a real TripleTrail server started as docker-compose.yml starts it.
 """
-import shlex
 import shutil
 import socket
 import subprocess
@@ -22,32 +20,18 @@ from atlas.tt_store import TripleTrail, atlas_pack
 BIN = shutil.which("tripletrail")
 REPO = Path(__file__).resolve().parents[2]
 ERA = "http://data.europa.eu/949/"
-# Text facets on a longer path: the full-text index holds literals of the feature itself, so
-# TripleTrail's search cannot reach these yet (reported upstream).
-NOT_SEARCHABLE = {("operational-point", "referenceBorderPoint.borderPointId")}
 
 
-def compose_text_properties() -> list[str]:
+def test_compose_passes_no_text_properties():
+    # TripleTrail indexes the text facets from the shapes; flags would only add properties.
     compose = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))
-    args = shlex.split(compose["services"]["tripletrail"]["command"])
-    return [args[i + 1] for i, a in enumerate(args) if a == "--text-properties"]
+    assert "--text-properties" not in compose["services"]["tripletrail"]["command"]
 
 
-def test_compose_indexes_every_direct_text_facet():
+def test_shapes_have_text_facets_on_a_path():
     shapes = load_shapes(REPO / "shapes")
-    direct, nested = set(), set()
-    for c in shapes.classes:
-        for f in c.facets:
-            if f.kind == "text":
-                if f.simple:
-                    direct.add(f.simple)
-                else:
-                    nested.add((c.key, f.key))
-    props = compose_text_properties()
-    assert all(p.startswith("*=") for p in props)
-    assert sorted(p[2:] for p in props) == sorted(direct), \
-        "docker-compose.yml --text-properties must list every direct-path text facet of shapes/"
-    assert nested == NOT_SEARCHABLE
+    nested = {(c.key, f.key) for c in shapes.classes for f in c.facets if f.kind == "text" and not f.simple}
+    assert ("operational-point", "referenceBorderPoint.borderPointId") in nested
 
 
 @pytest.fixture(scope="module")
@@ -57,9 +41,8 @@ def tt(tmp_path_factory):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    flags = [x for p in compose_text_properties() for x in ("--text-properties", p)]
     p = subprocess.Popen([BIN, "serve", "--bind", f"127.0.0.1:{port}", "--location", str(tmp_path_factory.mktemp("tt")),
-                          "--dataset", "prod", "--union-default-graph", "prod", *flags],
+                          "--dataset", "prod", "--union-default-graph", "prod"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     base = f"http://127.0.0.1:{port}"
     for _ in range(100):
@@ -79,6 +62,10 @@ INSERT DATA {{ GRAPH <{ERA}graph/0076> {{
   <http://ex/geo/kvg> gsp:asWKT "POINT(12.0 60.19)"^^gsp:wktLiteral .
   <http://ex/op/bv> a era:OperationalPoint ; rdfs:label "Bettembourg-Voyageurs" ;
      era:uopid "LUBt-V" ; gsp:hasGeometry <http://ex/geo/bv> .
+  <http://ex/op/border> a era:OperationalPoint ; rdfs:label "Border" ; era:uopid "XXBRD" ;
+     era:referenceBorderPoint <http://ex/bp/1> ; gsp:hasGeometry <http://ex/geo/border> .
+  <http://ex/bp/1> era:borderPointId "EU00063" .
+  <http://ex/geo/border> gsp:asWKT "POINT(6.0 50.0)"^^gsp:wktLiteral .
   <http://ex/geo/bv> gsp:asWKT "POINT(6.1 49.5)"^^gsp:wktLiteral .
   <http://ex/tunnel/1> a era:Tunnel ; rdfs:label "Tunnel" ; era:tunnelIdentification "TUN-0042" ;
      gsp:hasGeometry <http://ex/geo/t1> .
@@ -107,3 +94,8 @@ def test_search_finds_a_code_with_a_hyphen(tt):
 
 def test_search_finds_other_identifier_codes(tt):
     assert hits(tt, "TUN-0042") == ["http://ex/tunnel/1"]
+
+
+def test_search_finds_a_code_on_a_longer_path(tt):
+    # operational-point referenceBorderPoint.borderPointId: era:referenceBorderPoint/era:borderPointId
+    assert hits(tt, "EU00063") == ["http://ex/op/border"]
