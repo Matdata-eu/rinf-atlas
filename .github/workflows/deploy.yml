@@ -2,7 +2,7 @@ name: Deploy
 
 # Deploys every release tag (vX.Y.Z, not pre-releases like v2.1.0-rc1) to the production server
 # with docker compose; by hand (Run workflow) it deploys any published version again, e.g. an
-# older one to go back. deploy/server/README.md has the server's layout and the first setup.
+# older one to go back, or only checks the connection (action = check). deploy/server/README.md has the server's layout and the first setup.
 #
 # It waits until "Publish images" has pushed the version's three images, copies the tagged
 # source (compose file, config, shapes, site, deploy/) to the server and runs
@@ -21,9 +21,14 @@ on:
     tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
+      action:
+        description: "deploy, or check: verify the host keys and SSH login and print the server's layout (Docker, containers, ports, disk, Caddy), changing nothing"
+        type: choice
+        options: [deploy, check]
+        default: deploy
       version:
-        description: "Version to deploy, e.g. 2.1.0 (its images must be published)"
-        required: true
+        description: "Version to deploy, e.g. 2.1.0 (its images must be published); not needed for check"
+        required: false
       full_backup:
         description: "Also copy the whole TripleTrail volume before deploying"
         type: boolean
@@ -55,6 +60,7 @@ jobs:
     steps:
       - name: Version
         id: v
+        if: inputs.action != 'check'
         env:
           INPUT: ${{ inputs.version }}
         run: |
@@ -63,13 +69,15 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
-          ref: v${{ steps.v.outputs.version }}
+          ref: ${{ steps.v.outputs.version && format('v{0}', steps.v.outputs.version) || '' }}
       - uses: docker/login-action@v4
+        if: inputs.action != 'check'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Wait for the images
+        if: inputs.action != 'check'
         env:
           V: ${{ steps.v.outputs.version }}
         run: |
@@ -112,7 +120,27 @@ jobs:
             StrictHostKeyChecking yes
             ServerAliveInterval 30
           CONF
+      - name: Check the server (changes nothing)
+        if: inputs.action == 'check'
+        run: |
+          ssh server 'bash -s' <<'SH'
+          set +e
+          section() { echo; echo "== $*"; }
+          section "host";   whoami; hostname; . /etc/os-release; echo "$PRETTY_NAME, kernel $(uname -r)"; uptime
+          section "cpu and memory"; nproc; free -h
+          section "disk";   df -h -x tmpfs -x overlay -x devtmpfs
+          section "docker"; docker version --format 'server {{.Server.Version}}' 2>&1; docker compose version 2>&1
+          section "compose projects"; docker compose ls -a 2>&1
+          section "containers"; docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' 2>&1
+          section "volumes"; docker system df -v 2>/dev/null | sed -n '/VOLUME NAME/,/^$/p'
+          section "listening ports"; ss -tlnpH 2>/dev/null | awk '{print $4, $6}' | sort -u
+          section "firewall"; ufw status 2>&1 | head -20
+          section "ssh"; sshd -T 2>/dev/null | grep -Ei '^(permitrootlogin|passwordauthentication|allowusers) '
+          section "caddy"; systemctl is-active caddy 2>&1; grep -vE '^\s*(#|$)' /etc/caddy/Caddyfile 2>/dev/null | head -40
+          section "/opt"; ls -la /opt; ls -la /opt/rinf-atlas 2>/dev/null
+          SH
       - name: Copy the release
+        if: inputs.action != 'check'
         env:
           V: ${{ steps.v.outputs.version }}
         run: |
@@ -120,6 +148,7 @@ jobs:
           sudo_=""; [ "$USER_" = root ] || sudo_="sudo -n"
           ssh server "set -e; d=/opt/rinf-atlas/releases/$V; $sudo_ rm -rf \$d.new; $sudo_ mkdir -p \$d.new; $sudo_ tar -xzf - -C \$d.new; $sudo_ rm -rf \$d; $sudo_ mv \$d.new \$d" < release.tgz
       - name: Deploy
+        if: inputs.action != 'check'
         env:
           V: ${{ steps.v.outputs.version }}
           FULL: ${{ inputs.full_backup && '--full-backup' || '' }}

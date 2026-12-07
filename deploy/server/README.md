@@ -33,6 +33,13 @@ removes the partial file, so the site stays as it was. A stopped stack still cou
 running version, so the next deploy backs up again. A
 pre-release tag (`v2.2.0-rc1`) is not deployed.
 
+## Checking the server
+
+Run **Deploy** by hand with action **check**: it verifies the host keys and the SSH login and
+prints the server's layout (OS, CPU and memory, disk, Docker and its compose projects,
+containers and their ports, volumes, listening ports, firewall, SSH settings, Caddy's sites,
+`/opt`). It changes nothing, so it is safe to run any time, e.g. after setting up the secret.
+
 ## Going back
 
 Run **Deploy** by hand (Actions > Deploy > Run workflow) with the older version. If that older
