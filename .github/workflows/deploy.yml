@@ -97,7 +97,12 @@ jobs:
         run: |
           [ -n "$KEY" ] || { echo "::error::secret DEPLOY_SSH_KEY is not set (environment production)"; exit 1; }
           install -d -m 700 ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          # Without Windows line ends (a key pasted from a Windows editor has them, and ssh then
+          # says "error in libcrypto"), with the final newline ssh needs.
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          ssh-keygen -y -f ~/.ssh/deploy > /dev/null 2>&1 || {
+            echo "::error::DEPLOY_SSH_KEY is not a usable private key: paste the whole OpenSSH key file (-----BEGIN OPENSSH PRIVATE KEY----- to -----END OPENSSH PRIVATE KEY-----), not a PuTTY .ppk or the .pub, and without a passphrase"
+            exit 1; }
           ssh-keyscan -T 15 "$HOST" 2>/dev/null | grep -v '^#' > scanned
           [ -s scanned ] || { echo "::error::no host keys from $HOST"; exit 1; }
           : > ~/.ssh/known_hosts
