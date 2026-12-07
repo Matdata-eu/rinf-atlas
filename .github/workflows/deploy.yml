@@ -133,10 +133,16 @@ jobs:
           section "compose projects"; docker compose ls -a 2>&1
           section "containers"; docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' 2>&1
           section "volumes"; docker system df -v 2>/dev/null | sed -n '/VOLUME NAME/,/^$/p'
-          section "listening ports"; ss -tlnpH 2>/dev/null | awk '{print $4, $6}' | sort -u
-          section "firewall"; ufw status 2>&1 | head -20
-          section "ssh"; sshd -T 2>/dev/null | grep -Ei '^(permitrootlogin|passwordauthentication|allowusers) '
-          section "caddy"; systemctl is-active caddy 2>&1; grep -vE '^\s*(#|$)' /etc/caddy/Caddyfile 2>/dev/null | head -40
+          # The repository is public and so is this log: print layout facts only, nothing about
+          # the server's security settings or secrets.
+          section "ports Atlas and a reverse proxy use (free or which process holds them)"
+          for p in 80 443 7878 8079 8080; do
+            who=$(ss -tlnpH "sport = :$p" 2>/dev/null | grep -o 'users:(("[^"]*"' | head -1 | cut -d'"' -f2)
+            echo "$p ${who:-free}"
+          done
+          section "firewall"; ufw status 2>/dev/null | head -1
+          section "caddy"; echo "host service: $(systemctl is-active caddy 2>&1)"
+          [ -f /etc/caddy/Caddyfile ] && grep -E '^[^[:space:]#{(][^{]*\{\s*$' /etc/caddy/Caddyfile | sed 's/\s*{\s*$//'
           section "/opt"; ls -la /opt; ls -la /opt/rinf-atlas 2>/dev/null
           SH
       - name: Copy the release

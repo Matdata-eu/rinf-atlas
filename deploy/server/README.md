@@ -37,8 +37,11 @@ pre-release tag (`v2.2.0-rc1`) is not deployed.
 
 Run **Deploy** by hand with action **check**: it verifies the host keys and the SSH login and
 prints the server's layout (OS, CPU and memory, disk, Docker and its compose projects,
-containers and their ports, volumes, listening ports, firewall, SSH settings, Caddy's sites,
-`/opt`). It changes nothing, so it is safe to run any time, e.g. after setting up the secret.
+containers and their ports, volumes, whether ports 80, 443, 7878, 8079 and 8080 are free, whether
+ufw is active, the host Caddy's site addresses,
+`/opt`). It changes nothing, so it is safe to run any time, e.g. after setting up the secret. The
+repository is public and so is the run's log: the check prints layout facts only, no secrets
+and nothing about SSH or firewall settings; look those up on the server itself.
 
 ## Going back
 
