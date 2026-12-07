@@ -28,6 +28,10 @@ on:
         description: "Also copy the whole TripleTrail volume before deploying"
         type: boolean
         default: false
+      no_state_backup:
+        description: "Skip the atlas dataset dump (only if it cannot work; deploy/server/README.md)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -119,10 +123,11 @@ jobs:
         env:
           V: ${{ steps.v.outputs.version }}
           FULL: ${{ inputs.full_backup && '--full-backup' || '' }}
+          NOSTATE: ${{ inputs.no_state_backup && '--no-state-backup' || '' }}
           PUBLIC_URL: ${{ vars.ATLAS_PUBLIC_URL }}
         run: |
           sudo_=""; [ "$USER_" = root ] || sudo_="sudo -n"
-          ssh server "$sudo_ env ATLAS_PUBLIC_URL='$PUBLIC_URL' bash /opt/rinf-atlas/releases/$V/deploy/server/deploy.sh $V $FULL"
+          ssh server "$sudo_ env ATLAS_PUBLIC_URL='$PUBLIC_URL' bash /opt/rinf-atlas/releases/$V/deploy/server/deploy.sh $V $FULL $NOSTATE"
       - name: Remove the key
         if: always()
         run: rm -f ~/.ssh/deploy
