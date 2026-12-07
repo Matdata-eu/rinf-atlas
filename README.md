@@ -97,6 +97,12 @@ Measured on all of PROD: uncached map tiles 1 to 5 ms (the slowest at zoom 3, 0.
 vehicle check over 69,711 sections 0.35 s, a line profile of 100 sections 5 s the first time
 and 0.05 s cached.
 
+### Deploying to a server
+
+Every release tag is deployed to the project's own server by the **Deploy** workflow, with a
+backup first; [deploy/server/README.md](deploy/server/README.md) has the details. Forks can
+reuse it with their own host, key and pinned host keys.
+
 ### Upgrading TripleTrail
 
 A newer TripleTrail (a new `tripletrail` image in `docker-compose.yml`, as from 0.3.x to 0.4.0)
@@ -290,6 +296,8 @@ default).
 | `ATLAS_TRIPLETRAIL_TOKEN` | required | token for TripleTrail's writes and admin requests (the worker and api send it) |
 | `ATLAS_PORT` | `8080` | host port of the web UI |
 | `ATLAS_TRIPLETRAIL_PORT`, `ATLAS_API_PORT` | `7878`, `8079` | host ports, on `127.0.0.1` only, of TripleTrail (its own UI, SPARQL, map and OGC API) and the api |
+| `ATLAS_HOST_IP` | `0.0.0.0` | host address of the web UI; `127.0.0.1` behind a reverse proxy on the same host |
+| `ATLAS_TRIPLETRAIL_EXTRA_ARGS` | | extra arguments for `tripletrail serve`, e.g. datasets of another app sharing this TripleTrail ([deploy/server/README.md](deploy/server/README.md)) |
 | `ATLAS_ENVS` | all | environments to load and serve (`prod,uat`) |
 | `ATLAS_ONLY_GRAPHS` | all | graphs to load (IM codes like `0088,0084` or graph IRIs) |
 | `ATLAS_POLL_MINUTES` | `30` | how often the worker checks for new datasets |
@@ -343,6 +351,7 @@ that remain for a public instance (domain, redirects, Search Console).
 | `site/` | optional pages for your instance, such as `privacy.html` |
 | `tests/` | `smoke.sh` end-to-end test and its sample data in `fixtures/` |
 | `scripts/` | `check-commits.sh` (Conventional Commits check) |
+| `deploy/server/` | deploying releases to the project's server (the Deploy workflow's script, Caddy site, pinned host keys) |
 | `third_party/` | licences of third-party material (ERA ontology and shapes) |
 | `docs/api.md` | HTTP API contract |
 | `docs/urls.md` | shareable links: the URL scheme of the web app |

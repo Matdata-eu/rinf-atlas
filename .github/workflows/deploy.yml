@@ -1,0 +1,128 @@
+name: Deploy
+
+# Deploys every release tag (vX.Y.Z, not pre-releases like v2.1.0-rc1) to the production server
+# with docker compose; by hand (Run workflow) it deploys any published version again, e.g. an
+# older one to go back. deploy/server/README.md has the server's layout and the first setup.
+#
+# It waits until "Publish images" has pushed the version's three images, copies the tagged
+# source (compose file, config, shapes, site, deploy/) to the server and runs
+# deploy/server/deploy.sh there, which backs up first (the `atlas` dataset always, the whole
+# TripleTrail volume when the TripleTrail image changes) and then pulls and starts the release.
+#
+# Needs, under Settings > Environments > production:
+#   secret   DEPLOY_SSH_KEY     private key (OpenSSH format) that may log in as DEPLOY_USER
+#   variable DEPLOY_HOST        the server's address (default 95.216.102.116)
+#   variable DEPLOY_USER        default root; another user needs passwordless sudo
+#   variable ATLAS_PUBLIC_URL   written into .env on the first deploy only, e.g. https://rinf-atlas.matdata.eu
+# The host keys are pinned in deploy/server/host-keys.sha256: the job stops if the server shows
+# another key.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to deploy, e.g. 2.1.0 (its images must be published)"
+        required: true
+      full_backup:
+        description: "Also copy the whole TripleTrail volume before deploying"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment:
+      name: production
+      url: ${{ vars.ATLAS_PUBLIC_URL }}
+    env:
+      HOST: ${{ vars.DEPLOY_HOST || '95.216.102.116' }}
+      USER_: ${{ vars.DEPLOY_USER || 'root' }}
+    steps:
+      - name: Version
+        id: v
+        env:
+          INPUT: ${{ inputs.version }}
+        run: |
+          v="${INPUT:-${GITHUB_REF_NAME#v}}"; v="${v#v}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a version: $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ steps.v.outputs.version }}
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Wait for the images
+        env:
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for i in $(seq 120); do
+            missing=""
+            for svc in worker api web; do
+              docker manifest inspect "$image-$svc:$V" >/dev/null 2>&1 || missing="$missing $svc"
+            done
+            [ -z "$missing" ] && { echo "all images of $V are published"; exit 0; }
+            echo "waiting for:$missing ($i/120)"; sleep 30
+          done
+          echo "::error::images of $V not published after an hour:$missing"; exit 1
+      - name: SSH key and pinned host keys
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::secret DEPLOY_SSH_KEY is not set (environment production)"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          ssh-keyscan -T 15 "$HOST" 2>/dev/null | grep -v '^#' > scanned
+          [ -s scanned ] || { echo "::error::no host keys from $HOST"; exit 1; }
+          : > ~/.ssh/known_hosts
+          while read -r line; do
+            type=$(echo "$line" | awk '{print $2}')
+            fp=$(echo "$line" | ssh-keygen -lf - | awk '{print $2}')
+            want=$(awk -v t="$type" '$1 == t {print $2}' deploy/server/host-keys.sha256)
+            if [ -z "$want" ]; then echo "skipping unpinned $type key"; continue; fi
+            [ "$fp" = "$want" ] || { echo "::error::$type host key is $fp, pinned $want"; exit 1; }
+            echo "$line" >> ~/.ssh/known_hosts
+          done < scanned
+          [ -s ~/.ssh/known_hosts ] || { echo "::error::no scanned key matches deploy/server/host-keys.sha256"; exit 1; }
+          echo "verified: $(awk '{print $2}' ~/.ssh/known_hosts | xargs)"
+          cat > ~/.ssh/config <<CONF
+          Host server
+            HostName $HOST
+            User $USER_
+            IdentityFile ~/.ssh/deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+          CONF
+      - name: Copy the release
+        env:
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          git archive --format=tar.gz "HEAD" docker-compose.yml .env.example config shapes site deploy > release.tgz
+          sudo_=""; [ "$USER_" = root ] || sudo_="sudo -n"
+          ssh server "set -e; d=/opt/rinf-atlas/releases/$V; $sudo_ rm -rf \$d.new; $sudo_ mkdir -p \$d.new; $sudo_ tar -xzf - -C \$d.new; $sudo_ rm -rf \$d; $sudo_ mv \$d.new \$d" < release.tgz
+      - name: Deploy
+        env:
+          V: ${{ steps.v.outputs.version }}
+          FULL: ${{ inputs.full_backup && '--full-backup' || '' }}
+          PUBLIC_URL: ${{ vars.ATLAS_PUBLIC_URL }}
+        run: |
+          sudo_=""; [ "$USER_" = root ] || sudo_="sudo -n"
+          ssh server "$sudo_ env ATLAS_PUBLIC_URL='$PUBLIC_URL' bash /opt/rinf-atlas/releases/$V/deploy/server/deploy.sh $V $FULL"
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/deploy
