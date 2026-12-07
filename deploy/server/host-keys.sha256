@@ -1,0 +1,6 @@
+# SHA256 fingerprints of the production server's SSH host keys (from Hetzner's Robot), one per
+# key type. The deploy workflow scans the server's keys and connects only if every scanned key
+# matches its line here. Update this file when the server is reinstalled.
+ecdsa-sha2-nistp256 SHA256:+EEXk4gljiPF0oo7bG8CN1hzR/JdJo0GgLh4cZRYBSk
+ssh-ed25519 SHA256:EFi0I3RVoPOi1UOZ2KEh18+C6BE7crIqvvo2eqjcjxI
+ssh-rsa SHA256:G3rGg/hr44o2eoRaahDi0xJKLTkYbu7kuWuzTgcnFCg

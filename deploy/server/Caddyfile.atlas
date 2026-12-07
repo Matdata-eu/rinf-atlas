@@ -1,0 +1,12 @@
+# RINF Atlas's site for the host's Caddy (the one ViaFerra's provision.sh installs). Append it
+# to /etc/caddy/Caddyfile with the real host name, then `systemctl reload caddy`. Caddy gets
+# the certificate itself and sets X-Forwarded-For and X-Forwarded-Proto.
+{$ATLAS_HOST} {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080 {
+		# Exports and the vehicle check over a long route can take up to TripleTrail's 120 s.
+		transport http {
+			response_header_timeout 130s
+		}
+	}
+}

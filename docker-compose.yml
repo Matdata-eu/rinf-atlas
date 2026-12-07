@@ -28,6 +28,7 @@ services:
             --union-default-graph prod --union-default-graph uat
             --allowed-host tripletrail --timeout 120
             --base-path /tt
+            ${ATLAS_TRIPLETRAIL_EXTRA_ARGS:-}
     environment:
       TRIPLETRAIL_ADMIN_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
       TRIPLETRAIL_UPDATE_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
@@ -112,7 +113,9 @@ services:
       context: ./web
     restart: unless-stopped
     ports:
-      - "${ATLAS_PORT:-8080}:80"
+      # ATLAS_HOST_IP=127.0.0.1 keeps it behind a reverse proxy on the same host (Docker's
+      # published ports bypass a host firewall such as ufw).
+      - "${ATLAS_HOST_IP:-0.0.0.0}:${ATLAS_PORT:-8080}:80"
     environment:
       ATLAS_PUBLIC_URL: ${ATLAS_PUBLIC_URL:-}
       ATLAS_INDEXING: ${ATLAS_INDEXING:-}
