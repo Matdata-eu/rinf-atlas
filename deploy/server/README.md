@@ -16,7 +16,9 @@ TripleTrail.
 4. Runs [`deploy.sh`](deploy.sh) there, which
    - pulls the images (nothing changes if that fails);
    - saves the `atlas` dataset (jobs, exports, settings, ERATV lookups) to
-     `/var/backups/rinf-atlas/atlas-<time>.nq.gz` (the last 14 are kept);
+     `/var/backups/rinf-atlas/atlas-<time>.nq.gz` (the last 14 are kept), through a one-off
+     container of the new api image, so it works while the running api is broken. Only if the
+     dump itself cannot work (TripleTrail does not start) tick **no state backup** on a manual run;
    - when the TripleTrail image changes, or with **full backup** ticked on a manual run, stops
      TripleTrail and copies its whole volume to `tripletrail-volume-<time>.tar.gz` (the last 2
      are kept). A newer TripleTrail upgrades the datasets in place, and an older one cannot
@@ -25,7 +27,10 @@ TripleTrail.
      the same across releases), points `/opt/rinf-atlas/current` at it and waits up to 10
      minutes for `/api/health`.
 
-The job fails, and changes nothing, if the images, the SSH key or the backup are missing. A
+The job fails if the images, the SSH key or a backup are missing. If a step fails after the
+stack was stopped for the volume copy, the script starts the previous containers again and
+removes the partial file, so the site stays as it was. A stopped stack still counts as the
+running version, so the next deploy backs up again. A
 pre-release tag (`v2.2.0-rc1`) is not deployed.
 
 ## Going back

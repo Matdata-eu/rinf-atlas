@@ -3,7 +3,7 @@
 # the tagged source (docker-compose.yml, config/, shapes/, site/, deploy/) to
 # $ATLAS_HOME/releases/<version> and runs this script from there, as root:
 #
-#   bash $ATLAS_HOME/releases/2.1.0/deploy/server/deploy.sh 2.1.0 [--full-backup]
+#   bash $ATLAS_HOME/releases/2.1.0/deploy/server/deploy.sh 2.1.0 [--full-backup] [--no-state-backup]
 #
 # Layout:  $ATLAS_HOME/.env                the settings, kept across releases (made on first run)
 #          $ATLAS_HOME/releases/<version>   one folder per release, its .env a link to the above
@@ -19,8 +19,15 @@
 # from ERA. Nothing is rolled back automatically; deploy an older version to go back, and for a
 # TripleTrail downgrade restore the volume copy first (deploy/server/README.md).
 set -euo pipefail
-VERSION="${1:?usage: deploy.sh <version> [--full-backup]}"
-FULL_BACKUP=0; [ "${2:-}" = --full-backup ] && FULL_BACKUP=1
+VERSION="${1:?usage: deploy.sh <version> [--full-backup] [--no-state-backup]}"; shift
+FULL_BACKUP=0; STATE_BACKUP=1
+for arg in "$@"; do
+  case "$arg" in
+    --full-backup) FULL_BACKUP=1 ;;
+    --no-state-backup) STATE_BACKUP=0 ;;   # only when the dump itself cannot work; see README
+    *) echo "unknown option $arg" >&2; exit 1 ;;
+  esac
+done
 ATLAS_HOME="${ATLAS_HOME:-/opt/rinf-atlas}"
 BACKUPS="${BACKUPS:-/var/backups/rinf-atlas}"
 KEEP_STATE="${KEEP_STATE:-14}"      # atlas dataset dumps kept
@@ -50,11 +57,13 @@ files="docker-compose.yml"
 [ -f "$ATLAS_HOME/local.yml" ] && files="$files:$ATLAS_HOME/local.yml"
 compose() { (cd "$REL" && COMPOSE_FILE="$files" ATLAS_VERSION="$VERSION" docker compose "$@"); }
 
-# What runs now, and what the new release wants.
-tt_running=$(docker ps --filter "label=com.docker.compose.project=$PROJECT" \
-  --filter "label=com.docker.compose.service=tripletrail" --format '{{.Image}}' | head -1)
+# What ran last, and what the new release wants. Stopped containers count too: a deploy that
+# stopped the stack and then failed must not let the next one skip the backups.
+tt_id=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" \
+  --filter "label=com.docker.compose.service=tripletrail" | head -1)
+tt_running=""; [ -n "$tt_id" ] && tt_running=$(docker inspect -f '{{.Config.Image}}' "$tt_id")
 tt_new=$(compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["tripletrail"]["image"])')
-say "deploying $VERSION; TripleTrail ${tt_running:-not running} -> $tt_new"
+say "deploying $VERSION; TripleTrail ${tt_running:-none yet} -> $tt_new"
 
 say "pulling images"
 for attempt in 1 2 3; do
@@ -63,21 +72,33 @@ for attempt in 1 2 3; do
   sleep 20
 done
 
+# Puts the old stack back (its own containers, old images) if a step below fails before the new
+# release starts, so a failed deploy leaves the site as it was.
+stopped=0
+restore() {
+  rm -f "$BACKUPS"/*.part
+  if [ "$stopped" = 1 ]; then
+    echo "error: deploy failed; starting the previous containers again" >&2
+    docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" | xargs -r docker start >/dev/null || true
+  fi
+}
+trap restore ERR
+
 stamp=$(date -u +%Y%m%dT%H%MZ)
-if [ -n "$tt_running" ]; then
+if [ -n "$tt_running" ] && [ "$STATE_BACKUP" = 1 ]; then
   say "saving the atlas dataset"
+  [ "$(docker inspect -f '{{.State.Running}}' "$tt_id")" = true ] || { docker start "$tt_id" >/dev/null; sleep 20; }
   token=$(grep '^ATLAS_TRIPLETRAIL_TOKEN=' "$ATLAS_HOME/.env" | cut -d= -f2-)
   f="$BACKUPS/atlas-$stamp.nq.gz"
-  # Through the api container, which reaches TripleTrail on the compose network.
-  if compose exec -T -e TOKEN="$token" api python -c '
+  # A one-off container of the new api image on the compose network: works whether or not the
+  # api runs (a fix release may be for a broken api).
+  compose run --rm --no-deps -T -e TOKEN="$token" api python -c '
 import os, shutil, sys, urllib.request as u
 r = u.urlopen(u.Request(os.environ["ATLAS_TRIPLETRAIL_URL"] + "/atlas/data",
     headers={"Accept": "application/n-quads", "Authorization": "Bearer " + os.environ["TOKEN"]}), timeout=600)
-shutil.copyfileobj(r, sys.stdout.buffer)' | gzip > "$f.part" && [ -s "$f.part" ]; then
-    mv "$f.part" "$f"; echo "   $f ($(du -h "$f" | cut -f1))"
-  else
-    rm -f "$f.part"; echo "error: could not save the atlas dataset; nothing deployed" >&2; exit 1
-  fi
+shutil.copyfileobj(r, sys.stdout.buffer)' | gzip > "$f.part"
+  [ -n "$(gzip -dc "$f.part" | head -c 1)" ] || { echo "error: the atlas dataset came back empty; nothing deployed" >&2; false; }
+  mv "$f.part" "$f"; echo "   $f ($(du -h "$f" | cut -f1))"
   ls -1t "$BACKUPS"/atlas-*.nq.gz | tail -n +"$((KEEP_STATE + 1))" | xargs -r rm -f
 fi
 
@@ -86,9 +107,10 @@ if [ -n "$tt_running" ] && { [ "$tt_running" != "$tt_new" ] || [ "$FULL_BACKUP" 
   f="$BACKUPS/tripletrail-volume-$stamp.tar.gz"
   need=$(docker run --rm -v "$vol:/data:ro" alpine du -sk /data | cut -f1)
   free=$(df -Pk "$BACKUPS" | awk 'NR==2 {print $4}')
-  [ "$free" -gt $((need + need / 4)) ] || { echo "error: $BACKUPS has ${free} KB free, the volume needs ${need} KB" >&2; exit 1; }
-  say "stopping TripleTrail and copying its volume ($((need / 1024)) MB), as $tt_running wrote it"
-  compose stop worker api web tripletrail
+  [ "$free" -gt $((need + need / 4)) ] || { echo "error: $BACKUPS has ${free} KB free, the volume needs ${need} KB" >&2; false; }
+  say "stopping the stack and copying TripleTrail's volume ($((need / 1024)) MB), as $tt_running wrote it"
+  stopped=1
+  docker ps -q --filter "label=com.docker.compose.project=$PROJECT" | xargs -r docker stop >/dev/null
   docker run --rm -v "$vol:/data:ro" -v "$BACKUPS:/out" alpine \
     tar -czf "/out/$(basename "$f").part" -C /data .
   mv "$f.part" "$f"
@@ -97,6 +119,7 @@ if [ -n "$tt_running" ] && { [ "$tt_running" != "$tt_new" ] || [ "$FULL_BACKUP" 
   ls -1t "$BACKUPS"/tripletrail-volume-*.tar.gz | tail -n +"$((KEEP_VOLUME + 1))" \
     | while read -r old; do rm -f "$old" "${old%.tar.gz}.image"; done
 fi
+trap - ERR
 
 say "starting $VERSION"
 compose up -d --remove-orphans
