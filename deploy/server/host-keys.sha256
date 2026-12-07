@@ -1,6 +1,8 @@
-# SHA256 fingerprints of the production server's SSH host keys (from Hetzner's Robot), one per
-# key type. The deploy workflow scans the server's keys and connects only if every scanned key
-# matches its line here. Update this file when the server is reinstalled.
-ecdsa-sha2-nistp256 SHA256:+EEXk4gljiPF0oo7bG8CN1hzR/JdJo0GgLh4cZRYBSk
-ssh-ed25519 SHA256:EFi0I3RVoPOi1UOZ2KEh18+C6BE7crIqvvo2eqjcjxI
-ssh-rsa SHA256:G3rGg/hr44o2eoRaahDi0xJKLTkYbu7kuWuzTgcnFCg
+# SHA256 fingerprints of the production server's SSH host keys, one per key type, as
+# `ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub` prints them on the server (Mathias, 2026-12-07;
+# the fingerprints in Hetzner's Robot were the rescue system's). The deploy workflow scans the
+# server's keys and connects only if every scanned key matches its line here. Update this file
+# when the server is reinstalled.
+ecdsa-sha2-nistp256 SHA256:9M/Sv1BhW7n7pCdD8xiZseFf+3s62JFFV1TYgjCX3zo
+ssh-ed25519 SHA256:lEfJ+0BEsgQtDOjFmcZbIx7I3Uq/hpfsoDbSh6d2h00
+ssh-rsa SHA256:9GFsjM5AkCox3mX25SRY/S3Hl5gOkdfrFkDhD3/srdo
