@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Privacy statement and legal notice · RINF Atlas</title>
+  <style>
+    body { font: 15px/1.55 system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 16px; }
+    h1 { font-size: 1.5rem; } h2 { font-size: 1.1rem; margin-top: 1.6rem; }
+    address { font-style: normal; }
+    td, th { text-align: left; vertical-align: top; padding: 2px 12px 2px 0; }
+  </style>
+</head>
+<body>
+  <h1>Privacy statement</h1>
+  <p>This instance of RINF Atlas at <a href="https://rinf-atlas.matdata.eu">rinf-atlas.matdata.eu</a>
+    is operated by MatData BV, which is the controller of the personal data described below
+    (see the <a href="#legal-notice">legal notice</a> for our company details). Questions about this
+    statement or your data: <a href="mailto:info@matdata.eu">info@matdata.eu</a>.</p>
+
+  <h2>In short</h2>
+  <p>RINF Atlas has no accounts, cookies, analytics or tracking. The only personal data we process is
+    your IP address and the technical details of your requests, in our web server's access log, to
+    run and secure the service and to count, in aggregate, how much and from where it is used. The
+    log is deleted automatically after 31 days.</p>
+
+  <h2>Access logs on our server</h2>
+  <p>RINF Atlas runs on a server rented from Hetzner Online GmbH in its EU data centres. Our reverse
+    proxy (Caddy) logs every request to this site: your IP address, the date and time, the requested
+    address (which includes the map area, filters and search terms you use), the response status, the
+    referring page and your browser's user agent. Cookies and authorisation headers are removed before
+    anything is stored.</p>
+  <p>From the IP address we look up an approximate country and city with a GeoLite2 database kept on
+    our own server; nothing is sent to a third party for this. The logs travel over an encrypted
+    tunnel to MatData's own monitoring server in Belgium. They are not shared, sold or used to profile
+    visitors, and are deleted automatically after 31 days.</p>
+  <p>The application containers behind the proxy do not keep their own record of your IP address:
+    the web container's access log is switched off, and the API only sees requests coming from the
+    web container.</p>
+  <p><strong>Purpose and legal basis.</strong> Operating the service, diagnosing faults, detecting and
+    preventing abuse, and usage statistics that we only look at in aggregate, based on our legitimate
+    interest in running a reliable and secure website (Article&nbsp;6(1)(f) GDPR). You can object to
+    this processing; see your rights below.</p>
+
+  <h2>Cloudflare</h2>
+  <p>Requests to rinf-atlas.matdata.eu pass through Cloudflare, Inc., which we use as content
+    delivery network and to protect the site against attacks. Cloudflare processes your IP address
+    and request data on our behalf for that purpose and may do so outside the European Economic
+    Area, under the EU&ndash;US Data Privacy Framework and the European Commission's standard
+    contractual clauses. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy
+    policy</a>.</p>
+
+  <h2>Map tiles loaded by your browser</h2>
+  <ul>
+    <li>The background map is loaded by your browser from <code>tile.openstreetmap.org</code>,
+      run by the OpenStreetMap Foundation, which receives your IP address, user agent and this page as
+      referrer (<a href="https://osmfoundation.org/wiki/Privacy_Policy">privacy policy</a>).</li>
+    <li>When you switch on the OpenRailwayMap overlay, its tiles are loaded from
+      <code>tiles.openrailwaymap.org</code> in the same way
+      (<a href="https://www.openrailwaymap.org/imprint-en.html">OpenRailwayMap</a>).</li>
+    <li>The satellite layer (Esri World Imagery) is fetched by our server and passed on to you.
+      Esri does not receive your IP address.</li>
+  </ul>
+
+  <h2>Data from the European Union Agency for Railways</h2>
+  <p>The infrastructure data is published by the infrastructure managers through ERA's Register of
+    Infrastructure (RINF). Our server downloads it in advance. When you use &ldquo;Describe live&rdquo;
+    or the graph view, our server queries ERA's SPARQL endpoint for the selected element; only the
+    element's identifier is sent, not your IP address.</p>
+
+  <h2>Stored in your browser</h2>
+  <p>Some choices are kept in your browser's local storage so they survive a reload: your light or
+    dark theme, the vehicle profiles and parameters you enter in the vehicle check, and that you
+    accepted its disclaimer. This data never leaves your browser; you can remove it by clearing this
+    site's data. The map position, filters and selection are kept in the part of the address after
+    <code>#</code>, which browsers do not send to any server.</p>
+
+  <h2>Your rights</h2>
+  <p>Under the GDPR you can ask us for access to, rectification or erasure of your personal data, ask
+    us to restrict its processing, and object to processing based on our legitimate interest. Write to
+    <a href="mailto:info@matdata.eu">info@matdata.eu</a>; to find your requests in the access log we
+    need your IP address and the approximate time of your visit. You can also lodge a complaint with
+    the Belgian Data Protection Authority (Gegevensbeschermingsautoriteit / Autorit&eacute; de
+    protection des donn&eacute;es), Drukpersstraat 35, 1000 Brussels,
+    <a href="https://www.dataprotectionauthority.be">www.dataprotectionauthority.be</a>.</p>
+
+  <h2 id="legal-notice">Legal notice</h2>
+  <address>
+    <table>
+      <tr><th>Operator</th><td>MatData BV (besloten vennootschap)</td></tr>
+      <tr><th>Registered office</th><td>Bogaertstraat 11, 1910 Kampenhout, Belgium</td></tr>
+      <tr><th>Company number</th><td>1015.480.825 (Crossroads Bank for Enterprises)</td></tr>
+      <tr><th>VAT</th><td>BE 1015.480.825</td></tr>
+      <tr><th>E-mail</th><td><a href="mailto:info@matdata.eu">info@matdata.eu</a></td></tr>
+      <tr><th>Website</th><td><a href="https://matdata.eu">matdata.eu</a></td></tr>
+    </table>
+  </address>
+  <p>RINF Atlas is open source software (<a href="https://github.com/Matdata-eu/rinf-atlas">source
+    code</a>, MIT licence). This instance is provided free of charge on a best-effort basis, without
+    any guarantee of availability or accuracy. It is not affiliated with or endorsed by the European
+    Union Agency for Railways; the RINF data remains subject to
+    <a href="https://www.era.europa.eu/">ERA</a>'s terms of use.</p>
+
+  <p><small>Last updated: 7 December 2026</small></p>
+</body>
+</html>

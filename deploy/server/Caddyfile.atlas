@@ -1,7 +1,15 @@
 # RINF Atlas's site for the host's Caddy (the one ViaFerra's provision.sh installs). Append it
 # to /etc/caddy/Caddyfile with the real host name, then `systemctl reload caddy`. Caddy gets
 # the certificate itself and sets X-Forwarded-For and X-Forwarded-Proto.
+#
+# It follows MatData's shared hosting checklist, like the other sites on that host: the host name
+# is proxied through Cloudflare (the host Caddyfile's global block trusts Cloudflare's ranges and
+# reads Cf-Connecting-Ip), and the `access_log` snippet defined there writes this site's JSON log
+# to /var/log/caddy/access-atlas.log, which the monitoring agent ships to MatData's Loki for 31
+# days (privacy.matdata.html says so). The `security_headers` snippet is defined there as well.
 {$ATLAS_HOST} {
+	import access_log atlas
+	import security_headers
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8080 {
 		# Exports and the vehicle check over a long route can take up to TripleTrail's 120 s.

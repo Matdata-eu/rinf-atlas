@@ -70,7 +70,12 @@ syncs again what ERA published since.
   change it; edit it on the server and deploy again.
 - Reverse proxy: the web app listens on `127.0.0.1:8080` only (Docker's published ports bypass
   ufw). Add [`Caddyfile.atlas`](Caddyfile.atlas) to the host's Caddy with the real host name
-  and point DNS at the server.
+  and point DNS at the server, proxied through Cloudflare (orange cloud). It needs the host
+  Caddyfile's Cloudflare `trusted_proxies` and its `access_log` and `security_headers` snippets
+  (ViaFerra's `deploy/host/Caddyfile`).
+- Privacy page: matdata.eu's instance uses [`privacy.matdata.html`](privacy.matdata.html). Copy it
+  once to `/opt/rinf-atlas/site/privacy.html`; every deploy copies that file into the release's
+  `site/` (docs/privacy.md).
 - Data: an empty TripleTrail loads PROD and UAT from ERA in a few hours. To skip that, copy
   the `rinf-atlas-2_tripletrail` volume from the old host (stop TripleTrail there first) into
   the new one before the first deploy.
