@@ -99,7 +99,8 @@ replaces only the demo's datasets and stops TripleTrail for a few minutes.
   `tripletrail`. `ATLAS_TRIPLETRAIL_TOKEN` is the demo's `ADMIN_TOKEN`.
 - The first deploy sets both by itself when the network exists and
   `/opt/tripletrail-demo/.env` holds the token, so deploy the demo first.
-- `deploy.sh` still saves the `atlas` dataset before each deploy; it skips the volume copy.
+- `deploy.sh` still saves the `atlas` dataset before each deploy; it skips the volume copy, also
+  with **full backup** ticked (it warns then).
 - demo.tripletrail.eu serves Atlas's `prod` and `uat` read only; the demo's Caddy block refuses
   `/atlas` (export jobs and ERATV lookups).
 

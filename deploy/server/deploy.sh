@@ -81,6 +81,7 @@ if [ -n "$shared" ]; then
   docker network inspect "$shared" >/dev/null 2>&1 \
     || { echo "error: network $shared does not exist: deploy the TripleTrail demo first" >&2; exit 1; }
   tt_id=""; tt_running=""; tt_new="the shared one on $shared"
+  [ "$FULL_BACKUP" = 0 ] || echo "warning: --full-backup does nothing on a shared TripleTrail: its volume is the TripleTrail demo's to back up" >&2
 else
   tt_new=$(compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["tripletrail"]["image"])')
 fi
