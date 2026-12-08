@@ -101,8 +101,8 @@ replaces only the demo's datasets and stops TripleTrail for a few minutes.
   `/opt/tripletrail-demo/.env` holds the token, so deploy the demo first.
 - `deploy.sh` still saves the `atlas` dataset before each deploy; it skips the volume copy, also
   with **full backup** ticked (it warns then).
-- demo.tripletrail.eu serves Atlas's `prod` and `uat` read only; the demo's Caddy block refuses
-  `/atlas` (export jobs and ERATV lookups).
+- demo.tripletrail.eu serves all of Atlas's datasets read only, `atlas` (export jobs and ERATV
+  lookups) included: Mathias wants them in the demo (2026-12-08).
 
 Without `ATLAS_TRIPLETRAIL_NETWORK` the stack runs its own TripleTrail as everywhere else. Its
 command takes extra arguments from `ATLAS_TRIPLETRAIL_EXTRA_ARGS`, and
