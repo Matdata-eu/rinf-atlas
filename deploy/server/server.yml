@@ -1,0 +1,8 @@
+# Always added by deploy.sh on the production server, after docker-compose.yml: the web app
+# listens on 127.0.0.1 only, behind the host's Caddy, whatever the release's own compose file
+# says (releases before ATLAS_HOST_IP published it on every address, and Docker's published
+# ports go past ufw).
+services:
+  web:
+    ports: !override
+      - "127.0.0.1:${ATLAS_PORT:-8080}:80"

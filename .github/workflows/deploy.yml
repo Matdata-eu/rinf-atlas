@@ -67,9 +67,14 @@ jobs:
           v="${INPUT:-${GITHUB_REF_NAME#v}}"; v="${v#v}"
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a version: $v"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
+      # The deploy tooling (deploy/) comes from the commit this workflow runs at, so a fix to it
+      # also deploys older releases; the app's files come from the release tag below.
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        if: inputs.action != 'check'
         with:
-          ref: ${{ steps.v.outputs.version && format('v{0}', steps.v.outputs.version) || '' }}
+          ref: v${{ steps.v.outputs.version }}
+          path: release
       - uses: docker/login-action@v4
         if: inputs.action != 'check'
         with:
@@ -166,7 +171,12 @@ jobs:
         env:
           V: ${{ steps.v.outputs.version }}
         run: |
-          git archive --format=tar.gz "HEAD" docker-compose.yml .env.example config shapes site deploy > release.tgz
+          # The tag's compose file, settings template, config, shapes and site, with this
+          # workflow's deploy/ on top (a tag from before deploy/server existed has none).
+          mkdir stage
+          git -C release archive HEAD docker-compose.yml .env.example config shapes site | tar -x -C stage
+          rm -rf stage/deploy && cp -r deploy stage/deploy
+          tar -czf release.tgz -C stage .
           sudo_=""; [ "$USER_" = root ] || sudo_="sudo -n"
           ssh server "set -e; d=/opt/rinf-atlas/releases/$V; $sudo_ rm -rf \$d.new; $sudo_ mkdir -p \$d.new; $sudo_ tar -xzf - -C \$d.new; $sudo_ rm -rf \$d; $sudo_ mv \$d.new \$d" < release.tgz
       - name: Deploy
