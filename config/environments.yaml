@@ -23,6 +23,9 @@
 #                an empty value hides the link for this environment only.
 # routing_url:   optional; RINF Routing's address for this environment's "Open in
 #                RINF Routing" link. Overrides ATLAS_ROUTING_URL; empty hides it.
+# dataset:       optional; the TripleTrail dataset that holds this environment
+#                (default: its key). ATLAS_TRIPLETRAIL_DATASETS (prod=rinf-prod,...)
+#                overrides it. Atlas's URLs and records keep using the key.
 # quality:       optional; overrides keys of the global `quality:` block below
 #                for this environment, e.g. {shapes_tag: v3.3.4, max_triples: 20000000}.
 #

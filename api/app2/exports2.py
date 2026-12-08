@@ -161,7 +161,7 @@ def selection(st: QueryState, d: dict) -> list[tuple[str, str]]:
 
 def count(env: str, params: list[tuple[str, str]]) -> int:
     try:
-        r = m._http.get(f"{m.TT_URL}/{env}/tiles/features", params=[*params, ("limit", "1")])
+        r = m._http.get(f"{m.tt(env)}/tiles/features", params=[*params, ("limit", "1")])
         r.raise_for_status()
     except httpx.HTTPError as e:
         raise HTTPException(502, f"TripleTrail: {e}")

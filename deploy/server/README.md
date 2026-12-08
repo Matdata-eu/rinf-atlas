@@ -90,8 +90,8 @@ Ports in use on the host: Atlas 8080 (web) and 8079 (api) (7878 only with its ow
 
 On the production server Atlas runs no TripleTrail of its own (Mathias, 2026-12-08): it uses the
 TripleTrail demo's ([Matdata-eu/tripletrail-demo](https://github.com/Matdata-eu/tripletrail-demo),
-`deploy/shared-host/`, in `/opt/tripletrail-demo`), which serves Atlas's datasets `prod`, `uat`
-and `atlas` beside the demo's own, so ERA's RINF is one of the demo's cases. That deploy owns the
+`deploy/shared-host/`, in `/opt/tripletrail-demo`), which serves Atlas's datasets `rinf-prod`,
+`rinf-uat` and `atlas` beside the demo's own, so ERA's RINF is one of the demo's cases. That deploy owns the
 TripleTrail version, its flags (`--base-path /tt`, `--timeout 120`, `--allowed-host
 tripletrail`) and the backup of Atlas's datasets before a TripleTrail upgrade; a demo redeploy
 replaces only the demo's datasets and stops TripleTrail for a few minutes.
@@ -100,7 +100,11 @@ replaces only the demo's datasets and stops TripleTrail for a few minutes.
   [`shared-tripletrail.yml`](shared-tripletrail.yml): Atlas's `tripletrail` service is switched
   off, and the worker, api and web join that network, where the demo's server answers as
   `tripletrail`. `ATLAS_TRIPLETRAIL_TOKEN` is the demo's `ADMIN_TOKEN`.
-- The first deploy sets both by itself when the network exists and
+- `ATLAS_TRIPLETRAIL_DATASETS=prod=rinf-prod,uat=rinf-uat`: on the demo a bare `prod` and `uat`
+  say little to a visitor (Mathias, 2026-12-08), so the environments' datasets are named after
+  RINF there. Atlas's own URLs (`?env=prod`), its records and its menus keep the keys; only the
+  TripleTrail paths change (`/tt/rinf-prod/...`).
+- The first deploy sets all three by itself when the network exists and
   `/opt/tripletrail-demo/.env` holds the token, so deploy the demo first.
 - `deploy.sh` still saves the `atlas` dataset before each deploy; it skips the volume copy, also
   with **full backup** ticked (it warns then).

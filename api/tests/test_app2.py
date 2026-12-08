@@ -104,6 +104,25 @@ def test_routing_url(monkeypatch):
     assert m.routing_url({"routing_url": "javascript:alert(1)"}) is None
 
 
+def test_dataset_names(monkeypatch):
+    import app2.main as m
+
+    raw = {"environments": {"prod": {}, "uat": {"dataset": "uat-x"}}}
+    monkeypatch.delenv("ATLAS_TRIPLETRAIL_DATASETS", raising=False)
+    assert m.dataset_names(raw) == {"prod": "prod", "uat": "uat-x"}
+    monkeypatch.setenv("ATLAS_TRIPLETRAIL_DATASETS", "prod=rinf-prod, uat=rinf-uat")
+    names = m.dataset_names(raw)
+    assert names == {"prod": "rinf-prod", "uat": "rinf-uat"}
+    monkeypatch.setattr(m, "_datasets", names)
+    assert m.ds("prod") == "rinf-prod" and m.ds("atlas") == "atlas"
+    assert m.tt("uat") == f"{m.TT_URL}/rinf-uat"
+    # TripleTrail's own describe page is on the dataset; another template keeps {env} for the browser.
+    assert m.describe_url({}, "prod") == "/tt/rinf-prod/describe?iri={iri}"
+    monkeypatch.setenv("ATLAS_TRIPLETRAIL_DATASETS", "prod=../x")
+    with pytest.raises(RuntimeError):
+        m.dataset_names(raw)
+
+
 def test_meta_from_the_published_defs_and_tripletrail(client):
     r = client.get("/api/meta", params={"env": "prod"})
     assert r.status_code == 200, r.text

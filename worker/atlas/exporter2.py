@@ -198,7 +198,8 @@ class Job2(Job):
         self.req = Request.parse(json.loads(rec["request"]))
         self.base = cfg.tripletrail_url.rstrip("/")
         self.http = http or state.tt.http
-        self.store = TTStore(self.base, self.req.env, self.http)
+        self.dataset = cfg.dataset(self.req.env)
+        self.store = TTStore(self.base, self.dataset, self.http)
         self.profiles = {p.key: p for p in profiles}
         self.defs = d
         self.started = time.time()
@@ -221,7 +222,7 @@ class Job2(Job):
         return [(str(k), str(v)) for k, v in self.req.params]
 
     def _get(self, path: str, params: list) -> dict:
-        r = self.http.get(f"{self.base}/{self.req.env}/{path}", params=params,
+        r = self.http.get(f"{self.base}/{self.dataset}/{path}", params=params,
                           headers={"Accept": "application/geo+json, application/json"})
         r.raise_for_status()
         return r.json()

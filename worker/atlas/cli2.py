@@ -111,7 +111,7 @@ def cmd_run(a) -> None:
     if n := exports.requeue(f"{host}:"):
         log.info("queued %d export(s) again that an earlier run of this worker left running", n)
     exports.start()
-    lookups = LookupService(cfg, state, worker, lambda env: exporter2.TTStore(cfg.tripletrail_url, env, state.tt.http))
+    lookups = LookupService(cfg, state, worker, lambda env: exporter2.TTStore(cfg.tripletrail_url, cfg.dataset(env), state.tt.http))
     lookups.start()
     next_poll = 0.0
     while not _stop:
@@ -205,7 +205,7 @@ def cmd_eratv(a) -> None:
     from .eratv import store2
     cfg, state = settings(), _state()
     if a.what in ("vocab", "import") and not store2.refresh_vocab(
-            state, lambda env: exporter2.TTStore(cfg.tripletrail_url, env, state.tt.http), list(cfg.envs)):
+            state, lambda env: exporter2.TTStore(cfg.tripletrail_url, cfg.dataset(env), state.tt.http), list(cfg.envs)):
         raise SystemExit("no environment has the ERA ontology with era:eratvIndex yet")
     if a.what == "import":
         vocab = store2.TTBackend(state).vocab()
