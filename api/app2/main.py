@@ -43,7 +43,8 @@ SHACL_REPORT_URL = os.environ.get("ATLAS_SHACL_REPORT_URL", "https://shacl-repor
 TT_PUBLIC = os.environ.get("ATLAS_TRIPLETRAIL_PUBLIC_URL", "/tt").rstrip("/")
 # "Full describe": TripleTrail's describe pages unless ATLAS_DESCRIBE_URL names another template.
 # Empty (as in 1.x's .env.example) keeps TripleTrail's; `none` hides the link.
-_describe = os.environ.get("ATLAS_DESCRIBE_URL", "").strip() or TT_PUBLIC + "/{env}/describe?iri={iri}"
+TT_DESCRIBE = TT_PUBLIC + "/{env}/describe?iri={iri}"
+_describe = os.environ.get("ATLAS_DESCRIBE_URL", "").strip() or TT_DESCRIBE
 DESCRIBE_URL = None if _describe.lower() == "none" else _describe
 # RINF Routing's base URL, for "Open in RINF Routing" from the vehicle check (rinf-atlas#211);
 # empty: no link, so nothing points at a host that is not live yet.
@@ -63,6 +64,9 @@ NOT_REPORTS = 'FILTER(!STRSTARTS(STR(?g), "urn:atlas:quality"))'
 
 log = logging.getLogger("atlas.api2")
 _envs: dict[str, dict] = {}
+# Environment key -> its TripleTrail dataset (worker/atlas/config.py dataset_names: the key unless
+# the environment's `dataset:` or ATLAS_TRIPLETRAIL_DATASETS names another).
+_datasets: dict[str, str] = {}
 _http: httpx.Client | None = None
 _cache: dict = {}
 STARTUP: list = []  # called once the environments and the TripleTrail client are set up
@@ -76,6 +80,8 @@ async def lifespan(app: FastAPI):
     for k, e in (raw.get("environments") or {}).items():
         if not enabled or k.lower() in enabled:
             _envs[k] = e
+    _datasets.clear()
+    _datasets.update(dataset_names(raw))
     if not _envs:
         raise RuntimeError(f"ATLAS_ENVS={os.environ.get('ATLAS_ENVS')!r} matches no environment in environments.yaml")
     _http = httpx.Client(timeout=httpx.Timeout(10, read=120))
@@ -91,9 +97,32 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
 # --- TripleTrail -------------------------------------------------------------------------------
+def dataset_names(raw: dict) -> dict[str, str]:
+    out = {k: str(e.get("dataset") or k).strip() for k, e in (raw.get("environments") or {}).items()}
+    for pair in os.environ.get("ATLAS_TRIPLETRAIL_DATASETS", "").split(","):
+        if "=" in pair:
+            k, v = (x.strip() for x in pair.split("=", 1))
+            if k and v:
+                out[k] = v
+    for k, v in out.items():
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", v):
+            raise RuntimeError(f"environment {k}: TripleTrail dataset name {v!r} may only hold letters, digits, - and _")
+    return out
+
+
+def ds(env: str) -> str:
+    """The TripleTrail dataset of an environment key; any other name (the state dataset) as it is."""
+    return _datasets.get(env, env)
+
+
+def tt(env: str) -> str:
+    """The TripleTrail base URL of an environment's dataset."""
+    return f"{TT_URL}/{ds(env)}"
+
+
 def select(dataset: str, query: str) -> list[dict]:
     try:
-        r = _http.post(f"{TT_URL}/{dataset}/query", content=query.encode(),
+        r = _http.post(f"{tt(dataset)}/query", content=query.encode(),
                        headers={"Content-Type": "application/sparql-query",
                                 "Accept": "application/sparql-results+json"})
         r.raise_for_status()
@@ -152,7 +181,7 @@ def select_tsv(dataset: str, query: str):
     or "" when unbound), streamed from TripleTrail: for callers that read millions of rows and
     convert each distinct term once (the vehicle check index), not a dict per binding."""
     try:
-        with _http.stream("POST", f"{TT_URL}/{dataset}/query", content=query.encode(),
+        with _http.stream("POST", f"{tt(dataset)}/query", content=query.encode(),
                           headers={"Content-Type": "application/sparql-query",
                                    "Accept": "text/tab-separated-values"}) as r:
             r.raise_for_status()
@@ -185,7 +214,7 @@ def update(dataset: str, query: str) -> None:
     if TT_TOKEN:
         headers["Authorization"] = f"Bearer {TT_TOKEN}"
     try:
-        r = _http.post(f"{TT_URL}/{dataset}/update", content=query.encode(), headers=headers)
+        r = _http.post(f"{tt(dataset)}/update", content=query.encode(), headers=headers)
         r.raise_for_status()
     except httpx.HTTPError as e:
         raise HTTPException(502, f"TripleTrail: {e}")
@@ -284,9 +313,12 @@ def health():
     return {"ok": True}
 
 
-def describe_url(e: dict) -> str | None:
+def describe_url(e: dict, key: str = "") -> str | None:
     if "describe_url" in e:
         return (e["describe_url"] or "").strip() or None
+    if DESCRIBE_URL and DESCRIBE_URL == TT_DESCRIBE and key and ds(key) != key:
+        # TripleTrail's own page is on the environment's dataset, which need not be named as its key.
+        return DESCRIBE_URL.replace("{env}", quote(ds(key), safe=""))
     return DESCRIBE_URL
 
 
@@ -300,8 +332,8 @@ def routing_url(e: dict) -> str | None:
 @app.get("/api/envs")
 def envs():
     return [{"key": k, "label": e.get("label", k.upper()), "sparql": e["sparql"],
-             "portal": e.get("portal"), "describe_url": describe_url(e), "routing_url": routing_url(e), "default": bool(e.get("default")),
-             "tripletrail": f"{TT_PUBLIC}/{k}"}
+             "portal": e.get("portal"), "describe_url": describe_url(e, k), "routing_url": routing_url(e), "default": bool(e.get("default")),
+             "tripletrail": f"{TT_PUBLIC}/{ds(k)}"}
             for k, e in _envs.items()]
 
 
@@ -310,7 +342,7 @@ def class_counts(env: str, classes: list[str]) -> dict[str, int]:
     if not classes:
         return {}
     try:
-        r = _http.get(f"{TT_URL}/{env}/tiles/facets", params=[("collection", c) for c in classes])
+        r = _http.get(f"{tt(env)}/tiles/facets", params=[("collection", c) for c in classes])
         r.raise_for_status()
     except httpx.HTTPError as e:  # e.g. shapes not installed yet: the classes, without counts
         log.warning("%s class counts from TripleTrail: %s", env, e)
@@ -399,7 +431,7 @@ def _code(graph: str) -> str:
 
 def _graph_turtle(env: str, graph: str) -> bytes | None:
     try:
-        r = _http.get(f"{TT_URL}/{env}/data", params={"graph": graph}, headers={"Accept": "text/turtle"})
+        r = _http.get(f"{tt(env)}/data", params={"graph": graph}, headers={"Accept": "text/turtle"})
     except httpx.HTTPError as e:
         raise HTTPException(502, f"TripleTrail: {e}")
     if r.status_code == 404:
@@ -491,7 +523,7 @@ def _local(v: str) -> str:
 def iri_of_id(env: str, cls: str, id_: int) -> str | None:
     """A low-zoom tile's feature number back to its IRI (TripleTrail's /tiles/iris)."""
     try:
-        r = _http.get(f"{TT_URL}/{env}/tiles/iris/{cls}", params={"id": str(id_)})
+        r = _http.get(f"{tt(env)}/tiles/iris/{cls}", params={"id": str(id_)})
         r.raise_for_status()
     except httpx.HTTPError as e:
         raise HTTPException(502, f"TripleTrail: {e}")
@@ -501,7 +533,7 @@ def iri_of_id(env: str, cls: str, id_: int) -> str | None:
 
 def _geometry(env: str, cls: str, iri: str):
     try:
-        r = _http.get(f"{TT_URL}/{env}/ogc/collections/{cls}/items/{quote(iri, safe='')}",
+        r = _http.get(f"{tt(env)}/ogc/collections/{cls}/items/{quote(iri, safe='')}",
                       headers={"Accept": "application/geo+json"})
     except httpx.HTTPError:
         return None

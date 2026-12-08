@@ -1,5 +1,5 @@
 # Atlas on a TripleTrail it does not run itself: the TripleTrail demo's (Matdata-eu/tripletrail-demo,
-# deploy/shared-host), which serves Atlas's datasets prod, uat and atlas beside its own and puts
+# deploy/shared-host), which serves Atlas's datasets rinf-prod, rinf-uat (ATLAS_TRIPLETRAIL_DATASETS) and atlas beside its own and puts
 # its server on the Docker network `tripletrail-shared`. deploy.sh adds this file after
 # docker-compose.yml when .env sets ATLAS_TRIPLETRAIL_NETWORK (deploy/server/README.md).
 #

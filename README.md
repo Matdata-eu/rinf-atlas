@@ -298,6 +298,7 @@ default).
 | `ATLAS_TRIPLETRAIL_PORT`, `ATLAS_API_PORT` | `7878`, `8079` | host ports, on `127.0.0.1` only, of TripleTrail (its own UI, SPARQL, map and OGC API) and the api |
 | `ATLAS_HOST_IP` | `0.0.0.0` | host address of the web UI; `127.0.0.1` behind a reverse proxy on the same host |
 | `ATLAS_TRIPLETRAIL_EXTRA_ARGS` | | extra arguments for `tripletrail serve`, e.g. datasets of another app sharing this TripleTrail ([deploy/server/README.md](deploy/server/README.md)) |
+| `ATLAS_TRIPLETRAIL_DATASETS` | | TripleTrail dataset of each environment when not its key, e.g. `prod=rinf-prod,uat=rinf-uat` on a TripleTrail other apps share (also `dataset:` in config/environments.yaml) |
 | `ATLAS_ENVS` | all | environments to load and serve (`prod,uat`) |
 | `ATLAS_ONLY_GRAPHS` | all | graphs to load (IM codes like `0088,0084` or graph IRIs) |
 | `ATLAS_POLL_MINUTES` | `30` | how often the worker checks for new datasets |

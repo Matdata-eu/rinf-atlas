@@ -211,3 +211,20 @@ def test_replace_graph_drops_a_huge_literal_when_loading_leniently(tmp_path):
         f.write('<http://ex/a b> <http://ex/p> "y" .\n')
     mirror.replace_graph(s, "http://ex/g", src)
     assert {q.subject.value for q in s.quads_for_pattern(None, None, None, g)} == {"http://ex/a", "http://ex/a b"}
+
+
+def test_environment_datasets(monkeypatch, tmp_path):
+    from atlas import config
+
+    cfg = tmp_path / "envs.yaml"
+    cfg.write_text("environments:\n  prod: {sparql: x}\n  uat: {sparql: y, dataset: uat-x}\n")
+    monkeypatch.setenv("ATLAS_CONFIG", str(cfg))
+    monkeypatch.delenv("ATLAS_TRIPLETRAIL_DATASETS", raising=False)
+    config.settings.cache_clear()
+    s = config.settings()
+    assert (s.env("prod").dataset, s.env("uat").dataset, s.dataset("atlas")) == ("prod", "uat-x", "atlas")
+    monkeypatch.setenv("ATLAS_TRIPLETRAIL_DATASETS", "prod=rinf-prod,uat=rinf-uat")
+    config.settings.cache_clear()
+    s = config.settings()
+    assert (s.dataset("prod"), s.dataset("uat")) == ("rinf-prod", "rinf-uat")
+    config.settings.cache_clear()

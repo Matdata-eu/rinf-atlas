@@ -43,7 +43,7 @@ FACET_KINDS = ("terms", "range", "boolean", "link", "text", "record")
 
 def _get(env: str, path: str, params: list) -> dict:
     try:
-        r = m._http.get(f"{m.TT_URL}/{env}/{path}", params=params)
+        r = m._http.get(f"{m.tt(env)}/{path}", params=params)
         r.raise_for_status()
     except httpx.HTTPError as e:
         raise HTTPException(502, f"TripleTrail: {e}")

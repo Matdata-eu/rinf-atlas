@@ -55,7 +55,8 @@ if [ ! -f "$ATLAS_HOME/.env" ]; then
       -e "s|^ATLAS_HOST_IP=.*|ATLAS_HOST_IP=127.0.0.1|" \
       -e "s|^ATLAS_PUBLIC_URL=.*|ATLAS_PUBLIC_URL=${ATLAS_PUBLIC_URL:-}|" \
       "$REL/.env.example" > "$ATLAS_HOME/.env"
-  [ -z "$network" ] || echo "ATLAS_TRIPLETRAIL_NETWORK=$network" >> "$ATLAS_HOME/.env"
+  [ -z "$network" ] || printf 'ATLAS_TRIPLETRAIL_NETWORK=%s\nATLAS_TRIPLETRAIL_DATASETS=prod=rinf-prod,uat=rinf-uat\n' \
+    "$network" >> "$ATLAS_HOME/.env"
   chmod 600 "$ATLAS_HOME/.env"
 fi
 # A TripleTrail of another compose project (deploy/server/shared-tripletrail.yml): its deploy

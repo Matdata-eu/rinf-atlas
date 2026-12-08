@@ -54,7 +54,7 @@ def tt_params(st: QueryState, classes: list[str], skip: str | None = None) -> li
 
 def tt_facets(env: str, params: list[tuple[str, str]]) -> dict:
     try:
-        r = m._http.get(f"{m.TT_URL}/{env}/tiles/facets", params=params)
+        r = m._http.get(f"{m.tt(env)}/tiles/facets", params=params)
         r.raise_for_status()
     except httpx.HTTPError as e:
         raise HTTPException(502, f"TripleTrail: {e}")

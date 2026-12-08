@@ -24,6 +24,13 @@ class Env:
     # Data quality settings of this environment: the global `quality:` block with the
     # environment's own `quality:` block (and the ATLAS_QUALITY_* overrides) on top.
     quality: Quality | None = None
+    # The TripleTrail dataset that holds this environment: its key unless `dataset:` or
+    # ATLAS_TRIPLETRAIL_DATASETS (`prod=rinf-prod,uat=rinf-uat`) names another, e.g. on a
+    # TripleTrail that other apps share, where a bare `prod` says little.
+    dataset: str = ""
+
+    def __post_init__(self):
+        self.dataset = self.dataset or self.key
 
 
 SLOW_SHAPES = (
@@ -107,6 +114,10 @@ class Settings:
     # The TripleTrail dataset that holds the app's own state (atlas.state).
     state_dataset: str = "atlas"
 
+    def dataset(self, key: str) -> str:
+        """The TripleTrail dataset of an environment key (the key itself when unknown)."""
+        return self.envs[key].dataset if key in self.envs else key
+
     def env(self, key: str) -> Env:
         if key not in self.envs:
             raise KeyError(f"unknown environment {key!r}; known: {', '.join(self.envs)}")
@@ -125,11 +136,27 @@ class Settings:
         return True
 
 
+def dataset_names(raw: dict) -> dict[str, str]:
+    """Environment key -> TripleTrail dataset: each environment's `dataset:` in the config, with
+    ATLAS_TRIPLETRAIL_DATASETS (`prod=rinf-prod,uat=rinf-uat`) on top. Same rule in api/app2/main.py."""
+    out = {k: str(e.get("dataset") or k).strip() for k, e in (raw.get("environments") or {}).items()}
+    for pair in os.environ.get("ATLAS_TRIPLETRAIL_DATASETS", "").split(","):
+        if "=" in pair:
+            k, v = (x.strip() for x in pair.split("=", 1))
+            if k and v:
+                out[k] = v
+    for k, v in out.items():
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", v):
+            raise SystemExit(f"environment {k}: TripleTrail dataset name {v!r} may only hold letters, digits, - and _")
+    return out
+
+
 @lru_cache
 def settings() -> Settings:
     cfg_path = Path(os.environ.get("ATLAS_CONFIG", "/app/config/environments.yaml"))
     raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     global_excl = raw.get("exclude_graphs") or []
+    datasets = dataset_names(raw)
     envs = {}
     for key, e in (raw.get("environments") or {}).items():
         envs[key] = Env(
@@ -142,6 +169,7 @@ def settings() -> Settings:
             vocab_graphs=list(e.get("vocab_graphs") or []),
             include_graphs=list(e.get("include_graphs") or []),
             exclude_graphs=list(e.get("exclude_graphs") or []) + list(global_excl),
+            dataset=datasets.get(key, key),
         )
     enabled = os.environ.get("ATLAS_ENVS", "").strip()
     if enabled:

@@ -70,7 +70,7 @@ class Ingest:
     def __init__(self, cfg: Settings, state: State, client_for=None):
         self.cfg = cfg
         self.state = state
-        self._client_for = client_for or (lambda env: TripleTrail(cfg.tripletrail_url, env.key,
+        self._client_for = client_for or (lambda env: TripleTrail(cfg.tripletrail_url, env.dataset,
                                                                    token=cfg.tripletrail_token or None))
 
     def tt(self, env: Env) -> TripleTrail:
@@ -95,7 +95,7 @@ class Ingest:
         """One poll of one environment. Returns the counts."""
         tt = self.tt(env)
         if not tt.ready():
-            raise RuntimeError(f"TripleTrail at {tt.base} has no dataset {env.key!r} or is not ready")
+            raise RuntimeError(f"TripleTrail at {tt.base} has no dataset {tt.dataset!r} ({env.key}) or is not ready")
         run = self.state.start_run(env.key)
         try:
             res = self._sync(tt, env, force, should_stop)

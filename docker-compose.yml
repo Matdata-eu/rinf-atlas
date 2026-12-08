@@ -52,6 +52,7 @@ services:
       ATLAS_TRIPLETRAIL_URL: http://tripletrail:7878
       ATLAS_TRIPLETRAIL_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
       ATLAS_ENVS: ${ATLAS_ENVS:-}
+      ATLAS_TRIPLETRAIL_DATASETS: ${ATLAS_TRIPLETRAIL_DATASETS:-}
       ATLAS_ONLY_GRAPHS: ${ATLAS_ONLY_GRAPHS:-}
       ATLAS_POLL_MINUTES: ${ATLAS_POLL_MINUTES:-30}
       ATLAS_QUALITY: ${ATLAS_QUALITY:-1}
@@ -89,6 +90,7 @@ services:
       # The api writes export records and ERATV lookups in the `atlas` dataset, and nothing else.
       ATLAS_TRIPLETRAIL_TOKEN: ${ATLAS_TRIPLETRAIL_TOKEN:?set ATLAS_TRIPLETRAIL_TOKEN in .env}
       ATLAS_ENVS: ${ATLAS_ENVS:-}
+      ATLAS_TRIPLETRAIL_DATASETS: ${ATLAS_TRIPLETRAIL_DATASETS:-}
       ATLAS_ERATV_LOOKUP: ${ATLAS_ERATV_LOOKUP:-1}
       ATLAS_SHACL_REPORT_URL: ${ATLAS_SHACL_REPORT_URL:-https://shacl-report.matdata.eu/}
     # Keys of the extra map layers in config/layers.yaml (ATLAS_LAYER_* in .env, docs/layers.md).
