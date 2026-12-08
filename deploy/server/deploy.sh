@@ -61,13 +61,12 @@ fi
 # A TripleTrail of another compose project (deploy/server/shared-tripletrail.yml): its deploy
 # owns the TripleTrail version and its backups; this script still saves the atlas dataset.
 shared=$(grep '^ATLAS_TRIPLETRAIL_NETWORK=' "$ATLAS_HOME/.env" | cut -d= -f2- || true)
-grep -q '^ATLAS_HOST_IP=127.0.0.1' "$ATLAS_HOME/.env" \
-  || echo "warning: ATLAS_HOST_IP is not 127.0.0.1 in .env: the web port is open past the firewall" >&2
+# deploy/server/server.yml keeps the web port on 127.0.0.1 whatever .env says.
 ln -sfn "$ATLAS_HOME/.env" "$REL/.env"
 # The instance's own privacy page (git-ignored, so not in the tagged site/): kept beside .env.
 [ -f "$ATLAS_HOME/site/privacy.html" ] && install -D -m 644 "$ATLAS_HOME/site/privacy.html" "$REL/site/privacy.html"
 
-files="docker-compose.yml"
+files="docker-compose.yml:deploy/server/server.yml"
 [ -n "$shared" ] && files="$files:deploy/server/shared-tripletrail.yml"
 [ -f "$ATLAS_HOME/local.yml" ] && files="$files:$ATLAS_HOME/local.yml"
 compose() { (cd "$REL" && COMPOSE_FILE="$files" ATLAS_VERSION="$VERSION" docker compose "$@"); }

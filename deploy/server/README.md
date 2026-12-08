@@ -11,8 +11,11 @@ shares.
 1. Waits until **Publish images** has pushed the version's worker, api and web images.
 2. Connects over SSH, but only after the server's host keys match
    [`host-keys.sha256`](host-keys.sha256).
-3. Copies the tagged `docker-compose.yml`, `.env.example`, `config/`, `shapes/`, `site/` and
-   `deploy/` to `/opt/rinf-atlas/releases/<version>`.
+3. Copies the tagged `docker-compose.yml`, `.env.example`, `config/`, `shapes/` and `site/`, with
+   `deploy/` from the commit the workflow runs at (so a fix to the deploy tooling also deploys
+   older releases), to `/opt/rinf-atlas/releases/<version>`. `deploy/server/server.yml` is always
+   added to the compose files: it keeps the web port on 127.0.0.1, also for releases whose compose
+   file has no `ATLAS_HOST_IP`.
 4. Runs [`deploy.sh`](deploy.sh) there, which
    - pulls the images (nothing changes if that fails);
    - saves the `atlas` dataset (jobs, exports, settings, ERATV lookups) to
