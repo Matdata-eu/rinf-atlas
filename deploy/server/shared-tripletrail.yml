@@ -1,0 +1,27 @@
+# Atlas on a TripleTrail it does not run itself: the TripleTrail demo's (Matdata-eu/tripletrail-demo,
+# deploy/shared-host), which serves Atlas's datasets prod, uat and atlas beside its own and puts
+# its server on the Docker network `tripletrail-shared`. deploy.sh adds this file after
+# docker-compose.yml when .env sets ATLAS_TRIPLETRAIL_NETWORK (deploy/server/README.md).
+#
+# Atlas's own tripletrail service is switched off (a profile nobody turns on), and the worker,
+# api and web join that network, where the demo's server answers as `tripletrail`, so
+# ATLAS_TRIPLETRAIL_URL and the web's nginx need no change. ATLAS_TRIPLETRAIL_TOKEN must be the
+# demo's ADMIN_TOKEN (/opt/tripletrail-demo/.env). The TripleTrail version, its flags and the
+# backup before a TripleTrail upgrade are the demo deploy's.
+services:
+  tripletrail:
+    profiles: [own-tripletrail]
+  worker:
+    depends_on: !reset []
+    networks: [default, tripletrail]
+  api:
+    depends_on: !reset []
+    networks: [default, tripletrail]
+  web:
+    depends_on: !override [api]
+    networks: [default, tripletrail]
+
+networks:
+  tripletrail:
+    external: true
+    name: ${ATLAS_TRIPLETRAIL_NETWORK:-tripletrail-shared}

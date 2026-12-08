@@ -40,15 +40,27 @@ say() { echo "== $(date -u +%H:%M:%S) $*"; }
 [ -f "$REL/docker-compose.yml" ] || { echo "no release at $REL" >&2; exit 1; }
 install -d -m 700 "$BACKUPS"
 
-# Settings: made once, then only edited by hand on the server.
+# Settings: made once, then only edited by hand on the server. When the TripleTrail demo's
+# shared TripleTrail runs on this host (its network exists and its .env has the admin token),
+# the first deploy uses it instead of a TripleTrail of Atlas's own.
+DEMO_ENV="${DEMO_ENV:-/opt/tripletrail-demo/.env}"
 if [ ! -f "$ATLAS_HOME/.env" ]; then
-  say "first deploy: writing $ATLAS_HOME/.env from .env.example with a new token (edit it later as needed)"
-  sed -e "s|^ATLAS_TRIPLETRAIL_TOKEN=.*|ATLAS_TRIPLETRAIL_TOKEN=$(openssl rand -hex 32)|" \
+  token=$(openssl rand -hex 32); network=""
+  if docker network inspect tripletrail-shared >/dev/null 2>&1 && grep -q '^ADMIN_TOKEN=.' "$DEMO_ENV" 2>/dev/null; then
+    token=$(grep '^ADMIN_TOKEN=' "$DEMO_ENV" | cut -d= -f2-); network=tripletrail-shared
+    say "first deploy: using the TripleTrail demo's shared TripleTrail (network $network)"
+  fi
+  say "first deploy: writing $ATLAS_HOME/.env from .env.example (edit it later as needed)"
+  sed -e "s|^ATLAS_TRIPLETRAIL_TOKEN=.*|ATLAS_TRIPLETRAIL_TOKEN=$token|" \
       -e "s|^ATLAS_HOST_IP=.*|ATLAS_HOST_IP=127.0.0.1|" \
       -e "s|^ATLAS_PUBLIC_URL=.*|ATLAS_PUBLIC_URL=${ATLAS_PUBLIC_URL:-}|" \
       "$REL/.env.example" > "$ATLAS_HOME/.env"
+  [ -z "$network" ] || echo "ATLAS_TRIPLETRAIL_NETWORK=$network" >> "$ATLAS_HOME/.env"
   chmod 600 "$ATLAS_HOME/.env"
 fi
+# A TripleTrail of another compose project (deploy/server/shared-tripletrail.yml): its deploy
+# owns the TripleTrail version and its backups; this script still saves the atlas dataset.
+shared=$(grep '^ATLAS_TRIPLETRAIL_NETWORK=' "$ATLAS_HOME/.env" | cut -d= -f2- || true)
 grep -q '^ATLAS_HOST_IP=127.0.0.1' "$ATLAS_HOME/.env" \
   || echo "warning: ATLAS_HOST_IP is not 127.0.0.1 in .env: the web port is open past the firewall" >&2
 ln -sfn "$ATLAS_HOME/.env" "$REL/.env"
@@ -56,6 +68,7 @@ ln -sfn "$ATLAS_HOME/.env" "$REL/.env"
 [ -f "$ATLAS_HOME/site/privacy.html" ] && install -D -m 644 "$ATLAS_HOME/site/privacy.html" "$REL/site/privacy.html"
 
 files="docker-compose.yml"
+[ -n "$shared" ] && files="$files:deploy/server/shared-tripletrail.yml"
 [ -f "$ATLAS_HOME/local.yml" ] && files="$files:$ATLAS_HOME/local.yml"
 compose() { (cd "$REL" && COMPOSE_FILE="$files" ATLAS_VERSION="$VERSION" docker compose "$@"); }
 
@@ -64,8 +77,14 @@ compose() { (cd "$REL" && COMPOSE_FILE="$files" ATLAS_VERSION="$VERSION" docker 
 tt_id=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" \
   --filter "label=com.docker.compose.service=tripletrail" | head -1)
 tt_running=""; [ -n "$tt_id" ] && tt_running=$(docker inspect -f '{{.Config.Image}}' "$tt_id")
-tt_new=$(compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["tripletrail"]["image"])')
-say "deploying $VERSION; TripleTrail ${tt_running:-none yet} -> $tt_new"
+if [ -n "$shared" ]; then
+  docker network inspect "$shared" >/dev/null 2>&1 \
+    || { echo "error: network $shared does not exist: deploy the TripleTrail demo first" >&2; exit 1; }
+  tt_id=""; tt_running=""; tt_new="the shared one on $shared"
+else
+  tt_new=$(compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["tripletrail"]["image"])')
+fi
+say "deploying $VERSION; TripleTrail ${tt_running:-none of its own} -> $tt_new"
 
 say "pulling images"
 for attempt in 1 2 3; do
@@ -87,9 +106,12 @@ restore() {
 trap restore ERR
 
 stamp=$(date -u +%Y%m%dT%H%MZ)
-if [ -n "$tt_running" ] && [ "$STATE_BACKUP" = 1 ]; then
+# Something to save: Atlas's own TripleTrail exists, or a release ran before on the shared one.
+if { [ -n "$tt_running" ] || { [ -n "$shared" ] && [ -e "$ATLAS_HOME/current" ]; }; } && [ "$STATE_BACKUP" = 1 ]; then
   say "saving the atlas dataset"
-  [ "$(docker inspect -f '{{.State.Running}}' "$tt_id")" = true ] || { docker start "$tt_id" >/dev/null; sleep 20; }
+  if [ -n "$tt_id" ] && [ "$(docker inspect -f '{{.State.Running}}' "$tt_id")" != true ]; then
+    docker start "$tt_id" >/dev/null; sleep 20
+  fi
   token=$(grep '^ATLAS_TRIPLETRAIL_TOKEN=' "$ATLAS_HOME/.env" | cut -d= -f2-)
   f="$BACKUPS/atlas-$stamp.nq.gz"
   # A one-off container of the new api image on the compose network: works whether or not the

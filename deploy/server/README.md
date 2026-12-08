@@ -3,8 +3,8 @@
 Every release tag (`vX.Y.Z`) is deployed to the production server by the **Deploy** workflow
 ([`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)) with docker compose, the
 same `docker-compose.yml` as everywhere else. The server is a dedicated host that also runs
-ViaFerra (with a TripleTrail of its own) and, later, the TripleTrail demo on Atlas's
-TripleTrail.
+ViaFerra (with a TripleTrail of its own) and the TripleTrail demo, whose TripleTrail Atlas
+shares.
 
 ## What a deploy does
 
@@ -19,7 +19,7 @@ TripleTrail.
      `/var/backups/rinf-atlas/atlas-<time>.nq.gz` (the last 14 are kept), through a one-off
      container of the new api image, so it works while the running api is broken. Only if the
      dump itself cannot work (TripleTrail does not start) tick **no state backup** on a manual run;
-   - when the TripleTrail image changes, or with **full backup** ticked on a manual run, stops
+   - with a TripleTrail of its own only: when the TripleTrail image changes, or with **full backup** ticked on a manual run, stops
      TripleTrail and copies its whole volume to `tripletrail-volume-<time>.tar.gz` (the last 2
      are kept). A newer TripleTrail upgrades the datasets in place, and an older one cannot
      open them again (README, "Upgrading TripleTrail");
@@ -80,27 +80,30 @@ syncs again what ERA published since.
   the `rinf-atlas-2_tripletrail` volume from the old host (stop TripleTrail there first) into
   the new one before the first deploy.
 
-Ports in use on the host: Atlas 8080 (web), 8079 (api) and 7878 (TripleTrail), all on
-127.0.0.1; ViaFerra's demo 8091 and 8010.
+Ports in use on the host: Atlas 8080 (web) and 8079 (api) (7878 only with its own TripleTrail), all on
+127.0.0.1; ViaFerra's demo 8091 and 8010; the TripleTrail demo 8093.
 
-## Sharing Atlas's TripleTrail
+## On the TripleTrail demo's TripleTrail
 
-The TripleTrail demo can use Atlas's TripleTrail instead of one of its own, with ERA's RINF
-(`prod`, `uat`) as one of its demo cases. Two hooks, both kept across deploys:
+On the production server Atlas runs no TripleTrail of its own (Mathias, 2026-12-08): it uses the
+TripleTrail demo's ([Matdata-eu/tripletrail-demo](https://github.com/Matdata-eu/tripletrail-demo),
+`deploy/shared-host/`, in `/opt/tripletrail-demo`), which serves Atlas's datasets `prod`, `uat`
+and `atlas` beside the demo's own, so ERA's RINF is one of the demo's cases. That deploy owns the
+TripleTrail version, its flags (`--base-path /tt`, `--timeout 120`, `--allowed-host
+tripletrail`) and the backup of Atlas's datasets before a TripleTrail upgrade; a demo redeploy
+replaces only the demo's datasets and stops TripleTrail for a few minutes.
 
-- `ATLAS_TRIPLETRAIL_EXTRA_ARGS` in `/opt/rinf-atlas/.env`: arguments added to Atlas's
-  `tripletrail serve`, such as `--dataset networks --dataset knowledge
-  --pack networks=/packs/networks --pack knowledge=/packs/knowledge`.
-- `/opt/rinf-atlas/local.yml`: an extra compose file read after `docker-compose.yml`, e.g. for the
-  packs' volumes or the demo's own services:
+- `ATLAS_TRIPLETRAIL_NETWORK=tripletrail-shared` in `/opt/rinf-atlas/.env` makes `deploy.sh` add
+  [`shared-tripletrail.yml`](shared-tripletrail.yml): Atlas's `tripletrail` service is switched
+  off, and the worker, api and web join that network, where the demo's server answers as
+  `tripletrail`. `ATLAS_TRIPLETRAIL_TOKEN` is the demo's `ADMIN_TOKEN`.
+- The first deploy sets both by itself when the network exists and
+  `/opt/tripletrail-demo/.env` holds the token, so deploy the demo first.
+- `deploy.sh` still saves the `atlas` dataset before each deploy; it skips the volume copy.
+- demo.tripletrail.eu serves Atlas's `prod` and `uat` read only; the demo's Caddy block refuses
+  `/atlas` (export jobs and ERATV lookups).
 
-  ```yaml
-  services:
-    tripletrail:
-      volumes:
-        - /opt/tripletrail-demo/packs:/packs:ro
-  ```
-
-Atlas's datasets (`prod`, `uat`, `atlas`) stay Atlas's; another app adds datasets of its own
-names. Writes need `ATLAS_TRIPLETRAIL_TOKEN`. ViaFerra keeps its own TripleTrail (its
-`own-tripletrail.yml`), so it is not affected by Atlas's deploys.
+Without `ATLAS_TRIPLETRAIL_NETWORK` the stack runs its own TripleTrail as everywhere else. Its
+command takes extra arguments from `ATLAS_TRIPLETRAIL_EXTRA_ARGS`, and
+`/opt/rinf-atlas/local.yml` is read after `docker-compose.yml` for anything else of this server
+only. ViaFerra keeps its own TripleTrail (`own-tripletrail.yml` in its repository) either way.
