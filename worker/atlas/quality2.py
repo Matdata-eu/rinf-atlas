@@ -171,10 +171,17 @@ def validate_one(cfg: Settings, state: State, tt: TripleTrail, env: Env, store: 
                           max_per_constraint=q.max_results_per_constraint, max_total=q.max_results_per_graph,
                           exclude=q.exclude_shapes)
     work = scratch / "run"
+    # The graph goes into a store of its own that is thrown away afterwards: deleting it from the
+    # shared scratch store took one transaction per triple (183 s for 1.6M triples, and a disk sync
+    # each on the server, so hours), many times the validation itself.
+    graph_dir = scratch / "graph"
+    gstore = None
     try:
-        _load(tt, store, graph, scratch)
+        gstore = ox.Store(str(graph_dir))
+        _load(tt, gstore, graph, scratch)
         log.info("%s validating %s (%s triples) against %s", env.key, graph, f"{triples:,}", src.label)
-        run = tt_shacl.validate_graph(store, graph, src.graph, env.vocab_graphs, limits, str(work), exe)
+        run = tt_shacl.validate_graph(store, graph, src.graph, env.vocab_graphs, limits, str(work), exe,
+                                      data_store=gstore)
         created = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         code = graph.rstrip("/").rsplit("/", 1)[-1]
         about = (f"RINF Atlas validation of {graph} ({env.key}) against {src.label}"
@@ -196,7 +203,8 @@ def validate_one(cfg: Settings, state: State, tt: TripleTrail, env: Env, store: 
         state.set_dataset(env.key, graph, qa_status="failed", qa_note=str(e)[:2000], **outcome)
         return "failed"
     finally:
-        mirror.remove_graph(store, graph)
+        gstore = None  # closes it before its folder goes
+        shutil.rmtree(graph_dir, ignore_errors=True)
         shutil.rmtree(work, ignore_errors=True)
     status = _status(run)
     state.set_dataset(env.key, graph, qa_status=status, qa_note=run.note() or None,
