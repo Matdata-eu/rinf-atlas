@@ -234,9 +234,12 @@ def read_report_file(path: Path, appears, limits: Limits, run: Run, chunk: int =
 
 
 def validate_graph(store: ox.Store, graph: str, shapes_graph: str, vocab_graphs: list[str],
-                   limits: Limits, scratch: str, exe: str) -> Run:
+                   limits: Limits, scratch: str, exe: str, data_store: ox.Store | None = None) -> Run:
     """Validate one provider graph of the mirror with `tripletrail validate` (in `scratch`, a
-    directory this function may fill and the caller removes)."""
+    directory this function may fill and the caller removes). The graph is read from
+    `data_store` when given (a store of its own that the caller throws away afterwards), the
+    shapes and vocabularies from `store`."""
+    data_store = store if data_store is None else data_store
     t0 = time.time()
     run = Run(graph=graph)
     work = Path(scratch)
@@ -246,8 +249,9 @@ def validate_graph(store: ox.Store, graph: str, shapes_graph: str, vocab_graphs:
 
     data = work / "data.nt"
     with open(data, "wb") as f:
-        ox.serialize((q.triple for name in [graph, *vocab]
-                      for q in store.quads_for_pattern(None, None, None, ox.NamedNode(name))),
+        ox.serialize(chain((q.triple for q in data_store.quads_for_pattern(None, None, None, g)),
+                           (q.triple for name in vocab
+                            for q in store.quads_for_pattern(None, None, None, ox.NamedNode(name)))),
                      f, format=ox.RdfFormat.N_TRIPLES)
     shapes, run.excluded = shapes_triples(
         (q.triple for q in store.quads_for_pattern(None, None, None, ox.NamedNode(shapes_graph))), limits.exclude)
@@ -279,11 +283,11 @@ def validate_graph(store: ox.Store, graph: str, shapes_graph: str, vocab_graphs:
     t2 = time.time()
     def appears(t) -> bool:
         # A focus node can be a literal (a shape targeting the objects of a property): never a subject.
-        if not isinstance(t, ox.Literal) and next(iter(store.quads_for_pattern(t, None, None, g)), None) is not None:
+        if not isinstance(t, ox.Literal) and next(iter(data_store.quads_for_pattern(t, None, None, g)), None) is not None:
             return True
-        if isinstance(t, ox.NamedNode) and next(iter(store.quads_for_pattern(None, t, None, g)), None) is not None:
+        if isinstance(t, ox.NamedNode) and next(iter(data_store.quads_for_pattern(None, t, None, g)), None) is not None:
             return True
-        return next(iter(store.quads_for_pattern(None, None, t, g)), None) is not None
+        return next(iter(data_store.quads_for_pattern(None, None, t, g)), None) is not None
 
     read_report_file(report_file, appears, limits, run)
     run.timings["(read report)"] += time.time() - t2
