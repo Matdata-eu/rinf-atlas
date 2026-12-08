@@ -59,6 +59,9 @@ class Cfg:
     export_retention_hours: float = 1
     envs: dict = field(default_factory=lambda: {"prod": None})
 
+    def dataset(self, key: str) -> str:
+        return key
+
 
 @pytest.fixture(scope="module")
 def env(tmp_path_factory):
