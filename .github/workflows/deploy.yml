@@ -146,14 +146,20 @@ jobs:
           # The repository is public and so is this log: print layout facts only, nothing about
           # the server's security settings or secrets.
           section "ports Atlas and a reverse proxy use (free or which process holds them)"
+          # The process names need root (sudo -n works for the admin user); without them a taken
+          # port still shows as taken.
           for p in 80 443 7878 8079 8080; do
-            who=$(ss -tlnpH "sport = :$p" 2>/dev/null | grep -o 'users:(("[^"]*"' | head -1 | cut -d'"' -f2)
-            echo "$p ${who:-free}"
+            if ss -tlnH "sport = :$p" 2>/dev/null | grep -q .; then
+              who=$(sudo -n ss -tlnpH "sport = :$p" 2>/dev/null | grep -o 'users:(("[^"]*"' | head -1 | cut -d'"' -f2)
+              echo "$p taken${who:+ by $who}"
+            else
+              echo "$p free"
+            fi
           done
-          section "firewall"; ufw status 2>/dev/null | head -1
+          section "firewall"; sudo -n ufw status 2>/dev/null | head -1
           section "caddy"; echo "host service: $(systemctl is-active caddy 2>&1)"
           [ -f /etc/caddy/Caddyfile ] && grep -E '^[^[:space:]#{(][^{]*\{\s*$' /etc/caddy/Caddyfile | sed 's/\s*{\s*$//'
-          section "/opt"; ls -la /opt; ls -la /opt/rinf-atlas 2>/dev/null
+          section "/opt"; ls -la /opt; ls -la /opt/rinf-atlas 2>/dev/null || echo "no /opt/rinf-atlas yet"
           SH
       - name: Copy the release
         if: inputs.action != 'check'
