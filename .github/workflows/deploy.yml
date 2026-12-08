@@ -173,10 +173,12 @@ jobs:
         run: |
           # The tag's compose file, settings template, config, shapes and site, with this
           # workflow's deploy/ on top (a tag from before deploy/server existed has none).
+          set -o pipefail
           mkdir stage
           git -C release archive HEAD docker-compose.yml .env.example config shapes site | tar -x -C stage
           rm -rf stage/deploy && cp -r deploy stage/deploy
-          tar -czf release.tgz -C stage .
+          # Owned by root on the server, as git archive made it before, not by the runner's user id.
+          tar --owner=0 --group=0 -czf release.tgz -C stage .
           sudo_=""; [ "$USER_" = root ] || sudo_="sudo -n"
           ssh server "set -e; d=/opt/rinf-atlas/releases/$V; $sudo_ rm -rf \$d.new; $sudo_ mkdir -p \$d.new; $sudo_ tar -xzf - -C \$d.new; $sudo_ rm -rf \$d; $sudo_ mv \$d.new \$d" < release.tgz
       - name: Deploy
