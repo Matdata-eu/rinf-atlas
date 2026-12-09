@@ -203,6 +203,8 @@ const MAP_SEARCH_MIN_CHARS = 3;
 /** Wait this long after the search text changes before the map's tiles follow it, so a word
  *  being typed doesn't send a round of tiles per letter (TripleTrail draws them a few at a time). */
 const MAP_SEARCH_DELAY_MS = 600;
+/** A click lists at most this many features of a spot that low-zoom tiles draw as one dot. */
+const MAX_SPOT = 30;
 
 function tileState(s: AppState = store.get()) {
   const st = queryState(s, false);
@@ -497,7 +499,7 @@ function wireInteraction(container: HTMLElement) {
   };
   /** Features a click can choose between: those drawn like the top one (point, line or area)
    *  with a label. Tracks share their section of line's geometry, so without a choice
-   *  only the top one could ever be opened. Low-zoom tiles carry no labels: no choice there. */
+   *  only the top one could ever be opened. A click first lists the points behind a low-zoom dot (unthin). */
   const clickChoices = (fs: MapGeoJSONFeature[]): MapGeoJSONFeature[] => {
     if (fs.length < 2 || clickHook || (softPrefer && fs[0].properties.class === softPrefer)) return fs.slice(0, 1);
     const kind = (f: MapGeoJSONFeature) => overlayLayers.includes(f.layer.id) ? 'rinf-line' : logicalOf(f.layer.id);
@@ -505,6 +507,45 @@ function wireInteraction(container: HTMLElement) {
     if (!same.every((f) => f.properties.label)) return fs.slice(0, 1);
     return same.sort((a, b) => classRank(a.properties.class) - classRank(b.properties.class)
       || String(a.properties.label).localeCompare(String(b.properties.label), undefined, { numeric: true }));
+  };
+
+  /** A point of a low-zoom tile: TripleTrail draws one dot per spot and class there, numbered
+   *  (no IRI), so the points of that class that share its spot are not in the tile at all. */
+  const isThinned = (f: MapGeoJSONFeature) => f.properties.iri == null && f.geometry.type === 'Point'
+    && !overlayLayers.includes(f.layer.id);
+  /** The thinned points under a click, listed one by one (with their labels) from TripleTrail:
+   *  every feature of their classes in the click's box that the filters let through. More than
+   *  MAX_SPOT there (a click on a country-wide view) keeps the dots as they are. */
+  const unthin = async (fs: MapGeoJSONFeature[], pt: maplibregl.Point, signal: AbortSignal): Promise<MapGeoJSONFeature[]> => {
+    const thin = fs.filter(isThinned);
+    const env = store.get().env;
+    if (!thin.length || !env || !api.isTripleTrail(env)) return fs;
+    const byClass = new Map(thin.map((f) => [String(f.properties.class), f]));
+    const pad = 5; // as pickFeatures
+    const sw = map.unproject([pt.x - pad, pt.y + pad]);
+    const ne = map.unproject([pt.x + pad, pt.y - pad]);
+    let found: { iri: string; collection: string; label: string }[];
+    try {
+      const r = await api.featuresIn(tileState(), [...byClass.keys()], [sw.lng, sw.lat, ne.lng, ne.lat], MAX_SPOT + 1, signal);
+      if (r.total > MAX_SPOT) return fs;
+      found = r.features.filter((x) => byClass.has(x.collection));
+    } catch { return fs; } // failed or timed out: the dots as drawn
+    const listed = new Set(found.map((x) => x.collection));
+    const spread = found.map((x) => {
+      const dot = byClass.get(x.collection)!;
+      // The dot's own geometry and layer; its number and data quality were for one of them only.
+      const f = Object.assign(Object.create(Object.getPrototypeOf(dot)), dot) as MapGeoJSONFeature;
+      f.id = undefined;
+      f.properties = { class: x.collection, iri: x.iri, label: x.label };
+      return f;
+    });
+    // The listed features take the place of the first dot they replace, in the draw order.
+    const out: MapGeoJSONFeature[] = [];
+    for (const f of fs) {
+      if (!isThinned(f) || !listed.has(String(f.properties.class))) out.push(f);
+      else if (spread.length) out.push(...spread.splice(0));
+    }
+    return out;
   };
 
   const picker = document.createElement('div');
@@ -660,8 +701,11 @@ function wireInteraction(container: HTMLElement) {
 
   map.on('click', async (e) => {
     let picked = pickFeatures(e.point);
-    // At most 2 s for the names: then the menu shows IRIs rather than waiting on.
-    if (picked.length > 1 && !clickHook) picked = await withLabels(picked, e.point, AbortSignal.timeout(2000));
+    if (!clickHook && (picked.length > 1 || picked.some(isThinned))) {
+      // At most 2 s for the names: then the menu shows IRIs rather than waiting on.
+      const signal = AbortSignal.timeout(2000);
+      picked = await withLabels(await unthin(picked, e.point, signal), e.point, signal);
+    }
     const fs = clickChoices(picked);
     if (!fs.length) return;
     const detailTab = e.originalEvent.ctrlKey || e.originalEvent.metaKey ? 'describe' : 'properties';

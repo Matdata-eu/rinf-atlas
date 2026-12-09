@@ -633,6 +633,9 @@ export const api = {
   /** 2.0: labels of the features in a small box, by IRI (TripleTrail's tiles carry none). */
   labelsIn: (env: string, collections: string[], bbox: [number, number, number, number], signal?: AbortSignal) =>
     tt.labelsIn(env, collections, bbox, signal),
+  /** 2.0: the features of these classes in a small box, as the query state filters them. */
+  featuresIn: (st: QueryState, collections: string[], bbox: [number, number, number, number], limit: number, signal?: AbortSignal) =>
+    tt.featuresIn(st, collections, bbox, limit, signal),
   /** 2.0: TripleTrail's OGC API, items of the one selected class (filters as CQL2) and style. */
   ttGis: async (st: QueryState) => tt.gisUrls(st, st.classes.length === 1 ? await tt.queryablesOf(st.env, st.classes[0]) : null),
   /** TripleTrail's tile URL template for a state; `color` adds that facet's value. */
