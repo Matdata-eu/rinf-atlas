@@ -238,7 +238,7 @@ test('below zoom 14 a click lists every point a dot stands for', async ({ page, 
   // Low-zoom tiles draw one numbered dot per spot and class: the points behind it come from
   // TripleTrail's list of the click's box, with the app's filters.
   const lists: string[] = [];
-  page.on('request', (r) => { if (/\/tiles\/features\?.*bbox=.*limit=31/.test(r.url())) lists.push(r.url()); });
+  page.on('request', (r) => { if (/\/tiles\/features\?.*bbox=.*limit=300/.test(r.url())) lists.push(r.url()); });
   await openApp(page, 'map=12.5/49.599722/6.134722');
   const canvas = page.locator('canvas.maplibregl-canvas');
   const box = (await canvas.boundingBox())!;
