@@ -6,10 +6,18 @@
 # is proxied through Cloudflare (the host Caddyfile's global block trusts Cloudflare's ranges and
 # reads Cf-Connecting-Ip), and the `access_log` snippet defined there writes this site's JSON log
 # to /var/log/caddy/access-atlas.log, which the monitoring agent ships to MatData's Loki for 31
-# days (privacy.matdata.html says so). The `security_headers` snippet is defined there as well.
+# days (privacy.matdata.html says so). The security headers are set here: the host Caddyfile
+# has no shared snippet for them (2026-12-09). No Content-Security-Policy: it would have to
+# allow the map's tile and style hosts.
 {$ATLAS_HOST} {
 	import access_log atlas
-	import security_headers
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options SAMEORIGIN
+		-Server
+	}
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8080 {
 		# Exports and the vehicle check over a long route can take up to TripleTrail's 120 s.
