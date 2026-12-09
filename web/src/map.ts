@@ -203,8 +203,11 @@ const MAP_SEARCH_MIN_CHARS = 3;
 /** Wait this long after the search text changes before the map's tiles follow it, so a word
  *  being typed doesn't send a round of tiles per letter (TripleTrail draws them a few at a time). */
 const MAP_SEARCH_DELAY_MS = 600;
-/** A click lists at most this many features of a spot that low-zoom tiles draw as one dot. */
-const MAX_SPOT = 30;
+/** A click lists at most this many features of a spot that low-zoom tiles draw as one dot
+ *  (a main station has a few dozen: its platform edges, tracks and locations). */
+const MAX_SPOT = 60;
+/** ... out of at most this many features of those classes in the click's box (lines included). */
+const MAX_SPOT_LOOKUP = 300;
 
 function tileState(s: AppState = store.get()) {
   const st = queryState(s, false);
@@ -514,7 +517,7 @@ function wireInteraction(container: HTMLElement) {
   const isThinned = (f: MapGeoJSONFeature) => f.properties.iri == null && f.geometry.type === 'Point'
     && !overlayLayers.includes(f.layer.id);
   /** The thinned points under a click, listed one by one (with their labels) from TripleTrail:
-   *  every feature of their classes in the click's box that the filters let through. More than
+   *  every point of their classes in the click's box that the filters let through. More than
    *  MAX_SPOT there (a click on a country-wide view) keeps the dots as they are. */
   const unthin = async (fs: MapGeoJSONFeature[], pt: maplibregl.Point, signal: AbortSignal): Promise<MapGeoJSONFeature[]> => {
     const thin = fs.filter(isThinned);
@@ -526,9 +529,15 @@ function wireInteraction(container: HTMLElement) {
     const ne = map.unproject([pt.x + pad, pt.y - pad]);
     let found: { iri: string; collection: string; label: string }[];
     try {
-      const r = await api.featuresIn(tileState(), [...byClass.keys()], [sw.lng, sw.lat, ne.lng, ne.lat], MAX_SPOT + 1, signal);
-      if (r.total > MAX_SPOT) return fs;
-      found = r.features.filter((x) => byClass.has(x.collection));
+      const r = await api.featuresIn(tileState(), [...byClass.keys()], [sw.lng, sw.lat, ne.lng, ne.lat], MAX_SPOT_LOOKUP, signal);
+      if (r.total > MAX_SPOT_LOOKUP) return fs;
+      // Only the points in the box: a line of the same class that crosses it (a running track)
+      // is in the tile already, and its position here (a point along it) lies elsewhere.
+      const m = 2e-5; // the list's coordinates are rounded
+      const inBox = (x: { lon: number | null; lat: number | null }) => x.lon != null && x.lat != null
+        && x.lon >= sw.lng - m && x.lon <= ne.lng + m && x.lat >= sw.lat - m && x.lat <= ne.lat + m;
+      found = r.features.filter((x) => byClass.has(x.collection) && inBox(x));
+      if (found.length > MAX_SPOT) return fs;
     } catch { return fs; } // failed or timed out: the dots as drawn
     const listed = new Set(found.map((x) => x.collection));
     const spread = found.map((x) => {
