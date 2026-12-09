@@ -234,6 +234,26 @@ test('a click on overlapping features offers them by name, looked up as the tile
   await expect(page.locator('#detail h2')).toHaveText('Voie 13');
 });
 
+test('below zoom 14 a click lists every point a dot stands for', async ({ page, errors: _ }) => {
+  // Low-zoom tiles draw one numbered dot per spot and class: the points behind it come from
+  // TripleTrail's list of the click's box, with the app's filters.
+  const lists: string[] = [];
+  page.on('request', (r) => { if (/\/tiles\/features\?.*bbox=.*limit=31/.test(r.url())) lists.push(r.url()); });
+  await openApp(page, 'map=12.5/49.599722/6.134722');
+  const canvas = page.locator('canvas.maplibregl-canvas');
+  const box = (await canvas.boundingBox())!;
+  const at = { x: box.width / 2, y: box.height / 2 };
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await canvas.click({ position: at });
+    await expect(page.locator('.map-picker')).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
+  expect(lists.length).toBeGreaterThan(0);
+  const items = page.locator('.map-picker').getByRole('menuitem');
+  await expect(items.filter({ hasText: 'Luxembourg' }).first()).toBeVisible();
+  expect(await items.count()).toBeGreaterThan(1);
+});
+
 test('the menu of overlapping features still opens when the name lookup fails', async ({ page, errors: _ }) => {
   await page.route(/\/tt\/prod\/tiles\/features\?.*bbox=.*limit=500/, (r) => r.abort());
   await openApp(page, 'map=16/49.599722/6.134722');

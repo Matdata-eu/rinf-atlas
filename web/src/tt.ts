@@ -391,3 +391,22 @@ export async function labelsIn(env: string, collections: string[], bbox: [number
   const r = await get<TTFeatures>(env, '/tiles/features', p, signal);
   return new Map(r.features.filter((f) => f.label).map((f) => [f.iri, f.label!]));
 }
+
+/** The features of these classes that the query state lets through, in a small box: the points
+ *  that low-zoom tiles thin to one dot per spot (numbered, without IRI) listed one by one. */
+export async function featuresIn(st: QueryState, collections: string[], bbox: [number, number, number, number],
+  limit: number, signal?: AbortSignal): Promise<{ total: number; features: { iri: string; collection: string; label: string }[] }> {
+  const p = params(st, { bbox: false });
+  const asked = p.getAll('collection').filter((c) => collections.includes(c));
+  if (!asked.length) return { total: 0, features: [] };
+  p.delete('collection');
+  for (const c of asked) p.append('collection', c);
+  const [w, so, e, n] = bbox;
+  p.set('bbox', [Math.floor(w * 1e5) / 1e5, Math.floor(so * 1e5) / 1e5, Math.ceil(e * 1e5) / 1e5, Math.ceil(n * 1e5) / 1e5].join(','));
+  p.set('limit', String(limit));
+  const r = await get<TTFeatures>(st.env, '/tiles/features', p, signal);
+  return {
+    total: r.total,
+    features: r.features.map((f) => ({ iri: f.iri, collection: f.collection, label: f.label ?? f.iri.replace(/^.*[/#]/, '') })),
+  };
+}
