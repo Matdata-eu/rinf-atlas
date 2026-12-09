@@ -536,7 +536,7 @@ function wireInteraction(container: HTMLElement) {
       // The dot's own geometry and layer; its number and data quality were for one of them only.
       const f = Object.assign(Object.create(Object.getPrototypeOf(dot)), dot) as MapGeoJSONFeature;
       f.id = undefined;
-      f.properties = { class: x.collection, iri: x.iri, label: x.label };
+      f.properties = { class: x.collection, iri: x.iri, label: x.label, listed: true };
       return f;
     });
     // The listed features take the place of the first dot they replace, in the draw order.
@@ -584,7 +584,8 @@ function wireInteraction(container: HTMLElement) {
     const head = document.createElement('div');
     head.className = 'map-picker-head';
     // With the data quality layer on, mark the features that have issues, as the map does.
-    const qaOn = store.get().qa && !!store.get().meta?.quality?.enabled;
+    // Features listed from behind a low-zoom dot carry no data quality: nothing is said about it then.
+    const qaOn = store.get().qa && !!store.get().meta?.quality?.enabled && !fs.some((f) => f.properties.listed);
     const level = (f: MapGeoJSONFeature) => Number(f.properties.qa ?? QA_LEVEL[String(f.properties.quality)] ?? 0);
     const sevOf = (f: MapGeoJSONFeature) => qaOn ? QA_SEVERITY[level(f)] : undefined;
     const issues = fs.filter((f) => sevOf(f)).length;
