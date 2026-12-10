@@ -18,5 +18,7 @@ COPY --from=ghcr.io/matdata-eu/tripletrail:0.4.0 /usr/local/bin/tripletrail /usr
 COPY --from=ghcr.io/matdata-eu/tripletrail:0.4.0 /usr/share/doc/tripletrail/ /usr/share/licenses/tripletrail/
 COPY config /app/config
 COPY shapes /app/shapes
+# rinf-describe's shapes, for TripleTrail's describe pages (describe-shapes/README.md).
+COPY describe-shapes /app/describe-shapes
 VOLUME ["/data"]
 CMD ["atlas", "run"]

@@ -89,6 +89,12 @@ class Eratv:
         return f"rinf-atlas (+https://github.com/Matdata-eu/rinf-atlas{extra})"
 
 
+def _describe_shapes_dir() -> Path | None:
+    """ATLAS_DESCRIBE_SHAPES: the folder of rinf-describe's shapes, `none` (or empty) for none."""
+    v = os.environ.get("ATLAS_DESCRIBE_SHAPES", "/app/describe-shapes").strip()
+    return None if not v or v.lower() == "none" else Path(v)
+
+
 @dataclass
 class Settings:
     envs: dict[str, Env]
@@ -98,6 +104,9 @@ class Settings:
     tmp_dir: Path
     quality: Quality = field(default_factory=Quality)
     shapes_cache: Path = Path("/data/shapes-cache")
+    # rinf-describe's shapes (describe-shapes/), installed beside the facet shapes so TripleTrail's
+    # describe pages show its rows and widgets. None (ATLAS_DESCRIBE_SHAPES=none) leaves them out.
+    describe_shapes_dir: Path | None = None
     # Export jobs (docs/export.md): where the files go (a volume shared with the api
     # container), how many run at once, how long a finished file is kept.
     export_dir: Path = Path("/data/exports")
@@ -193,6 +202,7 @@ def settings() -> Settings:
         tmp_dir=Path(os.environ.get("ATLAS_TMP", "/data/tmp")),
         quality=quality,
         shapes_cache=Path(os.environ.get("ATLAS_SHAPES_CACHE", "/data/shapes-cache")),
+        describe_shapes_dir=_describe_shapes_dir(),
         export_dir=Path(os.environ.get("ATLAS_EXPORTS", "/data/exports")),
         report_dir=Path(os.environ.get("ATLAS_REPORTS", "/data/reports")),
         export_workers=int(os.environ.get("ATLAS_EXPORT_WORKERS") or 2),

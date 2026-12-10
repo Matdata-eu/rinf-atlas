@@ -11,7 +11,7 @@ on:
     branches: [main]
     tags: ["v*.*.*"]
   pull_request:
-    paths: ["worker/**", "api/**", "web/**", ".github/workflows/docker-publish.yml"]
+    paths: ["worker/**", "api/**", "web/**", "describe-shapes/**", ".github/workflows/docker-publish.yml"]
   workflow_dispatch:
 
 permissions:
