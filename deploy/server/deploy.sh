@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploys one RINF Atlas release on the server. The workflow .github/workflows/deploy.yml copies
-# the tagged source (docker-compose.yml, config/, shapes/, site/, deploy/) to
+# the tagged source (docker-compose.yml, config/, shapes/, describe-shapes/, site/, deploy/) to
 # $ATLAS_HOME/releases/<version> and runs this script from there, as root:
 #
 #   bash $ATLAS_HOME/releases/2.1.0/deploy/server/deploy.sh 2.1.0 [--full-backup] [--no-state-backup]
@@ -148,7 +148,7 @@ trap - ERR
 
 say "starting $VERSION"
 compose up -d --remove-orphans
-# Their bind mounts (shapes, config, site) point into the release folder, which a redeploy of
+# Their bind mounts (shapes, describe-shapes, config, site) point into the release folder, which a redeploy of
 # the same version replaces: recreate them so they see the new one. TripleTrail mounts none.
 compose up -d --no-deps --force-recreate worker api web
 ln -sfn "$REL" "$ATLAS_HOME/current"

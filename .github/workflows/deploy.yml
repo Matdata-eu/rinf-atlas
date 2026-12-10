@@ -173,9 +173,13 @@ jobs:
         run: |
           # The tag's compose file, settings template, config, shapes and site, with this
           # workflow's deploy/ on top (a tag from before deploy/server existed has none).
+          # describe-shapes/ too where the tag has it: its compose file mounts that folder over
+          # the image's copy, so without it the worker would find an empty one.
           set -o pipefail
           mkdir stage
-          git -C release archive HEAD docker-compose.yml .env.example config shapes site | tar -x -C stage
+          paths="docker-compose.yml .env.example config shapes site"
+          if git -C release cat-file -e HEAD:describe-shapes 2>/dev/null; then paths="$paths describe-shapes"; fi
+          git -C release archive HEAD $paths | tar -x -C stage
           rm -rf stage/deploy && cp -r deploy stage/deploy
           # Owned by root on the server, as git archive made it before, not by the runner's user id.
           tar --owner=0 --group=0 -czf release.tgz -C stage .
