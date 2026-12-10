@@ -3,7 +3,7 @@
 Every environment is a dataset of the same name on that server, with one named graph per ERA
 graph under the same IRI (atlas.ingest writes them). The facet shapes are installed as the
 dataset's own shape set (`tripletrail shapes import-atlas`, with TripleTrail's generated layers
-hidden from the map).
+hidden from the map), with rinf-describe's shapes beside them for the describe pages.
 """
 from __future__ import annotations
 
@@ -88,12 +88,29 @@ class TripleTrail:
         r.raise_for_status()
 
 
-def atlas_pack(shapes_dir: Path, tripletrail_bin: str) -> dict[str, str]:
-    """The facet shapes in TripleTrail's terms: `tripletrail shapes import-atlas`, plus the set file."""
+DESCRIBE_PREFIX = "describe-"
+
+
+def describe_files(describe_dir: Path | None) -> dict[str, str]:
+    """rinf-describe's shapes (https://github.com/Matdata-eu/rinf-describe, `shapes/`), as they are:
+    TripleTrail's describe pages read their rows, tabs, summaries and widgets. Named `describe-*.ttl`
+    to keep them apart from the facet shapes' files. Empty when there is no such folder."""
+    if describe_dir is None or not describe_dir.is_dir():
+        return {}
+    return {DESCRIBE_PREFIX + f.name: f.read_text(encoding="utf-8") for f in sorted(describe_dir.glob("*.ttl"))}
+
+
+def atlas_pack(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None = None) -> dict[str, str]:
+    """The facet shapes in TripleTrail's terms: `tripletrail shapes import-atlas`, plus the set file.
+    With rinf-describe's shapes (`describe_dir`), the facet shapes are hidden from the describe pages
+    (`--hidden-from describe`), which then show the rows and widgets of rinf-describe instead."""
+    describe = describe_files(describe_dir)
     with tempfile.TemporaryDirectory(prefix="atlas-pack-") as tmp:
         out = Path(tmp) / "pack"
-        p = subprocess.run([tripletrail_bin, "shapes", "import-atlas", str(shapes_dir), "--out", str(out)],
-                           capture_output=True, text=True, timeout=300)
+        cmd = [tripletrail_bin, "shapes", "import-atlas", str(shapes_dir), "--out", str(out)]
+        if describe:
+            cmd += ["--hidden-from", "describe"]
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
         if p.returncode != 0:
             raise RuntimeError(f"tripletrail shapes import-atlas failed: {p.stderr.strip()[:2000]}")
         for line in p.stderr.splitlines():
@@ -102,4 +119,5 @@ def atlas_pack(shapes_dir: Path, tripletrail_bin: str) -> dict[str, str]:
         files = {f.name: f.read_text(encoding="utf-8") for f in sorted(out.glob("*.ttl"))}
     if "_set.ttl" not in files:  # TripleTrail 0.3.0 and later write it themselves
         files[SET_FILE] = HIDE_GENERATED
+    files.update(describe)
     return files

@@ -55,6 +55,7 @@ services:
       ATLAS_TRIPLETRAIL_DATASETS: ${ATLAS_TRIPLETRAIL_DATASETS:-}
       ATLAS_ONLY_GRAPHS: ${ATLAS_ONLY_GRAPHS:-}
       ATLAS_POLL_MINUTES: ${ATLAS_POLL_MINUTES:-30}
+      ATLAS_DESCRIBE_SHAPES: ${ATLAS_DESCRIBE_SHAPES:-/app/describe-shapes}
       ATLAS_QUALITY: ${ATLAS_QUALITY:-1}
       ATLAS_QUALITY_MAX_TRIPLES: ${ATLAS_QUALITY_MAX_TRIPLES:-}
       ATLAS_QUALITY_MINUTES: ${ATLAS_QUALITY_MINUTES:-}
@@ -71,6 +72,7 @@ services:
       - exports:/data/exports         # export files (the api serves them, read only)
       - reports:/data/reports         # shacl-report's HTML viewers of the validation reports
       - ./shapes:/app/shapes:ro       # edit shapes on the host; the worker installs them on the next poll
+      - ./describe-shapes:/app/describe-shapes:ro  # rinf-describe's shapes for the describe pages
       - ./config:/app/config:ro
     depends_on:
       - tripletrail

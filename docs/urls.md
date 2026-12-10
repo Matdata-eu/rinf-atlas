@@ -155,7 +155,10 @@ Both values are URL encoded (`encodeURIComponent`), so IRIs with `#`, `?` or
 template set, **Full describe ↗** shows in the Properties tab for the selected
 feature and in the Describe tab for the IRI at the end of the breadcrumb.
 Without one, the link opens TripleTrail's own describe page of the resource
-(`/tt/{env}/describe?iri={iri}`, which reads rinf-describe's shapes);
+(`/tt/{env}/describe?iri={iri}`). The worker installs rinf-describe's shapes
+([describe-shapes/](../describe-shapes/README.md)) in TripleTrail, so that page has
+RINF Describe's groups, tabs and widgets (route diagram, summaries over the tracks,
+RINF parameter index...); `ATLAS_DESCRIBE_SHAPES=none` leaves them out.
 `ATLAS_DESCRIBE_URL=none` hides it.
 
 The vehicle check links the checked vehicle, or train, to
