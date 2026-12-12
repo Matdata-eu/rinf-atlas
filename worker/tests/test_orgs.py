@@ -161,8 +161,21 @@ def test_write_names_replaces_the_role_labels(server, tmp_path, monkeypatch):
     assert labels(tt) == {(orgs.NAMES_GRAPH, ROLE.format("0084"), "ProRail"), (g, "http://ex/op", "Kept")}
     assert st.datasets("prod")[orgs.NAMES_GRAPH]["fingerprint"] == fp
 
-    # Without the register (and no cache), the names written before stay.
+    # A sync that wrote a graph and did not get to the names (stopped, or ERA's query failed) left
+    # the generic label: the next one deletes it, although it writes no graph itself.
+    generic = f'INSERT DATA {{ GRAPH <{g}> {{ <{ROLE.format("0084")}> <{LABEL}> "IM role of the body"@en }} }}'
+    tt.update(generic)
+    ing.write_names(tt, Env(), pub, graphs_written=False)
+    assert (g, ROLE.format("0084"), "IM role of the body") in labels(tt)  # nothing asked for it
+    st.set_setting("prod", ingest.ROLE_LABELS_KEY, "pending")
+    ing.write_names(tt, Env(), pub, graphs_written=False)
+    assert labels(tt) == {(orgs.NAMES_GRAPH, ROLE.format("0084"), "ProRail"), (g, "http://ex/op", "Kept")}
+    assert st.setting("prod", ingest.ROLE_LABELS_KEY) == "done"
+
+    # Without the register (and no cache), the names written before stay, and the generic label
+    # of a rewritten graph still goes.
     cache.unlink()
     monkeypatch.setattr(httpx.Client, "get", lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("down")))
+    tt.update(generic)
     assert ing.write_names(tt, Env(), pub, graphs_written=True) == 0
-    assert (orgs.NAMES_GRAPH, ROLE.format("0084"), "ProRail") in labels(tt)
+    assert labels(tt) == {(orgs.NAMES_GRAPH, ROLE.format("0084"), "ProRail"), (g, "http://ex/op", "Kept")}
