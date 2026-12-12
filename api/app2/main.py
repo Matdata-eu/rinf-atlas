@@ -60,7 +60,8 @@ CHECK_RESULTS = {"meets": ATLAS + "Meets", "no_data": ATLAS + "NoData", "fails":
 SEVERITY_NAME = {SH + "Violation": "violation", SH + "Warning": "warning", SH + "Info": "info"}
 QA_PREFIX = "urn:atlas:quality:"
 # Describe reads the data, not the validation reports about it (urn:atlas:quality and urn:atlas:quality:{graph}).
-NOT_REPORTS = 'FILTER(!STRSTARTS(STR(?g), "urn:atlas:quality"))'
+REPORT_GRAPHS = "urn:atlas:quality"
+NOT_REPORTS = f'FILTER(!STRSTARTS(STR(?g), "{REPORT_GRAPHS}"))'
 
 log = logging.getLogger("atlas.api2")
 _envs: dict[str, dict] = {}

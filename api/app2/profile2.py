@@ -246,11 +246,15 @@ def sections(env: str, d: dict, iris: list[str], extra: list[dict] = ()) -> dict
     if not iris:
         return {}
     def graphs_of() -> dict[str, str]:
+        # The validation reports' graphs are left out here, not with m.NOT_REPORTS: TripleTrail
+        # 0.4.0 takes seconds for a FILTER on STR(?g) after a VALUES block, whatever its size,
+        # and that one query was most of a line profile's time on the public server.
         out: dict[str, str] = {}
         for chunk in _chunks(list(dict.fromkeys(iris))):
-            q = f"SELECT ?f ?g WHERE {{ {_values_block('f', chunk)} GRAPH ?g {{ ?f a ?c }} {m.NOT_REPORTS} }}"
+            q = f"SELECT DISTINCT ?f ?g WHERE {{ {_values_block('f', chunk)} GRAPH ?g {{ ?f a ?c }} }}"
             for r in m.select(env, q):
-                out.setdefault(r["f"]["value"], r["g"]["value"])
+                if not r["g"]["value"].startswith(m.REPORT_GRAPHS):
+                    out.setdefault(r["f"]["value"], r["g"]["value"])
         return out
     vals, geo, lab, graphs = _together(lambda: facet_values(env, iris, _section_facets(d) + list(extra)),
                                        lambda: positions(env, d, SECTION_CLASS, iris),
