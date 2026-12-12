@@ -1,5 +1,36 @@
 [
   {
+    "version": "2.2.3",
+    "date": "2026-12-12",
+    "fixed": [
+      "Full describe pages show RINF Describe's groups, tabs and widgets instead of a plain list of properties.",
+      "Clicking a numbered dot when zoomed out lists every feature behind it."
+    ]
+  },
+  {
+    "version": "2.2.2",
+    "date": "2026-12-08",
+    "improved": [
+      "Data quality results are ready much sooner after a data update."
+    ]
+  },
+  {
+    "version": "2.2.0",
+    "date": "2026-12-08",
+    "new": [
+      "The vehicle check follows RINF Routing's rules and tells \"not compatible\" apart from \"compatible with conditions\" (orange).",
+      "Sections where only some tracks fit are striped, and operational points get a coloured dot in the vehicle check.",
+      "More checks: ETCS and radio, curve radius, temperature range, contact strip material and gradient-aware braking.",
+      "Open the checked vehicle in RINF Routing."
+    ],
+    "improved": [
+      "Search finds border point IDs too."
+    ],
+    "fixed": [
+      "A track without contact line data is unknown (yellow), not red."
+    ]
+  },
+  {
     "version": "2.1.0",
     "date": "2026-12-03",
     "new": [
