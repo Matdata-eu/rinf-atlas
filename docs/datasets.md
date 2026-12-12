@@ -26,6 +26,9 @@ it in a GraphDB repository per environment, with one named graph per IM:
   shapes are checked against (as on ERA's side): an operational point's
   reference border point or NUTS region is only valid when it is found there.
   A change to them validates every provider graph again.
+- ERA's Organisation Code register, downloaded from
+  `https://teleref.era.europa.eu/DownloadOrganizationCodes.aspx` at most once
+  a day: the names of the infrastructure managers (see step 7 below).
 
 ## The update cycle
 
@@ -53,12 +56,25 @@ the worker runs one cycle per enabled environment:
    graph are written again when their size changed.
 6. **Remove graphs that disappeared** from the repository, or that
    `ATLAS_ONLY_GRAPHS` now leaves out (Graph Store `DELETE`).
-7. **Install the facet shapes** when they changed (`tripletrail shapes
+7. **Name the infrastructure managers.** RINF links every element to the IM
+   *role* of a body (`…/organisationRole/0084_IM`), whose only label is a
+   generic "IM role of the body with an organisation code 0084", or none. The
+   worker writes the graph `https://rinf-atlas.matdata.eu/graph/organisation-names`
+   with one `rdfs:label` per role the data uses and deletes the roles' other
+   `rdfs:label`s (TripleTrail shows one label per IRI). The name is, first hit
+   wins: the register's organisation with that code (also a second or revoked
+   code), the dataset explorer's name of the publisher with that code, a label
+   the data gives the role or its body other than the generic one, the
+   register's revoked codes, else "Organisation code 0109", with "(in the data
+   of …)" when one publisher's data uses it. Without the register (download
+   failed and no copy cached in `/data`), the names written before stay.
+   `ATLAS_ORG_REGISTER_URL=none` leaves the register out.
+8. **Install the facet shapes** when they changed (`tripletrail shapes
    import-atlas`). TripleTrail derives the map, the facets and missing
    geometry from them itself: tracks, sidings and platforms take their position
    from the operational point or section of line they belong to, sections of
    line without a geometry a line between their ends.
-8. **Validate the data quality** of each changed graph against the SHACL
+9. **Validate the data quality** of each changed graph against the SHACL
    shapes ERA publishes (see below).
 
 A graph that fails (network error, unparsable data) is marked *failed* with

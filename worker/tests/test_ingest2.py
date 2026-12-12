@@ -142,6 +142,8 @@ class Cfg:
     shapes_dir: Path = REPO / "shapes"
     quality: Q = field(default_factory=Q)
     report_dir: Path | None = None
+    org_register_url: str | None = None
+    org_register_cache: Path | None = None
 
     def __post_init__(self):
         if self.report_dir is None:
@@ -164,6 +166,7 @@ class Era:
         monkeypatch.setattr(era, "graph_size", lambda env, g: self.graphs[g])
         monkeypatch.setattr(era, "published_datasets", self.published)
         monkeypatch.setattr(era, "download_graph", self.download)
+        monkeypatch.setattr(era, "select", lambda env, q: [])
 
     def published(self, env):
         if self.explorer_down:

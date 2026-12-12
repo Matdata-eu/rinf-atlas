@@ -11,7 +11,9 @@ One sync of an environment:
    triples) changed. A graph is downloaded to a file and written with one Graph Store `PUT`, so
    TripleTrail swaps it in one step;
 3. graphs that are gone from ERA, or are now excluded by the config: `DELETE`d;
-4. the facet shapes, when `tripletrail shapes import-atlas` gives files other than the ones installed.
+4. the names of the infrastructure managers (atlas.orgs): one graph of `rdfs:label`s from ERA's
+   Organisation Code register, in place of the generic "IM role of the body ..." labels;
+5. the facet shapes, when `tripletrail shapes import-atlas` gives files other than the ones installed.
 
 What was written is kept in the `atlas` dataset (`atlas.state`): a `dcat:Dataset` per graph
 with its fingerprint and status, an `atlas:IngestRun` per sync, and the digest of the shapes.
@@ -27,7 +29,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import defs, era, quality2
+from . import defs, era, orgs, quality2
 from .config import Env, Settings
 from .shapes import load_shapes
 from .state import State, now
@@ -191,10 +193,18 @@ class Ingest:
                         failed += 1
                         log.warning("%s removing %s failed: %s", env.key, g, e)
 
-        # 4. The facet shapes.
+        # 4. The names of the infrastructure managers (atlas.orgs), after the graphs that bring the
+        #    generic role labels back.
+        if not should_stop():
+            try:
+                self.write_names(tt, env, published, force or bool(new or changed))
+            except Exception:
+                log.exception("%s infrastructure manager names failed", env.key)
+
+        # 5. The facet shapes.
         shapes = self.install_shapes(env, tt)
 
-        # 5. Data quality: new or changed graphs, and every graph again when the shapes changed.
+        # 6. Data quality: new or changed graphs, and every graph again when the shapes changed.
         validated = 0
         if not should_stop():
             try:
@@ -206,6 +216,42 @@ class Ingest:
                 log.exception("%s data quality pass failed", env.key)
         return {"new": new, "changed": changed, "removed": removed, "failed": failed, "shapes": shapes,
                 "validated": validated}
+
+    def write_names(self, tt: TripleTrail, env: Env, published: dict[str, era.Published],
+                    graphs_written: bool, roles: dict[str, orgs.Role] | None = None) -> int:
+        """The `rdfs:label` of every IM role the data references, from ERA's Organisation Code
+        register (atlas.orgs), in its own graph; the roles' other labels deleted. Writes the graph
+        when the names changed, deletes the other labels when a graph or the names changed.
+        Returns the number of names."""
+        if roles is None:
+            roles = orgs.roles_from_bindings(era.select(env, orgs.ROLES_QUERY))
+        if not roles:
+            return 0
+        old = self.state.datasets(env.key).get(orgs.NAMES_GRAPH)
+        reg = orgs.load_register(self.cfg.org_register_url, self.cfg.org_register_cache)
+        if not reg and self.cfg.org_register_url and old and old["status"] == "loaded":
+            log.warning("%s organisation code register unavailable: keeping the names written before", env.key)
+            return 0
+        publishers = {code: p.provider for code, p in published.items() if p.provider}
+        names = {iri: orgs.name_of(r, reg, publishers) for iri, r in roles.items()}
+        fp = orgs.digest(names)
+        changed = not old or old["fingerprint"] != fp or old["status"] != "loaded"
+        if changed:
+            self.cfg.tmp_dir.mkdir(parents=True, exist_ok=True)
+            tmp = self.cfg.tmp_dir / f"{env.key}-names-{uuid.uuid4().hex}.nt"
+            try:
+                tmp.write_text(orgs.ntriples(names), encoding="utf-8")
+                tt.put_graph(orgs.NAMES_GRAPH, tmp)
+            finally:
+                tmp.unlink(missing_ok=True)
+            self.state.set_dataset(env.key, orgs.NAMES_GRAPH, kind="vocab", title="Infrastructure manager names",
+                                   fingerprint=fp, triples=len(names), status="loaded", error=None,
+                                   ingested_at=now())
+            log.info("%s infrastructure manager names written: %d (%d from the register)", env.key, len(names),
+                     sum(1 for r in roles.values() if r.code in reg.names))
+        if changed or graphs_written:
+            orgs.drop_other_labels(tt, sorted(names))
+        return len(names)
 
     def load_file(self, env: Env, graph: str, path: Path, vocab: bool = False, validate: bool = True) -> dict:
         """Offline testing and the browser tests: one N-Triples file as `graph`, recorded like a synced
