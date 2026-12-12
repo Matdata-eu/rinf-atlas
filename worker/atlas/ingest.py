@@ -39,6 +39,9 @@ log = logging.getLogger(__name__)
 
 SHAPES_KEY = "facet-shapes"
 DEFS_KEY = "defs"  # the compiled shapes for the api (atlas.defs)
+# "pending" from the moment a graph is written (its generic role labels are back) until
+# write_names has deleted them: a names step that fails or is skipped is made up for next sync.
+ROLE_LABELS_KEY = "role-labels"
 QUALITY_SET_FILE = "_atlas-quality.ttl"
 QUALITY_SET = f"""@prefix tts: <http://w3id.org/tripletrail/shapes#> .
 <https://rinf-atlas.matdata.eu/ns#QualitySet> a tts:ShapeSet ; tts:qualityReport <{quality2.COMBINED}> .
@@ -124,6 +127,7 @@ class Ingest:
             published, explorer_ok = {}, False
         known = self.state.datasets(env.key)
         new = changed = removed = failed = 0
+        vocab_written = False
 
         # 1. Vocabularies and ERA's SHACL shapes graph: labels and validation, no features.
         q = env.quality or self.cfg.quality
@@ -141,6 +145,7 @@ class Ingest:
                 continue
             try:
                 self._write(tt, env, g)
+                vocab_written = True
                 self.state.set_dataset(env.key, g, kind="vocab", title=g.rsplit("/", 1)[-1], fingerprint=fp,
                                        triples=size, status="loaded", error=None, ingested_at=now())
             except Exception as e:
@@ -194,10 +199,13 @@ class Ingest:
                         log.warning("%s removing %s failed: %s", env.key, g, e)
 
         # 4. The names of the infrastructure managers (atlas.orgs), after the graphs that bring the
-        #    generic role labels back.
+        #    generic role labels back (a vocabulary graph can hold them as well).
+        graphs_written = force or vocab_written or bool(new or changed)
+        if graphs_written:
+            self.state.set_setting(env.key, ROLE_LABELS_KEY, "pending")
         if not should_stop():
             try:
-                self.write_names(tt, env, published, force or bool(new or changed))
+                self.write_names(tt, env, published, graphs_written)
             except Exception:
                 log.exception("%s infrastructure manager names failed", env.key)
 
@@ -221,16 +229,21 @@ class Ingest:
                     graphs_written: bool, roles: dict[str, orgs.Role] | None = None) -> int:
         """The `rdfs:label` of every IM role the data references, from ERA's Organisation Code
         register (atlas.orgs), in its own graph; the roles' other labels deleted. Writes the graph
-        when the names changed, deletes the other labels when a graph or the names changed.
+        when the names changed, deletes the other labels when a graph or the names changed, or
+        when an earlier sync wrote a graph and did not get to it (ROLE_LABELS_KEY).
         Returns the number of names."""
         if roles is None:
             roles = orgs.roles_from_bindings(era.select(env, orgs.ROLES_QUERY))
         if not roles:
             return 0
+        drop = graphs_written or self.state.setting(env.key, ROLE_LABELS_KEY) == "pending"
         old = self.state.datasets(env.key).get(orgs.NAMES_GRAPH)
         reg = orgs.load_register(self.cfg.org_register_url, self.cfg.org_register_cache)
         if not reg and self.cfg.org_register_url and old and old["status"] == "loaded":
             log.warning("%s organisation code register unavailable: keeping the names written before", env.key)
+            if drop:  # the rewritten graphs' generic labels would win over the names that stay
+                orgs.drop_other_labels(tt, sorted(roles))
+                self.state.set_setting(env.key, ROLE_LABELS_KEY, "done")
             return 0
         publishers = {code: p.provider for code, p in published.items() if p.provider}
         names = {iri: orgs.name_of(r, reg, publishers) for iri, r in roles.items()}
@@ -249,8 +262,9 @@ class Ingest:
                                    ingested_at=now())
             log.info("%s infrastructure manager names written: %d (%d from the register)", env.key, len(names),
                      sum(1 for r in roles.values() if r.code in reg.names))
-        if changed or graphs_written:
+        if changed or drop:
             orgs.drop_other_labels(tt, sorted(names))
+            self.state.set_setting(env.key, ROLE_LABELS_KEY, "done")
         return len(names)
 
     def load_file(self, env: Env, graph: str, path: Path, vocab: bool = False, validate: bool = True) -> dict:
