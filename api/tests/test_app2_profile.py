@@ -86,7 +86,8 @@ def client(tmp_path_factory):
   {_sol("S1", "A", "B", 2.5, 6.0, 6.1)} {_sol("S2", "B", "C", 3, 6.1, 6.2)}
   <http://ex/T1> a <{ERA}RunningTrack> ; <{ERA}isPartOf> <http://ex/S1> ; <{ERA}maximumPermittedSpeed> 100 .
   <http://ex/S2> <{ERA}hasPart> <http://ex/T2> .
-  <http://ex/T2> a <{ERA}RunningTrack> ; <{ERA}maximumPermittedSpeed> 80 . }} }}""")
+  <http://ex/T2> a <{ERA}RunningTrack> ; <{ERA}maximumPermittedSpeed> 80 . }}
+  GRAPH <urn:atlas:quality:{G}> {{ <http://ex/S2> a <http://www.w3.org/ns/shacl#ValidationResult> }} }}""")
     mp = pytest.MonkeyPatch()
     mp.setenv("ATLAS_TRIPLETRAIL_URL", base)
     mp.setenv("ATLAS_CONFIG", str(REPO / "config" / "environments.yaml"))
@@ -128,6 +129,8 @@ def test_profile_route_and_sections(client):
     assert all(s["reversed"] for s in r["sections"])
     r = client.post("/api/profile", json={"env": "prod", "sections": ["http://ex/S2", "http://ex/none"]}).json()
     assert ([s["iri"] for s in r["sections"]], r["missing"]) == (["http://ex/S2"], ["http://ex/none"])
+    # S2 is also typed in a validation report's graph: the section's dataset is still its data graph
+    assert r["sections"][0]["graph_iri"] == G
     assert client.post("/api/profile", json={"env": "prod"}).status_code == 400
     assert client.post("/api/profile", json={"env": "prod", "from": "http://ex/A", "to": "http://ex/none"}).status_code == 404
 
