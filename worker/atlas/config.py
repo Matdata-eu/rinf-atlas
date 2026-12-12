@@ -122,6 +122,10 @@ class Settings:
     tripletrail_token: str = ""
     # The TripleTrail dataset that holds the app's own state (atlas.state).
     state_dataset: str = "atlas"
+    # ERA's Organisation Code register (atlas.orgs): the names of the infrastructure managers.
+    # None (ATLAS_ORG_REGISTER_URL=none) leaves the register out.
+    org_register_url: str | None = "https://teleref.era.europa.eu/DownloadOrganizationCodes.aspx"
+    org_register_cache: Path = Path("/data/organisation-codes.xlsx")
 
     def dataset(self, key: str) -> str:
         """The TripleTrail dataset of an environment key (the key itself when unknown)."""
@@ -211,6 +215,8 @@ def settings() -> Settings:
         tripletrail_url=os.environ.get("ATLAS_TRIPLETRAIL_URL", "").strip() or str(raw.get("tripletrail_url") or ""),
         tripletrail_token=os.environ.get("ATLAS_TRIPLETRAIL_TOKEN", "").strip(),
         state_dataset=os.environ.get("ATLAS_STATE_DATASET", "").strip() or "atlas",
+        org_register_url=_org_register_url(raw),
+        org_register_cache=Path(os.environ.get("ATLAS_ORG_REGISTER_CACHE", "/data/organisation-codes.xlsx")),
         eratv=Eratv(
             enabled=_flag(os.environ.get("ATLAS_ERATV"), bool((raw.get("eratv") or {}).get("enabled", False))),
             base_url=os.environ.get("ATLAS_ERATV_URL") or (raw.get("eratv") or {}).get("base_url") or Eratv.base_url,
@@ -223,6 +229,13 @@ def settings() -> Settings:
                                  or (raw.get("eratv") or {}).get("lookups_per_hour", 30)),
         ),
     )
+
+
+def _org_register_url(raw: dict) -> str | None:
+    v = os.environ.get("ATLAS_ORG_REGISTER_URL", "").strip() or str(raw.get("org_register_url") or "").strip()
+    if not v:
+        return Settings.org_register_url
+    return None if v.lower() == "none" else v
 
 
 def _quality(q: dict, env: str | None) -> Quality:

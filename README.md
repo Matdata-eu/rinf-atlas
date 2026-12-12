@@ -302,6 +302,7 @@ default).
 | `ATLAS_ENVS` | all | environments to load and serve (`prod,uat`) |
 | `ATLAS_ONLY_GRAPHS` | all | graphs to load (IM codes like `0088,0084` or graph IRIs) |
 | `ATLAS_POLL_MINUTES` | `30` | how often the worker checks for new datasets |
+| `ATLAS_ORG_REGISTER_URL` | teleref's download | ERA's Organisation Code register, for the names of the infrastructure managers; `none` leaves it out ([docs/datasets.md](docs/datasets.md#the-update-cycle)) |
 | `ATLAS_PUBLIC_URL` | from the request | public address behind a TLS proxy (e.g. `https://rinf-atlas.example.org`), used in absolute links and for search engines |
 | `ATLAS_EXPORT_WORKERS`, `ATLAS_EXPORT_RETENTION_HOURS` | `2`, `24` | export jobs run in parallel by the worker, and how long their files are kept ([docs/export.md](docs/export.md)) |
 | `ATLAS_EXPORT_MAX_ENTITIES`, `ATLAS_EXPORT_QUEUE` | no cap, `20` | most entities in one export, and most queued plus running jobs |

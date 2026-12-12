@@ -97,6 +97,16 @@ def list_graphs(env: Env) -> list[str]:
     return out
 
 
+def select(env: Env, query: str) -> list[dict]:
+    """A SPARQL SELECT on the repository: the JSON result bindings."""
+    def go():
+        with _client() as c:
+            r = c.post(env.sparql, data={"query": query}, headers={"Accept": "application/sparql-results+json"})
+            r.raise_for_status()
+            return r.json()["results"]["bindings"]
+    return _retry(go, f"{env.key} query")
+
+
 def graph_size(env: Env, graph: str) -> int:
     def go():
         with _client() as c:
