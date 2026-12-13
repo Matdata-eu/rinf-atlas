@@ -113,10 +113,11 @@ if [ -z "$cur_rel" ] || [ ! -d "$cur_rel" ]; then
   say "FAILED: main $short did not start or is not healthy after 10 minutes (no earlier build to go back to)"; exit 1
 fi
 say "FAILED: main $short did not start or is not healthy after 10 minutes; going back to $cur_short"
-# TripleTrail: the one that ran before, else the one tagged previous.
+# TripleTrail: the one that ran before (also when it is the new one: then only Atlas changed,
+# and an older TripleTrail may not open the store), else the one tagged previous.
 tt_back="$tt_running"
-[ -n "$tt_back" ] && [ "$tt_back" != "$tt_new" ] || tt_back=$(image_id rinf-atlas-dev-tripletrail:previous)
-[ -n "$tt_back" ] && docker tag "$tt_back" rinf-atlas-dev-tripletrail:current
+[ -n "$tt_back" ] || tt_back=$(image_id rinf-atlas-dev-tripletrail:previous)
+if [ -n "$tt_back" ] && [ "$tt_back" != "$tt_new" ]; then docker tag "$tt_back" rinf-atlas-dev-tripletrail:current; fi
 if start "$cur_rel" "sha-$cur_short" 1 && wait_healthy; then say "back on $cur_short; main $short is skipped until main or TripleTrail moves on"
 else say "FAILED: the build before does not start either (a newer TripleTrail store format?); see deploy/dev/README.md"; fi
 exit 1
