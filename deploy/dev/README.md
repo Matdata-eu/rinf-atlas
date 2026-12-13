@@ -1,6 +1,6 @@
-# dev.rinf-atlas.matdata.eu: main, on the production server
+# rinf-atlas-dev.matdata.eu: main, on the production server
 
-dev.rinf-atlas.matdata.eu runs the latest `main` of RINF Atlas, so changes can be tried on the real
+rinf-atlas-dev.matdata.eu runs the latest `main` of RINF Atlas, so changes can be tried on the real
 server before a release (issue #243). Production (rinf-atlas.matdata.eu, [`../server/`](../server/README.md))
 keeps running tagged releases. It follows the same pattern as dev.tripletrail.eu and
 dev.viaferra.eu on that host.
@@ -8,7 +8,7 @@ dev.viaferra.eu on that host.
 ```
 merge to main ─► "Publish images" ─► ghcr.io/matdata-eu/rinf-atlas-{worker,api,web}:edge + :sha-<commit>
                                                    │ pulled every 5 min
-          dev.rinf-atlas.matdata.eu ◄─ Cloudflare Access ◄─ tunnel ◄─ update.sh on the server
+          rinf-atlas-dev.matdata.eu ◄─ Cloudflare Access ◄─ tunnel ◄─ update.sh on the server
 ```
 
 Nothing pushes to the server: a systemd timer on it pulls the public images, so there is no SSH
@@ -33,7 +33,7 @@ image build time plus up to 5 minutes later.
 
 The host's Caddy and firewall are not changed: dev has no public origin.
 
-| | Production (rinf-atlas.matdata.eu) | Dev (dev.rinf-atlas.matdata.eu) |
+| | Production (rinf-atlas.matdata.eu) | Dev (rinf-atlas-dev.matdata.eu) |
 |---|---|---|
 | Folder, compose project | `/opt/rinf-atlas`, `rinf-atlas-2` | `/opt/rinf-atlas-dev`, `rinf-atlas-dev` |
 | Images | releases (`2.2.3`) | main's `sha-<commit>` |
@@ -45,16 +45,17 @@ The host's Caddy and firewall are not changed: dev has no public origin.
 
 ## Set it up (once)
 
-**In Cloudflare** (the matdata.eu zone's account), as for dev.viaferra.eu:
+**In Cloudflare** (the account with matdata.eu; done 2026-12-13). The host name has one level
+below matdata.eu on purpose: Cloudflare's free certificate covers `*.matdata.eu` only, so a name
+like dev.rinf-atlas.matdata.eu would need Advanced Certificate Manager.
 
-1. Zero Trust, Access, Applications: add a self-hosted application for
-   `dev.rinf-atlas.matdata.eu`, policy Allow for the people who may use dev (emails), login by
-   one-time PIN. (Or add the host name to dev.viaferra.eu's application.)
-2. Zero Trust, Networks, Tunnels: create a tunnel `rinf-atlas-dev` (cloudflared) and copy the token
-   from its install command. Add a public hostname (published application route)
-   `dev.rinf-atlas.matdata.eu` with service `http://web:80`, and under its Access settings turn
-   on "Protect with Access" with the application from step 1. This adds the DNS record (a proxied
-   CNAME to the tunnel); dev needs no A or AAAA record.
+1. Access controls, Applications: a self-hosted application `rinf-atlas-dev` for
+   `rinf-atlas-dev.matdata.eu` with the policy `MatData dev` (Allow, the emails that may use dev;
+   login by one-time PIN). Add people to that policy; other dev sites can reuse it.
+2. Networking, Tunnels: the tunnel `rinf-atlas-dev` (cloudflared), with the published application
+   route `rinf-atlas-dev.matdata.eu` to `http://web:80`. That route made the DNS record (a proxied
+   CNAME to the tunnel); dev needs no A or AAAA record. The tunnel's token (on its page, under
+   Tunnel token) goes into dev's `.env` when `install.sh` asks for it.
 
 **On the server**, as `mathias`:
 

@@ -6,7 +6,7 @@ same `docker-compose.yml` as everywhere else. The server is a dedicated host tha
 ViaFerra (with a TripleTrail of its own) and the TripleTrail demo, whose TripleTrail Atlas
 shares.
 
-The same host also runs dev.rinf-atlas.matdata.eu, which follows `main` with a stack of its own
+The same host also runs rinf-atlas-dev.matdata.eu, which follows `main` with a stack of its own
 ([`../dev/`](../dev/README.md)).
 
 ## What a deploy does

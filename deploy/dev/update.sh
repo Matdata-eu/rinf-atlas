@@ -1,5 +1,5 @@
 #!/bin/bash
-# Follows main on dev.rinf-atlas.matdata.eu (deploy/dev/README.md). Run as root by the systemd
+# Follows main on rinf-atlas-dev.matdata.eu (deploy/dev/README.md). Run as root by the systemd
 # timer rinf-atlas-dev-update.timer every 5 minutes, or by hand to update now:
 #
 #   sudo /opt/rinf-atlas-dev/update.sh

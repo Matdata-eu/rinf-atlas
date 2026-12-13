@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sets up dev.rinf-atlas.matdata.eu on the production server (deploy/dev/README.md): a second
+# Sets up rinf-atlas-dev.matdata.eu on the production server (deploy/dev/README.md): a second
 # RINF Atlas that follows main, with its own TripleTrail (main's image), loading UAT only.
 # Run as root from a copy of this repository at main, once; again to change a setting it owns
 # (the ports) or to install a changed update.sh or timer right away:
@@ -15,7 +15,7 @@ DEV="${ATLAS_DEV_HOME:-/opt/rinf-atlas-dev}"
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 PROJECT=rinf-atlas-dev
 : "${ATLAS_DEV_PORT:=8095}" "${ATLAS_DEV_API_PORT:=8096}" "${ATLAS_DEV_TT_PORT:=8097}"
-: "${ATLAS_DEV_PUBLIC_URL:=https://dev.rinf-atlas.matdata.eu}"
+: "${ATLAS_DEV_PUBLIC_URL:=https://rinf-atlas-dev.matdata.eu}"
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
 for cmd in docker curl flock openssl; do
   command -v "$cmd" >/dev/null || { echo "$cmd is missing" >&2; exit 1; }
@@ -49,7 +49,7 @@ if [ ! -f "$DEV/.env" ]; then
   cat >> "$DEV/.env" <<ENV
 
 # --- dev only (deploy/dev/README.md)
-# Cloudflare Tunnel of dev.rinf-atlas.matdata.eu (cloudflared in deploy/dev/dev.yml).
+# Cloudflare Tunnel of rinf-atlas-dev.matdata.eu (cloudflared in deploy/dev/dev.yml).
 ATLAS_DEV_TUNNEL_TOKEN=$token
 # TripleTrail image to follow; update.sh pulls it every 5 minutes. A release such as
 # ghcr.io/matdata-eu/tripletrail:0.4.0 keeps dev on that one.
@@ -71,7 +71,7 @@ chmod 600 "$DEV/.env"
 install -m 755 "$REPO/deploy/dev/update.sh" "$DEV/update.sh"
 cat > /etc/systemd/system/rinf-atlas-dev-update.service <<UNIT
 [Unit]
-Description=Update dev.rinf-atlas.matdata.eu to main's latest build
+Description=Update rinf-atlas-dev.matdata.eu to main's latest build
 After=docker.service network-online.target
 Requires=docker.service
 
