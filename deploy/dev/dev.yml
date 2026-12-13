@@ -1,4 +1,4 @@
-# dev.rinf-atlas.matdata.eu: a second, separate RINF Atlas on the production server that follows
+# rinf-atlas-dev.matdata.eu: a second, separate RINF Atlas on the production server that follows
 # main (deploy/dev/README.md). update.sh starts it from a release folder of main's newest build:
 #
 #   docker compose -p rinf-atlas-dev \
