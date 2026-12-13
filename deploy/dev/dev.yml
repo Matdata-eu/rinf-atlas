@@ -1,0 +1,54 @@
+# dev.rinf-atlas.matdata.eu: a second, separate RINF Atlas on the production server that follows
+# main (deploy/dev/README.md). update.sh starts it from a release folder of main's newest build:
+#
+#   docker compose -p rinf-atlas-dev \
+#     -f docker-compose.yml -f deploy/server/server.yml -f deploy/dev/dev.yml up -d
+#
+# Dev has its own TripleTrail (main's image), volumes and network: it never reaches production's
+# shared TripleTrail, so a shape change on main never rebuilds production's indexes. Production
+# has no caps; dev has memory and CPU caps, a quarter of the CPU weight when the host is busy and
+# a high OOM score, so when memory runs out the kernel kills a dev container first.
+x-dev-limits: &dev
+  cpu_shares: 256
+  oom_score_adj: 500
+
+services:
+  tripletrail:
+    <<: *dev
+    # update.sh tags each new pull of ATLAS_DEV_TRIPLETRAIL_SOURCE (main by default) as :current
+    # and keeps the one before as :previous, to go back to when the new one does not start.
+    image: rinf-atlas-dev-tripletrail:current
+    pull_policy: never
+    mem_limit: ${ATLAS_DEV_TT_MEM:-10g}
+    cpus: ${ATLAS_DEV_TT_CPUS:-2}
+
+  worker:
+    <<: *dev
+    hostname: atlas-dev-worker
+    mem_limit: ${ATLAS_DEV_WORKER_MEM:-3g}
+    cpus: 1
+
+  api:
+    <<: *dev
+    mem_limit: 2g
+    cpus: 1
+
+  web:
+    <<: *dev
+    mem_limit: 256m
+    cpus: 0.5
+
+  # The way in: a Cloudflare Tunnel, so dev has no public origin (as dev.viaferra.eu). It dials
+  # out to Cloudflare and passes requests to the web container on this compose network; the
+  # tunnel's route (service http://web:80) and "Protect with Access" are set in the Zero Trust
+  # dashboard, which checks the login before a request reaches the tunnel.
+  cloudflared:
+    <<: *dev
+    image: cloudflare/cloudflared:${ATLAS_DEV_CLOUDFLARED_VERSION:-2026.12.0}
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${ATLAS_DEV_TUNNEL_TOKEN:?set ATLAS_DEV_TUNNEL_TOKEN in /opt/rinf-atlas-dev/.env (Zero Trust, Networks, Tunnels)}
+    depends_on: [web]
+    mem_limit: 256m
+    cpus: 0.5
