@@ -177,7 +177,9 @@ Every `poll_interval_minutes` (default 30) the worker, per environment:
    `http://data.europa.eu/949/graph/{IM code}`;
 3. fingerprints each graph as *dataset id | publication date | triple count*
    and only downloads graphs whose fingerprint changed (one streaming N-Triples
-   export per graph via the RDF4J `/statements` endpoint);
+   export per graph via the RDF4J `/statements` endpoint). A graph that is
+   already loaded is downloaded again once the new fingerprint is the same at
+   two polls in a row, so a dataset ERA is still loading is fetched once;
 4. writes the graph to TripleTrail with one Graph Store PUT, as a named graph of
    the environment's dataset; graphs that disappeared are removed. TripleTrail
    derives the map, facets and geometry from the facet shapes itself;
