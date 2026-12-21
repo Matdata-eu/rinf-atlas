@@ -106,6 +106,12 @@ def engine(q: Quality) -> tuple[str, str | None]:
     return "builtin", None
 
 
+# Raised when the way TripleTrail's checks are run changes their results, so every graph is
+# validated again: 2 = ERA's shapes 4.0.2 had made `tripletrail validate` fail without a report,
+# which was read as "conforms" (atlas.tt_shacl).
+TT_CHECK_VERSION = 2
+
+
 def run_fingerprint(q: Quality, shapes_fp: str | None, vocab_fp: str = "") -> str | None:
     """What a graph was validated with: the shapes, plus the rules left out by configuration
     (so changing `quality.exclude_shapes` validates every graph again), the vocabularies and
@@ -115,7 +121,7 @@ def run_fingerprint(q: Quality, shapes_fp: str | None, vocab_fp: str = "") -> st
         name = engine(q)[0]
     except ShapesError:
         name = "tripletrail"
-    tag = "" if name == "builtin" else f"\nengine:{name}"
+    tag = "" if name == "builtin" else f"\nengine:{name}" + (f"/{TT_CHECK_VERSION}" if name == "tripletrail" else "")
     if shapes_fp is None or not (excl or vocab_fp or tag):
         return shapes_fp
     extra = "\n".join(excl) + (f"\nvocab:\n{vocab_fp}" if vocab_fp else "") + tag

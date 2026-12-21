@@ -14,6 +14,12 @@ of the data quality layer do not change.
 
 Only results whose focus node appears in the provider graph are kept: the vocabularies are
 data for lookups (`sh:class`, the SPARQL constraints), not data to validate.
+
+SHACL does not allow `VALUES` in a SPARQL constraint (section 5.2.1), and TripleTrail refuses
+the whole shapes graph when one has it (ERA's TsiTractionHarmonicsApplicability, shapes 4.0.2):
+a one-variable `VALUES` is rewritten as the `FILTER (?v IN (...))` it stands for. Any other
+constraint TripleTrail cannot run is turned off and reported as not checked, so one rule never
+costs the whole check; and an error with no report is a failed check, never "conforms".
 """
 from __future__ import annotations
 
@@ -52,6 +58,26 @@ _TARGETS = {SH + p for p in ("targetClass", "targetNode", "targetSubjectsOf", "t
 
 class TripleTrailError(Exception):
     """`tripletrail validate` failed or ran past the time budget."""
+
+
+# `VALUES ?v { a b c }` with one variable and plain terms (IRIs, prefixed names, numbers, simple
+# literals): `FILTER (?v IN (a, b, c))` gives the same rows where ?v is bound by the query's
+# other patterns, as in ERA's constraints. Anything else is left for TripleTrail to judge.
+_VALUES = re.compile(r"\bVALUES\s+(\?\w+)\s*\{([^{}]*)\}", re.I)
+_TERM = re.compile(r'<[^<>\s]*>|[\w-]*:[\w.-]*|[+-]?\d+(?:\.\d+)?|"[^"\\\s]*"')
+# The one shape TripleTrail names when it refuses the shapes graph: "shacl: <iri>: why".
+_REFUSED = re.compile(r"shacl: <([^<>\s]+)>: (.+)")
+MAX_REFUSED = 20  # shapes turned off one by one before the check is given up as failed
+
+
+def rewrite_values(query: str) -> str:
+    """`query` with each one-variable `VALUES` block as a `FILTER ... IN`."""
+    def sub(m: re.Match) -> str:
+        terms = m.group(2).split()
+        if not terms or not all(_TERM.fullmatch(t) for t in terms) or any(t.upper() == "UNDEF" for t in terms):
+            return m.group(0)
+        return f"FILTER ({m.group(1)} IN ({', '.join(terms)}))"
+    return _VALUES.sub(sub, query)
 
 
 def binary(name: str = "tripletrail") -> str | None:
@@ -108,7 +134,12 @@ def shapes_triples(triples, exclude: list[str]) -> tuple[list[ox.Triple], set[st
                 and _excluded(t.object.value, exclude)):
             excluded.add(t.object.value)
             continue
-        out.append(ox.Triple(term(t.subject), t.predicate, term(t.object)))
+        o = t.object
+        if t.predicate.value in (SH + "select", SH + "ask") and isinstance(o, ox.Literal):
+            q = rewrite_values(o.value)
+            if q != o.value:
+                o = ox.Literal(q, datatype=o.datatype) if not o.language else ox.Literal(q, language=o.language)
+        out.append(ox.Triple(term(t.subject), t.predicate, term(o)))
     true = ox.Literal("true", datatype=ox.NamedNode("http://www.w3.org/2001/XMLSchema#boolean"))
     for iri in sorted(keep):
         if _excluded(iri, exclude):
@@ -259,24 +290,38 @@ def validate_graph(store: ox.Store, graph: str, shapes_graph: str, vocab_graphs:
     run.node_shapes = run.node_shapes_checked = sum(
         1 for s, d in sg.spo.items() if _TARGETS & d.keys() and SH + "deactivated" not in d)
     shapes_file = work / "shapes.nt"
-    with open(shapes_file, "wb") as f:
-        ox.serialize(shapes, f, format=ox.RdfFormat.N_TRIPLES)
     run.timings["(write data and shapes)"] += time.time() - t0
 
     report_file = work / "report.nt"
-    left = (limits.deadline - time.time()) if limits.deadline is not None else None
-    if left is not None and left <= 0:
-        raise TripleTrailError("time budget reached before validation started")
     t1 = time.time()
-    try:
-        # Exit status 0: conforms, 1: does not conform (warnings included); others are errors.
-        p = subprocess.run([exe, "validate", "--data", str(data), "--shapes", str(shapes_file),
-                            "--report", str(report_file)], capture_output=True, timeout=left)
-    except subprocess.TimeoutExpired as e:
-        raise TripleTrailError(f"tripletrail validate ran past the time budget ({left / 60:.0f} min)") from e
-    if p.returncode not in (0, 1) or not report_file.exists():
+    true = ox.Literal("true", datatype=ox.NamedNode("http://www.w3.org/2001/XMLSchema#boolean"))
+    while True:
+        with open(shapes_file, "wb") as f:
+            ox.serialize(shapes, f, format=ox.RdfFormat.N_TRIPLES)
+        report_file.unlink(missing_ok=True)
+        left = (limits.deadline - time.time()) if limits.deadline is not None else None
+        if left is not None and left <= 0:
+            raise TripleTrailError("time budget reached before validation started")
+        try:
+            # Exit status 0: conforms, 1: does not conform (warnings included) or an error; with
+            # an error there is no report, or an empty one.
+            p = subprocess.run([exe, "validate", "--data", str(data), "--shapes", str(shapes_file),
+                                "--report", str(report_file)], capture_output=True, timeout=left)
+        except subprocess.TimeoutExpired as e:
+            raise TripleTrailError(f"tripletrail validate ran past the time budget ({left / 60:.0f} min)") from e
+        if p.returncode in (0, 1) and report_file.exists() and report_file.stat().st_size > 0:
+            break
         err = (p.stderr or b"").decode(errors="replace").strip()
-        raise TripleTrailError(f"tripletrail validate failed ({p.returncode}): {err[-1000:]}")
+        refused = _REFUSED.search(err)
+        if refused and len(run.unsupported) < MAX_REFUSED and refused.group(1) not in run.unsupported:
+            # One shape TripleTrail cannot run: check the others, and say this one was not checked.
+            iri, why = refused.groups()
+            run.unsupported[iri] = why.strip()[:200]
+            # A shape is turned off; a SPARQL constraint is unlinked from its shapes, as `exclude` does.
+            shapes = [t for t in shapes if not (t.predicate.value == SH + "sparql" and t.object == ox.NamedNode(iri))]
+            shapes.append(ox.Triple(ox.NamedNode(iri), ox.NamedNode(SH + "deactivated"), true))
+            continue
+        raise TripleTrailError(f"tripletrail validate failed ({p.returncode}): {err[-1000:] or 'no report'}")
     run.timings["(tripletrail validate)"] += time.time() - t1
     data.unlink(missing_ok=True)
 

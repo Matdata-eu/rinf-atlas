@@ -160,3 +160,54 @@ def test_a_literal_focus_node_is_read(tmp_path):
             to_graph=ox.NamedNode(SHAPES))
     run = tt_shacl.validate_graph(st, G, SHAPES, [], shacl.Limits(), str(tmp_path / "tt"), EXE)
     assert [(r.focus, r.shape) for r in run.results] == [('"abc"', "http://ex/CodeShape")]
+
+
+def test_values_in_a_sparql_constraint_becomes_a_filter():
+    # SHACL does not allow VALUES in a SPARQL constraint, and TripleTrail refuses the whole shapes
+    # graph for it (ERA's TsiTractionHarmonicsApplicability, shapes 4.0.2)
+    q = "SELECT $this WHERE { $this era:t/era:type ?t .\n VALUES ?t { era-tds:10 <http://ex/x> 3 } }"
+    assert tt_shacl.rewrite_values(q) == \
+        "SELECT $this WHERE { $this era:t/era:type ?t .\n FILTER (?t IN (era-tds:10, <http://ex/x>, 3)) }"
+    for keep in ("VALUES (?a ?b) { (1 2) }", "VALUES ?a { UNDEF }", 'VALUES ?a { "two words" }', "VALUES ?a { }"):
+        assert tt_shacl.rewrite_values(keep) == keep
+
+
+SPARQL_SHAPES = """@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://ex/> .
+ex:KindShape a sh:NodeShape ; sh:targetClass ex:Thing ; sh:sparql ex:BadKind, ex:Pair ;
+  sh:property [ sh:path ex:name ; sh:minCount 1 ] .
+ex:BadKind a sh:SPARQLConstraint ; sh:message "bad kind" ;
+  sh:select "SELECT $this WHERE { $this <http://ex/kind> ?k . VALUES ?k { <http://ex/bad> <http://ex/worse> } }" .
+ex:Pair a sh:SPARQLConstraint ; sh:message "pair" ;
+  sh:select "SELECT $this WHERE { $this <http://ex/kind> ?k . VALUES (?k ?x) { (<http://ex/bad> 1) } }" .
+"""
+SPARQL_DATA = """@prefix ex: <http://ex/> .
+ex:a a ex:Thing ; ex:kind ex:bad ; ex:name "a" . ex:b a ex:Thing ; ex:kind ex:good ; ex:name "b" .
+ex:c a ex:Thing ; ex:kind ex:worse .
+"""
+
+
+@needs_tt
+def test_a_constraint_tripletrail_refuses_is_left_out_and_the_rest_checked(tmp_path):
+    st = ox.Store()
+    st.load(SPARQL_DATA.encode(), format=ox.RdfFormat.TURTLE, to_graph=ox.NamedNode(G))
+    st.load(SPARQL_SHAPES.encode(), format=ox.RdfFormat.TURTLE, to_graph=ox.NamedNode(SHAPES))
+    run = tt_shacl.validate_graph(st, G, SHAPES, [], shacl.Limits(), str(tmp_path / "tt"), EXE)
+    # the one-variable VALUES runs as a FILTER; the two-variable one is refused, so left out
+    assert sorted((r.focus, r.message or "") for r in run.results if r.component.endswith("SPARQLConstraintComponent")) == \
+        [("<http://ex/a>", "bad kind"), ("<http://ex/c>", "bad kind")]
+    assert list(run.unsupported) == ["http://ex/Pair"]
+    assert any(r.focus == "<http://ex/c>" and r.path == "<http://ex/name>" for r in run.results)
+    assert "1 constraint(s) not checked" in run.note()
+
+
+def test_a_validator_error_without_a_report_is_a_failure_not_conforms(tmp_path):
+    # tripletrail validate exits 1 both for "does not conform" and for an error: an error leaves
+    # no report (or an empty one), which must never be read as a graph without results
+    exe = tmp_path / "tripletrail"
+    exe.write_text("#!/bin/sh\necho 'Error: something else' >&2\nfor a; do r=$a; done\n: > \"$r\"\nexit 1\n")
+    exe.chmod(0o755)
+    st = ox.Store()
+    st.load(SPARQL_DATA.encode(), format=ox.RdfFormat.TURTLE, to_graph=ox.NamedNode(G))
+    st.load(SPARQL_SHAPES.encode(), format=ox.RdfFormat.TURTLE, to_graph=ox.NamedNode(SHAPES))
+    with pytest.raises(tt_shacl.TripleTrailError, match="something else"):
+        tt_shacl.validate_graph(st, G, SHAPES, [], shacl.Limits(), str(tmp_path / "tt"), str(exe))
