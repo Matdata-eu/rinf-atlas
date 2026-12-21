@@ -52,6 +52,9 @@ RECORDS: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {
         "status": ("atlas:status", "str"),             # loading | loaded | failed | removed
         "error": ("atlas:error", "str"),
         "ingested_at": ("atlas:ingestedAt", "dt"),
+        # resources of the facet shapes' classes in the graph (atlas.ingest count_features)
+        "features": ("atlas:features", "int"),
+        "features_data": ("atlas:featuresData", "str"),  # the graph's fingerprint and classes when counted
         # its last validation (atlas.quality2)
         "qa_status": ("atlas:qaStatus", "str"),        # conforms | violations | warnings | info | skipped | failed
         "qa_violations": ("atlas:qaViolations", "int"),

@@ -262,7 +262,7 @@ DATASET_FIELDS = {
     "graph": "graph", "kind": "kind", "title": "http://purl.org/dc/terms/title", "provider": "provider",
     "country": "country", "modified": "http://purl.org/dc/terms/modified", "dataset_id": "datasetId",
     "file_name": "fileName", "triples": "triples", "fingerprint": "fingerprint", "status": "status",
-    "error": "error", "ingested_at": "ingestedAt", "qa_status": "qaStatus", "qa_violations": "qaViolations",
+    "error": "error", "ingested_at": "ingestedAt", "features": "features", "qa_status": "qaStatus", "qa_violations": "qaViolations",
     "qa_warnings": "qaWarnings", "qa_infos": "qaInfos", "qa_note": "qaNote", "qa_shapes": "qaShapes",
     "qa_at": "qaAt",
 }

@@ -53,7 +53,7 @@ def client(tmp_path_factory):
     d = "<urn:atlas:prod:dataset:x>"
     _update(base, "atlas", f"""PREFIX atlas: <{ATLAS}> INSERT DATA {{
   {d} a <http://www.w3.org/ns/dcat#Dataset> ; atlas:env "prod" ; atlas:graph <{G}> ; atlas:kind "provider" ;
-     atlas:status "loaded" ; atlas:triples 3 ; <http://purl.org/dc/terms/title> "LU" ;
+     atlas:status "loaded" ; atlas:triples 3 ; atlas:features 2 ; <http://purl.org/dc/terms/title> "LU" ;
      <http://purl.org/dc/terms/modified> "2026-11-10T15:34:23Z"^^<http://www.w3.org/2001/XMLSchema#dateTime> ;
      atlas:qaStatus "violations" ; atlas:qaViolations 2 ; atlas:qaWarnings 1 ; atlas:qaInfos 0 .
   <urn:atlas:prod:setting:d> a atlas:Setting ; atlas:env "prod" ; atlas:key "defs" ; atlas:value {json.dumps(json.dumps(DEFS))} .
@@ -135,7 +135,7 @@ def test_meta_from_the_published_defs_and_tripletrail(client):
 
 def test_datasets(client):
     (d,) = client.get("/api/datasets", params={"env": "prod"}).json()
-    assert (d["graph_iri"], d["title"], d["triples"], d["status"]) == (G, "LU", 3, "loaded")
+    assert (d["graph_iri"], d["title"], d["triples"], d["features"], d["status"]) == (G, "LU", 3, 2, "loaded")
     assert (d["quality"]["status"], d["quality"]["violations"], d["quality"]["report"]) == ("violations", 2, True)
 
 
