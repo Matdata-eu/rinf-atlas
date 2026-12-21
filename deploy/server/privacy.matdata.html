@@ -59,20 +59,25 @@
     <li>When you switch on the OpenRailwayMap overlay, its tiles are loaded from
       <code>tiles.openrailwaymap.org</code> in the same way
       (<a href="https://www.openrailwaymap.org/imprint-en.html">OpenRailwayMap</a>).</li>
-    <li>The satellite layer (Esri World Imagery) is fetched by our server and passed on to you.
-      Esri does not receive your IP address.</li>
   </ul>
 
   <h2>Data from the European Union Agency for Railways</h2>
   <p>The infrastructure data is published by the infrastructure managers through ERA's Register of
-    Infrastructure (RINF). Our server downloads it in advance. When you use &ldquo;Describe live&rdquo;
-    or the graph view, our server queries ERA's SPARQL endpoint for the selected element; only the
-    element's identifier is sent, not your IP address.</p>
+    Infrastructure (RINF). Our server downloads it in advance and answers the map, search, describe
+    and graph views from its own copy, so using them sends nothing to ERA.</p>
+  <p>When you look up a vehicle type in the vehicle check, our server fetches that type from ERA's
+    European Register of Authorised Types of Vehicles (ERATV); only the type's identifier is sent,
+    not your IP address. Links to ERA's own websites (RINF, ERATV) only contact ERA when you follow
+    them.</p>
+  <p>An export you start is prepared on our server and its file is deleted after 24 hours. The job
+    keeps only the classes, filters and format you chose, nothing that identifies you.</p>
 
   <h2>Stored in your browser</h2>
   <p>Some choices are kept in your browser's local storage so they survive a reload: your light or
-    dark theme, the vehicle profiles and parameters you enter in the vehicle check, and that you
-    accepted its disclaimer. This data never leaves your browser; you can remove it by clearing this
+    dark theme, the width of the side panel, the vehicle profiles and parameters you enter in the
+    vehicle check, the rows you pick for a line profile, that you accepted the vehicle check's
+    disclaimer, that you saw the tour and the latest &ldquo;What's new&rdquo;, and the list of your
+    recent exports. This data never leaves your browser; you can remove it by clearing this
     site's data. The map position, filters and selection are kept in the part of the address after
     <code>#</code>, which browsers do not send to any server.</p>
 
@@ -102,6 +107,6 @@
     Union Agency for Railways; the RINF data remains subject to
     <a href="https://www.era.europa.eu/">ERA</a>'s terms of use.</p>
 
-  <p><small>Last updated: 7 December 2026</small></p>
+  <p><small>Last updated: 21 December 2026</small></p>
 </body>
 </html>
