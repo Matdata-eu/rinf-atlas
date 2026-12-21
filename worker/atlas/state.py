@@ -49,6 +49,7 @@ RECORDS: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {
         "file_name": ("atlas:fileName", "str"),
         "triples": ("atlas:triples", "int"),
         "fingerprint": ("atlas:fingerprint", "str"),
+        "seen": ("atlas:seenFingerprint", "str"),      # a changed fingerprint waiting to settle (atlas.ingest)
         "status": ("atlas:status", "str"),             # loading | loaded | failed | removed
         "error": ("atlas:error", "str"),
         "ingested_at": ("atlas:ingestedAt", "dt"),

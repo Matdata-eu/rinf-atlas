@@ -229,14 +229,49 @@ def test_sync_change_removal_and_explorer_down(server, st, tmp_path, monkeypatch
     del fake.graphs[G2]
     fake.explorer_down = True
     fake.downloads.clear()
+    res = ing.sync(Env())  # G1's change is seen, and waits for the next poll to show it settled
+    assert (res["new"], res["changed"], res["removed"], res["failed"]) == (0, 0, 1, 0)
+    assert fake.downloads == []
+    assert (_count(server, G1), st.datasets("prod")[G1]["seen"]) == (2, "id-0082|2026-11-01T00:00:00+00:00|4")
     res = ing.sync(Env())
-    assert (res["new"], res["changed"], res["removed"], res["failed"]) == (0, 1, 1, 0)
+    assert (res["new"], res["changed"], res["removed"], res["failed"]) == (0, 1, 0, 0)
     assert fake.downloads == [G1]
+    assert st.datasets("prod")[G1]["seen"] is None
     assert (_count(server, G1), _count(server, G2)) == (4, 0)
     ds = st.datasets("prod")
     assert ds[G2]["status"] == "removed"
     # the explorer's metadata is kept, only the size part of the fingerprint moves
     assert (ds[G1]["provider"], ds[G1]["fingerprint"]) == ("IM 0082", "id-0082|2026-11-01T00:00:00+00:00|4")
+
+
+@needs_tt
+def test_a_graph_still_growing_at_era_is_loaded_once_it_settles(server, st, tmp_path, monkeypatch):
+    TripleTrail(server, "prod").update("DROP ALL")
+    fake = Era()
+    fake.install(monkeypatch)
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
+    ing.sync(Env())
+    fake.downloads.clear()
+    for n in (5, 7, 9):  # ERA loading the graph in chunks: another count at every poll
+        fake.graphs[G2] = n
+        assert ing.sync(Env())["changed"] == 0
+    assert (fake.downloads, _count(server, G2)) == ([], 3)
+    assert ing.sync(Env())["changed"] == 1  # the same count twice: loaded
+    assert (fake.downloads, _count(server, G2)) == ([G2], 9)
+    fake.graphs[G2] = 11
+    fake.downloads.clear()
+    ing.sync(Env(), force=True)  # a forced sync does not wait
+    assert G2 in fake.downloads and _count(server, G2) == 11
+
+
+def test_settled():
+    loaded = {"status": "loaded", "fingerprint": "a||1", "seen": None}
+    assert ingest.settled(None, "a||2")
+    assert ingest.settled({**loaded, "status": "failed"}, "a||2")
+    assert ingest.settled({**loaded, "fingerprint": None}, "a||2")
+    assert not ingest.settled(loaded, "a||2")
+    assert not ingest.settled({**loaded, "seen": "a||3"}, "a||2")
+    assert ingest.settled({**loaded, "seen": "a||2"}, "a||2")
 
 
 @needs_tt
