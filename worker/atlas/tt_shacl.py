@@ -62,7 +62,8 @@ class TripleTrailError(Exception):
 
 # `VALUES ?v { a b c }` with one variable and plain terms (IRIs, prefixed names, numbers, simple
 # literals): `FILTER (?v IN (a, b, c))` gives the same rows where ?v is bound by the query's
-# other patterns, as in ERA's constraints. Anything else is left for TripleTrail to judge.
+# other patterns, as in ERA's constraints. Anything else, and a variable the query uses nowhere
+# else, is left for TripleTrail to judge.
 _VALUES = re.compile(r"\bVALUES\s+(\?\w+)\s*\{([^{}]*)\}", re.I)
 _TERM = re.compile(r'<[^<>\s]*>|[\w-]*:[\w.-]*|[+-]?\d+(?:\.\d+)?|"[^"\\\s]*"')
 # The one shape TripleTrail names when it refuses the shapes graph: "shacl: <iri>: why".
@@ -75,6 +76,10 @@ def rewrite_values(query: str) -> str:
     def sub(m: re.Match) -> str:
         terms = m.group(2).split()
         if not terms or not all(_TERM.fullmatch(t) for t in terms) or any(t.upper() == "UNDEF" for t in terms):
+            return m.group(0)
+        # A variable only VALUES binds would be unbound in the FILTER, and the constraint would
+        # find nothing without saying so.
+        if len(re.findall(r"[?$]" + re.escape(m.group(1)[1:]) + r"\b", query)) < 2:
             return m.group(0)
         return f"FILTER ({m.group(1)} IN ({', '.join(terms)}))"
     return _VALUES.sub(sub, query)
