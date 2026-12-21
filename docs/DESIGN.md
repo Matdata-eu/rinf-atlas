@@ -56,6 +56,8 @@ the full query state, which Martin's table sources can't express), `web`
 - Change detection: fingerprint = explorer dataset id | datePublished |
   triple count. Graphs without an explorer entry still sync by triple count;
   while the explorer is down the previous dataset id and date are kept.
+  A loaded graph is reloaded only once its new fingerprint is the same at two
+  polls in a row (ERA loads large datasets in chunks).
 - Worker keeps a local Oxigraph mirror per env (`/data/mirror/{env}`, about
   270 bytes per triple on disk). Facet extraction runs SPARQL on the mirror
   with the provider graph as default graph. A shape change only re-extracts.
