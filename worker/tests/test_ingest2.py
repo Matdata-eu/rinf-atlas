@@ -295,6 +295,24 @@ def test_a_failed_graph_is_marked_and_retried(server, st, tmp_path, monkeypatch)
 
 
 @needs_tt
+def test_features_are_counted_per_graph_once_per_data(server, st, tmp_path, monkeypatch):
+    prod = TripleTrail(server, "prod")
+    prod.update("DROP ALL")
+    Era().install(monkeypatch)
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
+    ing.sync(Env())
+    assert {g: r["features"] for g, r in st.datasets("prod").items() if r["kind"] == "provider"} == {G1: 0, G2: 0}
+    era_ = "http://data.europa.eu/949/"
+    # a station is an operational point too: one feature; a resource of no facet class is none
+    prod.update(f"""INSERT DATA {{ GRAPH <{G1}> {{ <http://ex/a> a <{era_}OperationalPoint>, <{era_}Station> .
+  <http://ex/b> a <{era_}Track> . <http://ex/c> a <http://ex/Other> }} }}""")
+    assert ing.count_features(prod, Env()) == 0  # same data as counted: not counted again
+    st.set_dataset("prod", G1, fingerprint="changed")
+    assert ing.count_features(prod, Env()) == 1
+    assert (st.datasets("prod")[G1]["features"], st.datasets("prod")[G2]["features"]) == (2, 0)
+
+
+@needs_tt
 def test_jobs_left_running_by_a_killed_worker_are_queued_again(st):
     a = st.enqueue("sync", "prod")
     b = st.enqueue("sync", "uat")

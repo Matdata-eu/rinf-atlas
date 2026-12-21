@@ -13,7 +13,10 @@ One sync of an environment:
 3. graphs that are gone from ERA, or are now excluded by the config: `DELETE`d;
 4. the names of the infrastructure managers (atlas.orgs): one graph of `rdfs:label`s from ERA's
    Organisation Code register, in place of the generic "IM role of the body ..." labels;
-5. the facet shapes, when `tripletrail shapes import-atlas` gives files other than the ones installed.
+5. the facet shapes, when `tripletrail shapes import-atlas` gives files other than the ones installed;
+6. the features of each provider graph: its resources of the facet shapes' classes, counted
+   again when the graph or the classes changed (the Datasets dialog shows them);
+7. data quality (atlas.quality2).
 
 What was written is kept in the `atlas` dataset (`atlas.state`): a `dcat:Dataset` per graph
 with its fingerprint and status, an `atlas:IngestRun` per sync, and the digest of the shapes.
@@ -230,7 +233,14 @@ class Ingest:
         # 5. The facet shapes.
         shapes = self.install_shapes(env, tt)
 
-        # 6. Data quality: new or changed graphs, and every graph again when the shapes changed.
+        # 6. The features of each provider graph.
+        if not should_stop():
+            try:
+                self.count_features(tt, env, should_stop)
+            except Exception:
+                log.exception("%s feature counts failed", env.key)
+
+        # 7. Data quality: new or changed graphs, and every graph again when the shapes changed.
         validated = 0
         if not should_stop():
             try:
@@ -242,6 +252,37 @@ class Ingest:
                 log.exception("%s data quality pass failed", env.key)
         return {"new": new, "changed": changed, "removed": removed, "failed": failed, "shapes": shapes,
                 "validated": validated}
+
+    def count_features(self, tt: TripleTrail, env: Env, should_stop=lambda: False) -> int:
+        """`features` of each loaded provider graph: its distinct resources of the classes of the
+        facet shapes (what the map, facets and search show), counted when the graph's data or the
+        classes changed since the last count. Returns how many graphs were counted."""
+        raw = self.state.setting(env.key, DEFS_KEY)
+        classes = sorted({c["class_iri"] for c in json.loads(raw)["classes"] if c.get("class_iri")}) if raw else []
+        if not classes:
+            return 0
+        key = hashlib.sha256("\n".join(classes).encode()).hexdigest()[:16]
+        values = " ".join(f"<{c}>" for c in classes)
+        done = 0
+        for g, rec in sorted(self.state.datasets(env.key).items()):
+            if should_stop():
+                break
+            if rec["kind"] != "provider" or rec["status"] != "loaded":
+                continue
+            mark = f"{rec['fingerprint']}|{key}"
+            if rec.get("features") is not None and rec.get("features_data") == mark:
+                continue
+            try:
+                rows = tt.select(f"SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE {{ GRAPH <{g}> {{ VALUES ?c {{ {values} }} ?s a ?c }} }}")
+                n = int(rows[0]["n"]["value"]) if rows and "n" in rows[0] else 0
+            except Exception as e:  # counted again next sync
+                log.warning("%s %s: counting features failed: %s", env.key, g, e)
+                continue
+            self.state.set_dataset(env.key, g, features=n, features_data=mark)
+            done += 1
+        if done:
+            log.info("%s counted the features of %d graph(s)", env.key, done)
+        return done
 
     def write_names(self, tt: TripleTrail, env: Env, published: dict[str, era.Published],
                     graphs_written: bool, roles: dict[str, orgs.Role] | None = None) -> int:
@@ -299,6 +340,7 @@ class Ingest:
                                fingerprint=f"file:{digest}|{triples}", triples=triples, status="loaded",
                                error=None, ingested_at=now())
         shapes = self.install_shapes(env, tt)
+        self.count_features(tt, env)
         validated = 0
         if validate and (env.quality or self.cfg.quality).enabled:
             validated = quality2.validate_pending(self.cfg, self.state, tt, env, force=False)
