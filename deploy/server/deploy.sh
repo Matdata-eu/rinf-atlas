@@ -65,6 +65,11 @@ shared=$(grep '^ATLAS_TRIPLETRAIL_NETWORK=' "$ATLAS_HOME/.env" | cut -d= -f2- ||
 # deploy/server/server.yml keeps the web port on 127.0.0.1 whatever .env says.
 ln -sfn "$ATLAS_HOME/.env" "$REL/.env"
 # The instance's own privacy page (git-ignored, so not in the tagged site/): kept beside .env.
+# The first deploy seeds it from matdata.eu's statement; later deploys keep edits made on the server.
+if [ ! -f "$ATLAS_HOME/site/privacy.html" ] && [ -f "$REL/deploy/server/privacy.matdata.html" ]; then
+  install -D -m 644 "$REL/deploy/server/privacy.matdata.html" "$ATLAS_HOME/site/privacy.html"
+  echo "privacy page: seeded $ATLAS_HOME/site/privacy.html from deploy/server/privacy.matdata.html"
+fi
 [ -f "$ATLAS_HOME/site/privacy.html" ] && install -D -m 644 "$ATLAS_HOME/site/privacy.html" "$REL/site/privacy.html"
 
 files="docker-compose.yml:deploy/server/server.yml"
