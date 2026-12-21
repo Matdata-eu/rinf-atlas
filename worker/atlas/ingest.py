@@ -8,8 +8,8 @@ One sync of an environment:
 1. the vocabulary graphs (ontology, SKOS, countries) and ERA's SHACL shapes graph: written again
    when their size changed;
 2. the provider graphs: written again when their fingerprint (dataset id, publication date and
-   triples) changed. A graph is downloaded to a file and written with one Graph Store `PUT`, so
-   TripleTrail swaps it in one step;
+   triples) changed and the change has settled (see `settled`). A graph is downloaded to a file
+   and written with one Graph Store `PUT`, so TripleTrail swaps it in one step;
 3. graphs that are gone from ERA, or are now excluded by the config: `DELETE`d;
 4. the names of the infrastructure managers (atlas.orgs): one graph of `rdfs:label`s from ERA's
    Organisation Code register, in place of the generic "IM role of the body ..." labels;
@@ -54,6 +54,19 @@ def fingerprint(pub: era.Published | None, size: int, previous: str | None = Non
     if previous is not None:
         return f"{previous.rsplit('|', 1)[0]}|{size}" if previous.count("|") >= 2 else f"||{size}"
     return f"{pub.dataset_id if pub else ''}|{pub.published.isoformat() if pub and pub.published else ''}|{size}"
+
+
+def settled(old: dict | None, fp: str) -> bool:
+    """Whether a provider graph's new fingerprint may be loaded now.
+
+    A graph that is loaded is written again only once its change has settled: the same new
+    fingerprint at two polls in a row. ERA loads a large dataset into its endpoint in chunks (Germany
+    in steps of a million triples), and every poll in between sees another count: reloading each
+    step would download the whole graph again and make TripleTrail rebuild its map and facet indexes
+    every sync, with 503s for map tiles while it does. New and failed graphs load at once."""
+    if not old or old["status"] != "loaded" or not old["fingerprint"]:
+        return True
+    return old.get("seen") == fp
 
 
 def shapes_digest(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None = None) -> str:
@@ -170,11 +183,16 @@ class Ingest:
                                 country=pub.country if pub else None, modified=pub.published if pub else None,
                                 dataset_id=pub.dataset_id if pub else None, file_name=pub.file_name if pub else None)
                 if not force and old and old["fingerprint"] == fp and old["status"] == "loaded":
-                    self.state.set_dataset(env.key, g, **meta)
+                    self.state.set_dataset(env.key, g, seen=None, **meta)
+                    continue
+                if not force and not settled(old, fp):
+                    log.info("%s %s changed (%s), loading it once ERA's copy stops changing", env.key, g, fp)
+                    self.state.set_dataset(env.key, g, seen=fp)
                     continue
                 self.state.set_dataset(env.key, g, kind="provider", status="loading", **meta)
                 self._write(tt, env, g)
-                self.state.set_dataset(env.key, g, fingerprint=fp, status="loaded", error=None, ingested_at=now())
+                self.state.set_dataset(env.key, g, fingerprint=fp, seen=None, status="loaded", error=None,
+                                       ingested_at=now())
                 if old is None or old["status"] == "removed" or not old["fingerprint"]:
                     new += 1
                 else:
