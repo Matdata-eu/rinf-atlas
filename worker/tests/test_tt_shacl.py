@@ -168,7 +168,10 @@ def test_values_in_a_sparql_constraint_becomes_a_filter():
     q = "SELECT $this WHERE { $this era:t/era:type ?t .\n VALUES ?t { era-tds:10 <http://ex/x> 3 } }"
     assert tt_shacl.rewrite_values(q) == \
         "SELECT $this WHERE { $this era:t/era:type ?t .\n FILTER (?t IN (era-tds:10, <http://ex/x>, 3)) }"
-    for keep in ("VALUES (?a ?b) { (1 2) }", "VALUES ?a { UNDEF }", 'VALUES ?a { "two words" }', "VALUES ?a { }"):
+    for keep in ("?a ?p ?o . VALUES (?a ?b) { (1 2) }", "?a ?p ?o . VALUES ?a { UNDEF }",
+                 '?a ?p ?o . VALUES ?a { "two words" }', "?a ?p ?o . VALUES ?a { }",
+                 # bound by VALUES alone: a FILTER would leave it unbound and match nothing
+                 "SELECT $this WHERE { $this ?p ?ab . VALUES ?a { 1 2 } }"):
         assert tt_shacl.rewrite_values(keep) == keep
 
 
