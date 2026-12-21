@@ -47,6 +47,10 @@ backups, hosting provider).
     (with the illustrative examples);
   - `atlas-compat-disclaimer`, that the visitor accepted the Vehicle check
     disclaimer.
+  - `atlas-tour` and `atlas-whats-new-seen`, that the visitor saw the tour and
+    the latest What's new;
+  - `rinf-atlas.side-w`, the width the visitor gave the side panel;
+  - `rinf-atlas.exports`, the visitor's recent export jobs (ids and labels);
 - The map position, filters and selection live in the URL fragment (`#…`) for
   shareable links. Browsers do not send the fragment to any server.
 
@@ -70,6 +74,8 @@ backups, hosting provider).
   logs requests as well, with the IP address of the nginx container. Both go
   to the Docker log driver; retention is whatever you configure there
   (`docker compose logs` keeps them until the containers are removed).
+  If your reverse proxy already logs requests, you can switch nginx's log off
+  the way `deploy/server/server.yml` does.
 - Searches, filters and exports are answered from the local TripleTrail
   server and are not stored apart from those logs. An export job is kept as a
   record (its selection and format, no visitor data) until its file expires.
