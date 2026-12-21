@@ -80,9 +80,10 @@ syncs again what ERA published since.
   and point DNS at the server, proxied through Cloudflare (orange cloud). It needs the host
   Caddyfile's Cloudflare `trusted_proxies` and its `access_log` snippet
   (ViaFerra's `deploy/host/Caddyfile`).
-- Privacy page: matdata.eu's instance uses [`privacy.matdata.html`](privacy.matdata.html). Copy it
-  once to `/opt/rinf-atlas/site/privacy.html`; every deploy copies that file into the release's
-  `site/` (docs/privacy.md).
+- Privacy page: matdata.eu's instance uses [`privacy.matdata.html`](privacy.matdata.html). A deploy
+  copies it to `/opt/rinf-atlas/site/privacy.html` when that file is missing, and every deploy
+  copies that file into the release's `site/` (docs/privacy.md). Edit it there to change the
+  statement of this server only.
 - Data: an empty TripleTrail loads PROD and UAT from ERA in a few hours. To skip that, copy
   the `rinf-atlas-2_tripletrail` volume from the old host (stop TripleTrail there first) into
   the new one before the first deploy.
