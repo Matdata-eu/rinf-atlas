@@ -149,6 +149,20 @@ def test_quality_summary_and_report(client):
     assert client.get("/api/quality/report", params={"env": "prod", "graph": "http://ex/<x>"}).status_code == 400
 
 
+def test_summary_from_the_workers_volume_wins(client):
+    # the worker counts every result; the report holds at most a cap per rule
+    import app2.main as m
+    path = m.summary_file("prod", G)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps([{"shape": "http://ex/S", "component": "c", "severity": "violation", "count": 25000,
+                                 "message": "m"}]))
+    try:
+        s = client.get("/api/quality/summary", params={"env": "prod", "graph": G}).json()
+        assert [(x["shape"], x["count"]) for x in s] == [("http://ex/S", 25000)]
+    finally:
+        path.unlink()
+
+
 def test_html_report_from_the_workers_volume(client):
     import gzip
 

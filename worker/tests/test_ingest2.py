@@ -363,11 +363,16 @@ def test_sync_validates_new_graphs_and_feeds_the_quality_facet(server, st, tmp_p
     rows = prod.select(f"SELECT (COUNT(DISTINCT ?f) AS ?n) WHERE {{ GRAPH <{quality2.COMBINED}> {{ ?r <{SHP}focusNode> ?f }} }}")
     assert rows[0]["n"]["value"] == "5"  # 2 + 3 features with a violation
 
+    # results per rule, counted by the worker (in full, also where the report keeps fewer)
+    rows = json.loads(quality2.summary_path(cfg.report_dir, "prod", G2).read_text())
+    assert [(r["severity"], r["count"]) for r in rows] == [("violation", 3)]
+
     assert ing.sync(env)["validated"] == 0  # nothing changed: nothing checked again
     del fake.graphs[G2]
     assert ing.sync(env)["removed"] == 1
     assert _count(server, quality2.report_graph(G2)) == 0
     assert not html.exists() and quality2.html_path(cfg.report_dir, "prod", G1).exists()
+    assert not quality2.summary_path(cfg.report_dir, "prod", G2).exists()
     rows = prod.select(f"SELECT (COUNT(DISTINCT ?f) AS ?n) WHERE {{ GRAPH <{quality2.COMBINED}> {{ ?r <{SHP}focusNode> ?f }} }}")
     assert rows[0]["n"]["value"] == "2"
 

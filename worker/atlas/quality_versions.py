@@ -48,6 +48,7 @@ from .quality import (
     run_fingerprint,
     shapes_fingerprint,
     shapes_turtle,
+    summary,
     too_large_note,
 )
 from .quality2 import _engine, _load, _status, vocab_fingerprint
@@ -105,20 +106,6 @@ def _remove_graph(base: Path, tag: str, graph: str) -> None:
     d = tag_dir(base, tag)
     for suffix in (".ttl.gz", ".html.gz", ".summary.json"):
         (d / f"{k}{suffix}").unlink(missing_ok=True)
-
-
-def summary(run: shacl.Run) -> list[dict]:
-    """Results per shape, constraint and severity, most severe and most frequent first, with a
-    sample message (what /api/quality/summary answers for the main check)."""
-    sample: dict[tuple[str, str, int], str] = {}
-    for r in run.results:
-        sample.setdefault((r.shape, r.component, r.severity), r.message or "")
-    names = {3: "violation", 2: "warning", 1: "info"}
-    rows = [{"shape": None if s.startswith("_:") else s, "component": c, "severity": names.get(sev, "info"),
-             "count": n, "message": sample.get((s, c, sev)) or None}
-            for (s, c, sev), n in run.counts.items() if n]
-    rows.sort(key=lambda x: ({"violation": 0, "warning": 1, "info": 2}[x["severity"]], -x["count"], x["shape"] or ""))
-    return rows
 
 
 def _primary(cfg: Settings, q: Quality, store: ox.Store, tt, loaded: dict, scratch: Path):
