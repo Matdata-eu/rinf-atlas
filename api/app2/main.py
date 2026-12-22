@@ -387,12 +387,86 @@ def quality_meta(env: str, d: dict, ds: list[dict]) -> dict:
             "too_large": sum((r["qa_note"] or "").startswith("not validated: too large") for r in ds),
             "checked_at": max((r["qa_at"] for r in ds if r["qa_at"]), default=None),
             "shapes": next((r["qa_shapes"] for r in ds if r["qa_shapes"]), None),
-            "shapes_graph": q.get("shapes_graph"), "shacl_report_url": SHACL_REPORT_URL}
+            "shapes_graph": q.get("shapes_graph"), "shacl_report_url": SHACL_REPORT_URL,
+            "versions": versions_meta(env, ds)}
+
+
+# --- data quality under other versions of ERA's shapes (worker/atlas/quality_versions.py, #262) ---
+def versions_index(env: str) -> dict:
+    """The worker's index of the comparison: versions, and counts per graph and version
+    (REPORT_DIR/{env}/versions/index.json), read again when it changes."""
+    path = REPORT_DIR / env / "versions" / "index.json"
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return {"versions": [], "datasets": {}}
+    hit = _cache.get(("versions", env))
+    if hit and hit[0] == mtime:
+        return hit[1]
+    try:
+        idx = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return hit[1] if hit else {"versions": [], "datasets": {}}
+    idx.setdefault("versions", [])
+    idx.setdefault("datasets", {})
+    _cache[("versions", env)] = (mtime, idx)
+    return idx
+
+
+def _main_quality(env: str, r: dict) -> dict:
+    """A dataset record's main check, as /api/datasets shows it."""
+    return {"status": r["qa_status"], "violations": r["qa_violations"], "warnings": r["qa_warnings"],
+            "infos": r["qa_infos"], "checked_at": r["qa_at"], "note": r["qa_note"], "shapes": r["qa_shapes"],
+            "report": r["qa_status"] not in (None, "skipped", "failed"), "html": html_report(env, r["graph"]).is_file()}
+
+
+def version_quality(env: str, r: dict, v: dict, idx: dict) -> dict | None:
+    """A dataset's result under one version (the main check's when the version is the current one)."""
+    if v.get("current"):
+        return _main_quality(env, r)
+    e = idx["datasets"].get(r["graph"], {}).get(v["tag"])
+    if not e:
+        return None
+    return {"status": e.get("status"), "violations": e.get("violations"), "warnings": e.get("warnings"),
+            "infos": e.get("infos"), "checked_at": e.get("at"), "note": e.get("note"), "shapes": v.get("label"),
+            "report": bool(e.get("report")), "html": bool(e.get("html"))}
+
+
+def versions_meta(env: str, ds: list[dict]) -> list[dict]:
+    idx = versions_index(env)
+    out = []
+    for v in idx["versions"]:
+        rows = [q for q in (version_quality(env, r, v, idx) for r in ds if r["status"] == "loaded") if q]
+        out.append({"tag": v["tag"], "label": v.get("label"), "version": v.get("version"), "url": v.get("url"),
+                    "current": bool(v.get("current")), "error": v.get("error"),
+                    "validated": sum(q["status"] not in (None, "skipped", "failed") for q in rows),
+                    "violations": sum(q["violations"] or 0 for q in rows), "warnings": sum(q["warnings"] or 0 for q in rows),
+                    "infos": sum(q["infos"] or 0 for q in rows),
+                    "too_large": sum((q["note"] or "").startswith("not validated: too large") for q in rows),
+                    "checked_at": max((q["checked_at"] for q in rows if q["checked_at"]), default=None)})
+    return out
+
+
+def _version(env: str, version: str | None) -> dict | None:
+    """The comparison version a request names (None: the main check); 404 when it is not compared."""
+    if not version:
+        return None
+    for v in versions_index(env)["versions"]:
+        if v["tag"] == version:
+            return None if v.get("current") else v
+    raise HTTPException(404, f"shapes version {version!r} is not compared")
+
+
+def version_file(env: str, tag: str, graph: str, suffix: str) -> Path:
+    """A comparison result file (worker/atlas/quality_versions.py: tag_dir, graph_key)."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", tag).strip("_") or "x"
+    return REPORT_DIR / env / "versions" / safe / f"{hashlib.sha256(graph.encode()).hexdigest()[:32]}{suffix}"
 
 
 @app.get("/api/datasets")
 def datasets(env: str):
     _env(env)
+    idx = versions_index(env)
     out = []
     for r in (r for r in datasets_of(env) if r["kind"] == "provider"):
         q = {k[3:]: r.pop(k) for k in list(r) if k.startswith("qa_")}
@@ -403,15 +477,26 @@ def datasets(env: str):
                         "infos": q["infos"], "checked_at": q["at"], "note": q["note"], "shapes": q["shapes"],
                         "report": q["status"] not in (None, "skipped", "failed"),
                         "html": html_report(env, r["graph_iri"]).is_file()}
+        if idx["versions"]:
+            rec = {**{f"qa_{k}": v for k, v in q.items()}, "graph": r["graph_iri"]}
+            r["quality_versions"] = {v["tag"]: version_quality(env, rec, v, idx) for v in idx["versions"]
+                                     if not v.get("error")}
         out.append(r)
     out.sort(key=lambda r: r["modified"] or "", reverse=True)  # newest first, as 1.x
     return out
 
 
 @app.get("/api/quality/summary")
-def quality_summary(env: str, graph: str, limit: int = Query(50, ge=1, le=500)):
-    """Results per shape and constraint for one dataset, most frequent first."""
+def quality_summary(env: str, graph: str, limit: int = Query(50, ge=1, le=500), version: str | None = None):
+    """Results per shape and constraint for one dataset, most frequent first (under one of the
+    compared shapes versions with `version`)."""
     _env(env)
+    v = _version(env, version)
+    if v is not None:
+        path = version_file(env, v["tag"], iri_ok(graph), ".summary.json")
+        if not path.is_file():
+            raise HTTPException(404, "this dataset is not checked against that version yet")
+        return json.loads(path.read_text())[:limit]
     g = QA_PREFIX + iri_ok(graph)
     rows = select(env, f"""SELECT ?shape ?component ?severity (COUNT(?r) AS ?n) (SAMPLE(?m) AS ?message) WHERE {{
   GRAPH <{g}> {{ ?r a <{SH}ValidationResult> ; <{SH}resultSeverity> ?severity ;
@@ -448,12 +533,16 @@ def html_report(env: str, graph: str) -> Path:
 
 
 @app.get("/api/quality/report")
-def quality_report(env: str, graph: str, format: str = Query("ttl", pattern="^(ttl|html)$"), download: bool = False):
-    """The dataset's sh:ValidationReport (Turtle), or shacl-report's HTML viewer of it."""
+def quality_report(env: str, graph: str, format: str = Query("ttl", pattern="^(ttl|html)$"), download: bool = False,
+                   version: str | None = None):
+    """The dataset's sh:ValidationReport (Turtle), or shacl-report's HTML viewer of it (under one
+    of the compared shapes versions with `version`)."""
     _env(env)
-    name = f"rinf-atlas-{env}-{_code(graph)}-shacl-report"
+    v = _version(env, version)
+    tag = f"-{re.sub(r'[^A-Za-z0-9._-]+', '_', v['tag'])}" if v else ""
+    name = f"rinf-atlas-{env}-{_code(graph)}{tag}-shacl-report"
     if format == "html":
-        path = html_report(env, iri_ok(graph))
+        path = version_file(env, v["tag"], iri_ok(graph), ".html.gz") if v else html_report(env, iri_ok(graph))
         if not path.is_file():
             raise HTTPException(404, "no HTML report for this dataset (too many results, or shacl-report not installed)")
         # Inline, in a sandbox: the page is generated by shacl-report from data published by others.
@@ -464,7 +553,11 @@ def quality_report(env: str, graph: str, format: str = Query("ttl", pattern="^(t
             headers["Content-Disposition"] = f'attachment; filename="{name}.html"'
         return Response(with_storage_shim(gzip.decompress(path.read_bytes())), media_type="text/html; charset=utf-8",
                         headers=headers)
-    body = _graph_turtle(env, QA_PREFIX + iri_ok(graph))
+    if v:
+        path = version_file(env, v["tag"], iri_ok(graph), ".ttl.gz")
+        body = gzip.decompress(path.read_bytes()) if path.is_file() else None
+    else:
+        body = _graph_turtle(env, QA_PREFIX + iri_ok(graph))
     if not body:
         raise HTTPException(404, "no validation report for this dataset")
     return Response(body, media_type="text/turtle; charset=utf-8",

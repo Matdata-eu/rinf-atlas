@@ -1,6 +1,6 @@
 // "Datasets" dialog: every provider graph the backend knows for the current
 // environment, whether it has been processed, and how much it contributed.
-import { api, QUALITY_VALUES, type Dataset, type DatasetQuality, type DatasetStatus, type QualityRule, type ShapesSource } from './api';
+import { api, QUALITY_VALUES, type Dataset, type DatasetQuality, type DatasetStatus, type QualityRule, type QualityVersion, type ShapesSource } from './api';
 import { fitBbox } from './map';
 import { shortIri } from './rdf';
 import { changed, fmt, h, queryState, store } from './state';
@@ -41,6 +41,20 @@ let sortDesc = false;
 let needle = '';
 let showRemoved = false;
 let aboutOpen = false;
+/** The data quality shown: '' the main check, a tag of ERA's shapes (rinf-atlas#262), or 'compare'. */
+let qaVersion = '';
+
+/** The versions of ERA's shapes the datasets are also checked against (those whose shapes loaded). */
+const versions = (): QualityVersion[] => (store.get().meta?.quality?.versions ?? []).filter((v) => !v.error);
+/** The `version` to ask the api for: '' for the main check, also for a version that is the current one. */
+const reqVersion = (tag = qaVersion) => (tag && tag !== 'compare' && versions().some((v) => v.tag === tag && !v.current) ? tag : '');
+/** A dataset's data quality under a version; null: not checked against it yet. */
+function qOf(d: Dataset, tag = qaVersion): DatasetQuality | null | undefined {
+  const v = reqVersion(tag);
+  return v ? d.quality_versions?.[v] ?? null : d.quality;
+}
+const checked = (q?: DatasetQuality | null) => !!q?.status && q.status !== 'skipped' && q.status !== 'failed';
+const vName = (v: QualityVersion) => `ERA shapes ${v.tag}`;
 
 export async function openDatasets() {
   const env = store.get().env;
@@ -93,23 +107,88 @@ function qualitySummary(list: Dataset[]): HTMLElement | null {
   if (!qm?.enabled) return null;
   const env = store.get().env;
   const live = list.filter((d) => d.status !== 'removed');
-  const sum = (k: 'violations' | 'warnings' | 'infos') => live.reduce((n, d) => n + (d.quality?.[k] ?? 0), 0);
-  const validated = live.filter((d) => d.quality?.status === 'ok' || d.quality?.status === 'partial').length;
-  const tooLarge = qm.too_large
-    ? h('span', { title: qm.max_triples ? `Limit ${fmt.format(qm.max_triples)} triples` : '' }, ` · ${qm.too_large} too large to validate`) : null;
+  const ver = versions().find((v) => v.tag === reqVersion());
+  const sum = (k: 'violations' | 'warnings' | 'infos') => live.reduce((n, d) => n + (qOf(d)?.[k] ?? 0), 0);
+  const validated = live.filter((d) => checked(qOf(d))).length;
+  const nLarge = ver ? ver.too_large : qm.too_large;
+  const tooLarge = nLarge
+    ? h('span', { title: qm.max_triples ? `Limit ${fmt.format(qm.max_triples)} triples` : '' }, ` · ${nLarge} too large to validate`) : null;
+  const counts = qaVersion === 'compare' ? compareTable(live) : h('div', { class: 'ds-quality-counts' },
+    h('strong', {}, 'Data quality'),
+    h('span', { class: 'pill sev-violation' }, `${fmt.format(sum('violations'))} violations`),
+    h('span', { class: 'pill sev-warning' }, `${fmt.format(sum('warnings'))} warnings`),
+    sum('infos') ? h('span', { class: 'pill sev-info' }, `${fmt.format(sum('infos'))} info`) : null,
+    h('span', { class: 'muted' }, `in ${validated} of ${live.length} datasets`, tooLarge));
+  const shapes = ver
+    ? [ver.url?.startsWith('http') ? h('a', { href: ver.url, target: '_blank', rel: 'noopener', title: ver.label ?? '' }, `ERA ontology ${ver.tag}`) : h('span', {}, ver.tag)]
+    : [qm.shapes ? shapesLink(qm.shapes, qm.shapes_loaded_at) : h('span', {}, 'ERA SHACL shapes'),
+      qm.shapes_graph ? h('a', { href: api.qualityShapesUrl(env), download: '', title: 'Download the shapes as Turtle' }, 'Download') : null];
   return h('div', { class: 'ds-quality small' },
-    h('div', { class: 'ds-quality-counts' },
-      h('strong', {}, 'Data quality'),
-      h('span', { class: 'pill sev-violation' }, `${fmt.format(sum('violations'))} violations`),
-      h('span', { class: 'pill sev-warning' }, `${fmt.format(sum('warnings'))} warnings`),
-      sum('infos') ? h('span', { class: 'pill sev-info' }, `${fmt.format(sum('infos'))} info`) : null,
-      h('span', { class: 'muted' }, `in ${validated} of ${live.length} datasets`, tooLarge)),
+    counts,
     h('div', { class: 'ds-quality-links' },
-      h('span', { class: 'muted' }, 'Shapes: '),
-      qm.shapes ? shapesLink(qm.shapes, qm.shapes_loaded_at) : h('span', {}, 'ERA SHACL shapes'),
-      qm.shapes_graph ? h('a', { href: api.qualityShapesUrl(env), download: '', title: 'Download the shapes as Turtle' }, 'Download') : null,
+      versionPicker(),
+      qaVersion === 'compare' ? null : h('span', { class: 'muted' }, 'Shapes: '),
+      ...(qaVersion === 'compare' ? [] : shapes),
       qm.shacl_report_url ? h('a', { href: qm.shacl_report_url, target: '_blank', rel: 'noopener', title: 'Explore a report together with the shapes' }, 'shacl-report ↗') : null),
+    ver || qaVersion === 'compare' ? h('p', { class: 'muted ds-version-note' },
+      'The map’s data quality filter and the feature details always use the current shapes.') : null,
     qm.shapes_error ? h('p', { class: 'error' }, `The configured shapes could not be loaded: ${qm.shapes_error}`) : null);
+}
+
+/** The columns of the comparison: each version, and the current shapes first when no version is them. */
+function compareColumns(): { tag: string; name: string; title: string }[] {
+  const vs = versions();
+  const cols = vs.map((v) => ({ tag: v.current ? '' : v.tag, name: v.tag, title: `${v.label ?? vName(v)}${v.current ? ' (the current shapes)' : ''}` }));
+  return vs.some((v) => v.current) ? cols : [{ tag: '', name: 'Current', title: 'The shapes the map’s data quality filter uses' }, ...cols];
+}
+
+/** "Shapes version" picker: the current shapes, one of the compared versions, or all side by side. */
+function versionPicker(): HTMLElement | null {
+  const vs = versions();
+  if (!vs.length) return null;
+  if (qaVersion !== 'compare' && !reqVersion()) qaVersion = ''; // a version no longer compared
+  const sel = h('select', { class: 'ds-version', 'aria-label': 'Shapes version' },
+    vs.some((v) => v.current) ? null : h('option', { value: '' }, 'Current shapes'),
+    ...vs.map((v) => h('option', { value: v.current ? '' : v.tag }, `${vName(v)}${v.current ? ' (current)' : ''}`)),
+    h('option', { value: 'compare' }, 'Compare versions'));
+  sel.value = qaVersion;
+  sel.addEventListener('change', () => { qaVersion = sel.value; render(); });
+  return h('label', { class: 'ds-version-pick' }, h('span', { class: 'muted' }, 'Show: '), sel);
+}
+
+/** Totals per version, side by side. */
+function compareTable(live: Dataset[]): HTMLElement {
+  const cols = compareColumns();
+  const tot = (tag: string, k: 'violations' | 'warnings' | 'infos') => live.reduce((n, d) => n + (qOf(d, tag)?.[k] ?? 0), 0);
+  const done = (tag: string) => live.filter((d) => checked(qOf(d, tag))).length;
+  return h('div', { class: 'ds-quality-counts' },
+    h('strong', {}, 'Data quality by shapes version'),
+    h('table', { class: 'qa-compare-totals' },
+      h('thead', {}, h('tr', {}, h('th', {}), ...cols.map((c) => h('th', { title: c.title }, c.name)))),
+      h('tbody', {},
+        h('tr', {}, h('th', {}, 'Violations'), ...cols.map((c) => h('td', { class: 'num' }, fmt.format(tot(c.tag, 'violations'))))),
+        h('tr', {}, h('th', {}, 'Warnings'), ...cols.map((c) => h('td', { class: 'num' }, fmt.format(tot(c.tag, 'warnings'))))),
+        h('tr', {}, h('th', {}, 'Datasets checked'), ...cols.map((c) => h('td', { class: 'num' }, `${done(c.tag)} of ${live.length}`))))));
+}
+
+/** One dataset under every version: a line per version. */
+function compareCell(d: Dataset): HTMLElement {
+  const td = h('td', { class: 'qa-cell c-quality' });
+  if (d.status === 'removed' || !d.quality) return td;
+  td.append(h('table', { class: 'qa-compare' }, h('tbody', {}, ...compareColumns().map((c) => {
+    const q = qOf(d, c.tag);
+    const val = !q || q.status === null ? h('span', { class: 'muted' }, d.status === 'loaded' ? 'Waiting' : '–')
+      : q.status === 'skipped' || q.status === 'failed'
+        ? h('span', { class: `pill ${q.status === 'failed' ? 'failed' : ''}`, title: q.note ?? '' }, q.status === 'failed' ? 'Check failed' : 'Not validated')
+        : !issueCount(q) ? h('span', { class: 'pill sev-ok' }, 'No issues')
+          : h('span', {},
+            q.violations ? h('span', { class: 'pill sev-violation', title: 'violations' }, `${fmt.format(q.violations)} V`) : null,
+            q.warnings ? h('span', { class: 'pill sev-warning', title: 'warnings' }, `${fmt.format(q.warnings)} W`) : null,
+            q.infos ? h('span', { class: 'pill sev-info', title: 'info' }, `${fmt.format(q.infos)} I`) : null);
+    const link = q?.html ? h('a', { href: api.qualityReportUrl(store.get().env, d.graph_iri, 'html', false, c.tag), target: '_blank', rel: 'noopener', title: `Open the report against ${c.name}` }, 'Report') : null;
+    return h('tr', {}, h('th', { title: c.title }, c.name), h('td', {}, val, link ? ' ' : null, link));
+  }))));
+  return td;
 }
 
 /** The background that used to sit above the table, folded away until asked for. */
@@ -122,7 +201,11 @@ function about(): HTMLElement {
       'Each dataset is checked against the SHACL shapes ERA publishes. Every report is a standard SHACL validation report: ',
       'open it in the built-in viewer with “Report”, or download it (“.ttl”) together with the shapes',
       qm.shacl_report_url ? ' and drop both files on shacl-report.' : '.',
-      qm.too_large && qm.max_triples ? ` Datasets above ${fmt.format(qm.max_triples)} triples are not validated.` : '') : null);
+      qm.too_large && qm.max_triples ? ` Datasets above ${fmt.format(qm.max_triples)} triples are not validated.` : '') : null,
+    qm?.enabled && versions().length ? h('p', {},
+      'ERA changes its shapes between versions, and a dataset is often published under the rules of an earlier one. ',
+      `Every dataset is therefore also checked against ${versions().map((v) => v.tag).join(', ')}: `,
+      'choose a version under “Show”, or “Compare versions” to see them side by side.') : null);
   el.addEventListener('toggle', () => { aboutOpen = el.open; }); // survives re-renders while filtering
   return el;
 }
@@ -140,9 +223,12 @@ function shapesLink(s: ShapesSource, loadedAt?: string | null): HTMLElement {
 const shapesKey = (s?: ShapesSource | null) => (s ? `${s.kind}|${s.tag ?? ''}|${s.version ?? ''}|${s.graph}` : '');
 
 function qualityCell(d: Dataset): HTMLElement {
-  const q = d.quality;
+  if (qaVersion === 'compare') return compareCell(d);
+  const version = reqVersion();
+  const q = qOf(d);
   const td = h('td', { class: 'qa-cell c-quality' });
-  if (d.status === 'removed' || !q) return td;
+  if (d.status === 'removed' || !d.quality) return td;
+  if (!q) { td.append(h('span', { class: 'muted small', title: 'Not checked against this version yet' }, d.status === 'loaded' ? 'Waiting' : '–')); return td; }
   if (q.status === null) { td.append(h('span', { class: 'muted small' }, d.status === 'loaded' ? 'Waiting' : '–')); return td; }
   if (q.reason === 'too_large') {
     // Not "no issues": a dataset above the size limit has no counts and no quality filter values.
@@ -160,7 +246,7 @@ function qualityCell(d: Dataset): HTMLElement {
   else {
     const open = openRules.has(d.graph_iri);
     td.append(h('button', { class: 'link qa-counts', 'aria-expanded': String(open), title: 'Show the most frequent problems',
-      onclick: () => { open ? openRules.delete(d.graph_iri) : openRules.add(d.graph_iri); loadRules(d.graph_iri); render(); } },
+      onclick: () => { open ? openRules.delete(d.graph_iri) : openRules.add(d.graph_iri); loadRules(d.graph_iri, version); render(); } },
     q.violations ? h('span', { class: 'pill sev-violation' }, `${fmt.format(q.violations)} violation${q.violations === 1 ? '' : 's'}`) : null,
     q.warnings ? h('span', { class: 'pill sev-warning' }, `${fmt.format(q.warnings)} warning${q.warnings === 1 ? '' : 's'}`) : null,
     q.infos ? h('span', { class: 'pill sev-info' }, `${fmt.format(q.infos)} info`) : null,
@@ -168,29 +254,32 @@ function qualityCell(d: Dataset): HTMLElement {
   }
   // Shapes other than the environment's current ones (e.g. checked before the tag was changed).
   const current = store.get().meta?.quality?.shapes;
-  const older = q.shapes && current && shapesKey(q.shapes) !== shapesKey(current)
+  const older = !version && q.shapes && current && shapesKey(q.shapes) !== shapesKey(current)
     ? `with ${q.shapes.tag ?? (q.shapes.version ? `v${q.shapes.version}` : 'other shapes')}` : '';
   const notes = [q.status === 'partial' ? 'partial check' : '', q.focus_nodes ? `${fmt.format(q.focus_nodes)} resources affected` : '', older].filter(Boolean);
   if (notes.length) td.append(h('small', { class: 'muted', title: [q.note, q.shapes?.label].filter(Boolean).join('\n') }, notes.join(' · ')));
   const links = h('div', { class: 'qa-links' });
-  if (q.html) links.append(h('a', { href: api.qualityReportUrl(store.get().env, d.graph_iri, 'html'), target: '_blank', rel: 'noopener', title: 'Open the report in shacl-report’s viewer' }, 'Report'));
-  if (q.report) links.append(h('a', { href: api.qualityReportUrl(store.get().env, d.graph_iri, 'ttl'), download: '', title: 'sh:ValidationReport as Turtle' }, '.ttl'));
-  if (issueCount(q) && d.features) links.append(h('button', { class: 'link', onclick: () => showIssues(d.graph_iri), title: 'Show this dataset’s features with violations or warnings on the map' }, 'Issues on map'));
+  if (q.html) links.append(h('a', { href: api.qualityReportUrl(store.get().env, d.graph_iri, 'html', false, version), target: '_blank', rel: 'noopener', title: 'Open the report in shacl-report’s viewer' }, 'Report'));
+  if (q.report) links.append(h('a', { href: api.qualityReportUrl(store.get().env, d.graph_iri, 'ttl', false, version), download: '', title: 'sh:ValidationReport as Turtle' }, '.ttl'));
+  // The map's quality filter is the main check's: no "Issues on map" for another version.
+  if (!version && issueCount(q) && d.features) links.append(h('button', { class: 'link', onclick: () => showIssues(d.graph_iri), title: 'Show this dataset’s features with violations or warnings on the map' }, 'Issues on map'));
   if (links.childElementCount) td.append(links);
   return td;
 }
 
-function loadRules(graph: string) {
-  if (rulesCache.has(graph) && rulesCache.get(graph) !== 'loading' && typeof rulesCache.get(graph) !== 'string') return;
-  rulesCache.set(graph, 'loading');
-  api.qualitySummary(store.get().env, graph)
-    .then((r) => rulesCache.set(graph, r))
-    .catch((e) => rulesCache.set(graph, `Could not load: ${(e as Error).message}`))
+function loadRules(graph: string, version = reqVersion()) {
+  const key = `${version}|${graph}`;
+  if (rulesCache.has(key) && rulesCache.get(key) !== 'loading' && typeof rulesCache.get(key) !== 'string') return;
+  rulesCache.set(key, 'loading');
+  api.qualitySummary(store.get().env, graph, version)
+    .then((r) => rulesCache.set(key, r))
+    .catch((e) => rulesCache.set(key, `Could not load: ${(e as Error).message}`))
     .finally(() => render());
 }
 
 function rulesRow(d: Dataset, cols: number): HTMLElement {
-  const r = rulesCache.get(d.graph_iri);
+  if (!rulesCache.has(`${reqVersion()}|${d.graph_iri}`)) loadRules(d.graph_iri);
+  const r = rulesCache.get(`${reqVersion()}|${d.graph_iri}`);
   const body = r === undefined || r === 'loading' ? h('p', { class: 'muted small' }, 'Loading…')
     : typeof r === 'string' ? h('p', { class: 'error small' }, r)
       : h('table', { class: 'qa-rules' }, h('tbody', {}, ...r.map((x) => h('tr', {},
@@ -216,7 +305,7 @@ function sorted(list: Dataset[]): Dataset[] {
       case 'modified': return d.modified ?? '';
       case 'ingested_at': return d.ingested_at ?? '';
       case 'country': return d.country ?? '';
-      case 'quality': return issueCount(d.quality) * 1e3 + (d.quality?.status ? 1 : 0);
+      case 'quality': { const q = qOf(d) ?? undefined; return issueCount(q) * 1e3 + (q?.status ? 1 : 0); }
       default: return (d.provider ?? d.graph_iri).toLowerCase();
     }
   };
@@ -255,7 +344,7 @@ function render() {
     h('td', { class: 'c-action' }, d.status === 'loaded' && d.features
       ? h('button', { class: 'btn small', onclick: () => showOnMap(d.graph_iri) }, active.has(d.graph_iri) ? 'Shown' : 'Show on map')
       : null)),
-  qa && openRules.has(d.graph_iri) ? rulesRow(d, cols) : null].filter((x): x is HTMLTableRowElement => x !== null));
+  qa && qaVersion !== 'compare' && openRules.has(d.graph_iri) ? rulesRow(d, cols) : null].filter((x): x is HTMLTableRowElement => x !== null));
 
   const filter = h('input', { type: 'search', class: 'facet-filter', placeholder: 'Filter by manager, country or file…', value: needle, 'aria-label': 'Filter datasets' });
   filter.addEventListener('input', () => { needle = filter.value; const pos = filter.selectionStart; render(); const f = dlg!.querySelector<HTMLInputElement>('.dlg-tools input'); f?.focus(); f?.setSelectionRange(pos, pos); });
@@ -282,7 +371,7 @@ async function showOnMap(graph: string) {
 
 export function initDatasets() {
   store.subscribe((s, prev) => {
-    if (changed(s, prev, 'env') && s.env) { openRules.clear(); rulesCache.clear(); fetchRows(s.env).catch(() => undefined); } // labels for chips
+    if (changed(s, prev, 'env') && s.env) { openRules.clear(); rulesCache.clear(); qaVersion = ''; fetchRows(s.env).catch(() => undefined); } // labels for chips
     if (dlg?.open && changed(s, prev, 'meta')) render();
   });
 }

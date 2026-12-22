@@ -15,6 +15,7 @@ import json
 import logging
 import re
 import tempfile
+import time
 import urllib.parse
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -193,3 +194,52 @@ def resolve(cfg: Settings, q: Quality, store: ox.Store) -> Source | None:
     label = f"era-ontology {tag}" + (f" ({file})" if file else "")
     return Source("tag", g, label, url=meta.get("url") or raw_url(q, tag, file or ""), tag=tag,
                   repo=q.shapes_repo, file=file, version=version, modified=modified)
+
+
+# A release tag: `v4.0.2`. ERA's repository also has `3.5.5` (2026-01-22, between v3.1.6 and v3.1.7,
+# not a release), rc and test tags: none of those count.
+_RELEASE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+_TAGS_TTL = 6 * 3600  # how long a tag list from GitLab is reused
+_tags_cache: dict[tuple[str, str], tuple[float, list[str]]] = {}
+
+
+def latest_minors(tags: list[str], count: int = 3) -> list[str]:
+    """The highest patch of each of the newest `count` minor versions among release tags
+    (`v4.0.2`, never `v4.0.0-rc.5`, `test-v3.1.5` or `3.5.5`), newest first."""
+    best: dict[tuple[int, int], tuple[int, str]] = {}
+    for t in tags:
+        m = _RELEASE.match(t.strip())
+        if not m:
+            continue
+        major, minor, patch = map(int, m.groups())
+        if (major, minor) not in best or patch > best[(major, minor)][0]:
+            best[(major, minor)] = (patch, t.strip())
+    return [best[k][1] for k in sorted(best, reverse=True)[:max(count, 0)]]
+
+
+def compare_tags(q: Quality) -> list[str]:
+    """The tags `quality.compare_tags` names: its list, or with `auto` the newest patch of each
+    of the last `compare_count` minor versions on GitLab (the list is kept for a few hours).
+    Raises ShapesError when GitLab cannot be read and no earlier list is known."""
+    if isinstance(q.compare_tags, list):
+        return list(dict.fromkeys(q.compare_tags))
+    if str(q.compare_tags).lower() != "auto" or q.compare_count <= 0:
+        return []
+    key = (q.gitlab_url, q.shapes_repo)
+    hit = _tags_cache.get(key)
+    if hit and time.time() - hit[0] < _TAGS_TTL:
+        return latest_minors(hit[1], q.compare_count)
+    try:
+        tags = [t for t, _ in list_tags(q)]
+    except (httpx.HTTPError, ValueError, ShapesError) as e:
+        if hit:
+            log.warning("cannot list the tags of %s (%s): using the list of before", q.shapes_repo, e)
+            return latest_minors(hit[1], q.compare_count)
+        raise ShapesError(f"cannot list the tags of {q.shapes_repo}: {e}") from e
+    _tags_cache[key] = (time.time(), tags)
+    return latest_minors(tags, q.compare_count)
+
+
+def version_of_tag(tag: str) -> str:
+    """`v4.0.2` -> `4.0.2`: what the shapes of that tag say in owl:versionInfo."""
+    return tag[1:] if tag[:1] in "vV" and tag[1:2].isdigit() else tag

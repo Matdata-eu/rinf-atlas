@@ -148,6 +148,21 @@ code { font-family: var(--mono); font-size: 0.92em; }
 .ds-quality-counts, .ds-quality-links { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .ds-quality-links a + a::before { content: "·"; color: var(--muted); margin-right: 6px; display: inline-block; }
 .ds-quality .error { margin: 0; flex-basis: 100%; }
+/* Data quality under other versions of ERA's shapes (rinf-atlas#262) */
+.ds-version-pick { display: inline-flex; align-items: center; gap: 4px; }
+.ds-version-pick + span, .ds-version-pick + a { margin-left: 6px; }
+.ds-version { height: 28px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); padding: 0 6px; }
+.ds-quality .ds-version-note { margin: 0; flex-basis: 100%; }
+.qa-compare-totals { border-collapse: collapse; font-size: 12px; }
+.qa-compare-totals th, .qa-compare-totals td { padding: 2px 10px 2px 0; text-align: left; white-space: nowrap; }
+.qa-compare-totals td.num { text-align: right; }
+.qa-compare-totals thead th { color: var(--muted); font-weight: 600; text-align: right; }
+.qa-compare { border-collapse: collapse; font-size: 12px; }
+.qa-compare th { color: var(--muted); font-weight: 500; text-align: left; padding: 1px 8px 1px 0; white-space: nowrap; vertical-align: top; }
+.qa-compare td { padding: 1px 0; }
+.ds-table .qa-compare th, .ds-table .qa-compare td { border: 0; }
+.qa-compare .pill { font-size: 11px; }
+.qa-compare td > span { white-space: nowrap; }
 .ds-about summary { cursor: pointer; color: var(--accent); width: fit-content; }
 .ds-about p { margin: 4px 0 0; color: var(--muted); max-width: 72ch; }
 @media (max-width: 720px) {
@@ -199,6 +214,9 @@ code { font-family: var(--mono); font-size: 0.92em; }
   .ds-list .c-label { display: inline; }
   .ds-list .c-features small { display: none; }
   .ds-list .c-quality:empty, .ds-list .c-action:empty { display: none; }
+  .ds-list .qa-compare tbody { display: table-row-group; }
+  .ds-list .qa-compare tbody tr { display: table-row; padding: 0; border: 0; }
+  .ds-list .qa-compare tbody th, .ds-list .qa-compare tbody td { display: table-cell; border: 0; padding: 1px 8px 1px 0; }
   .ds-list .qa-rules-row { display: block; }
   .ds-list .qa-rules-row td { display: block; padding: 6px 8px; }
   .status-when { display: none; }

@@ -65,6 +65,13 @@ class Quality:
     # `auto`: tripletrail when the command is installed (the worker image ships it), else builtin.
     engine: str = "auto"
     tripletrail_bin: str = "tripletrail"
+    # Shapes versions the Datasets window can compare (issue #262): `auto` (the newest patch of
+    # each of ERA's last three minor versions, from the repository's tags), tags (`v3.3.4`), or
+    # none. Results go to files in `report_dir`, never into the environment's dataset.
+    compare_tags: list[str] | str = "auto"
+    compare_count: int = 3
+    # Minutes a sync spends on the comparison; what is left goes on at the next sync.
+    compare_minutes_per_pass: float = 20
 
 
 @dataclass
@@ -264,7 +271,28 @@ def _quality(q: dict, env: str | None) -> Quality:
         shacl_report_bin=os.environ.get("ATLAS_SHACL_REPORT_BIN", "shacl-report"),
         engine=(os.environ.get("ATLAS_QUALITY_ENGINE", "").strip() or str(q.get("engine") or d.engine)).lower(),
         tripletrail_bin=os.environ.get("ATLAS_TRIPLETRAIL_BIN", "").strip() or d.tripletrail_bin,
+        compare_tags=_compare_tags(_env_value("ATLAS_QUALITY_COMPARE_TAGS", env), q.get("compare_tags", d.compare_tags)),
+        compare_count=int(q.get("compare_count", d.compare_count)),
+        compare_minutes_per_pass=float(_env_value("ATLAS_QUALITY_COMPARE_MINUTES", env)
+                                       or q.get("compare_minutes_per_pass", d.compare_minutes_per_pass)),
     )
+
+
+def _compare_tags(env_value: str | None, raw) -> list[str] | str:
+    """`quality.compare_tags`: "auto", or a list of tags (empty: no comparison). The variable
+    ATLAS_QUALITY_COMPARE_TAGS takes `auto`, `none` or tags separated by spaces or `+`."""
+    if env_value is not None:
+        raw = env_value
+    if raw is None or raw is False:
+        return []
+    if isinstance(raw, str):
+        v = raw.strip()
+        if v.lower() == "auto":
+            return "auto"
+        if v.lower() in ("", "none", "off", "false", "0"):
+            return []
+        return [t for t in re.split(r"[\s+;]+", v) if t]
+    return [str(t).strip() for t in raw if str(t).strip()]
 
 
 def _env_value(name: str, env: str | None) -> str | None:

@@ -141,3 +141,64 @@ quality: {max_triples: 1000, exclude_shapes: []}
 def test_too_large_note():
     assert quality.too_large_note(18_400_000, 15_000_000) == \
         "not validated: too large (18,400,000 triples > limit 15,000,000)"
+
+
+def test_latest_minors_takes_the_highest_patch_of_the_last_three_minors():
+    tags = ["v4.0.2", "v4.0.1", "v4.0.0", "v4.0.0-rc.5", "v3.3.4", "v3.3.10", "v3.3.3", "v3.2.2",
+            "v3.2.1", "v3.1.8", "3.5.5", "test-v3.1.5", "v.2.6.0", "v3.0.1-patch"]
+    # ERA's "3.5.5" (2026-01-22, between v3.1.6 and v3.1.7) is not a release: without a "v" it does not count.
+    assert era_shapes.latest_minors(tags) == ["v4.0.2", "v3.3.10", "v3.2.2"]
+    assert era_shapes.latest_minors(tags, 2) == ["v4.0.2", "v3.3.10"]
+    assert era_shapes.latest_minors(tags, 0) == []
+    assert era_shapes.version_of_tag("v4.0.2") == "4.0.2" and era_shapes.version_of_tag("3.5.5") == "3.5.5"
+
+
+def test_compare_tags_auto_reads_gitlab_once_and_keeps_the_list_when_it_is_down(web, monkeypatch):
+    monkeypatch.setattr(era_shapes, "_tags_cache", {})
+    q = _q(compare_tags="auto", gitlab_url="https://gitlab.example")
+    path = "/repository/tags?per_page=100&page=1"
+    web.routes[path] = (200, [{"name": t} for t in ("v4.0.2", "v4.0.0-rc.5", "v3.3.4", "v3.3.3", "v3.2.2", "v3.1.8")])
+    assert era_shapes.compare_tags(q) == ["v4.0.2", "v3.3.4", "v3.2.2"]
+    assert era_shapes.compare_tags(q) == ["v4.0.2", "v3.3.4", "v3.2.2"]
+    assert len(web.calls) == 1
+    key = (q.gitlab_url, q.shapes_repo)
+    era_shapes._tags_cache[key] = (0, era_shapes._tags_cache[key][1])  # expired
+    web.routes[path] = (503, b"down")
+    assert era_shapes.compare_tags(q) == ["v4.0.2", "v3.3.4", "v3.2.2"]
+    assert era_shapes.compare_tags(_q(compare_tags=["v3.3.4", "v3.3.4", "v4.0.2"])) == ["v3.3.4", "v4.0.2"]
+    assert era_shapes.compare_tags(_q(compare_tags=[])) == []
+    monkeypatch.setattr(era_shapes, "_tags_cache", {})
+    with pytest.raises(era_shapes.ShapesError):
+        era_shapes.compare_tags(q)
+
+
+def test_compare_tags_setting(tmp_path, monkeypatch):
+    y = tmp_path / "env.yaml"
+    y.write_text("""
+environments:
+  prod: {sparql: "http://p", quality: {compare_tags: [v3.3.4, v4.0.2], compare_minutes_per_pass: 5}}
+  uat: {sparql: "http://u", quality: {compare_tags: none}}
+  dev: {sparql: "http://d"}
+""")
+    monkeypatch.setenv("ATLAS_CONFIG", str(y))
+    for k in ("ATLAS_QUALITY_COMPARE_TAGS", "ATLAS_QUALITY_COMPARE_MINUTES", "ATLAS_ENVS"):
+        monkeypatch.delenv(k, raising=False)
+
+    def load():
+        config.settings.cache_clear()
+        return config.settings()
+
+    try:
+        s = load()
+        assert s.env("prod").quality.compare_tags == ["v3.3.4", "v4.0.2"]
+        assert s.env("prod").quality.compare_minutes_per_pass == 5
+        assert s.env("uat").quality.compare_tags == []
+        assert s.env("dev").quality.compare_tags == "auto"
+        monkeypatch.setenv("ATLAS_QUALITY_COMPARE_TAGS", "uat=v3.2.2+v3.3.4,dev=none")
+        monkeypatch.setenv("ATLAS_QUALITY_COMPARE_MINUTES", "0")
+        s = load()
+        assert s.env("uat").quality.compare_tags == ["v3.2.2", "v3.3.4"]
+        assert s.env("dev").quality.compare_tags == []
+        assert s.env("prod").quality.compare_minutes_per_pass == 0  # no limit
+    finally:
+        config.settings.cache_clear()
