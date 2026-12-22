@@ -1,5 +1,18 @@
 [
   {
+    "version": "2.3.0",
+    "date": "2026-12-22",
+    "improved": [
+      "Infrastructure managers are listed by their names from ERA's organisation code register.",
+      "The first line profile of a line no longer takes about seven seconds to open.",
+      "The map no longer stalls while ERA is still loading a large dataset."
+    ],
+    "fixed": [
+      "The Datasets dialog counts each dataset's features again.",
+      "Data quality checks ERA's rules again, instead of saying \"No issues\" for every dataset."
+    ]
+  },
+  {
     "version": "2.2.3",
     "date": "2026-12-12",
     "fixed": [
