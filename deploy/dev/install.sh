@@ -54,6 +54,10 @@ ATLAS_DEV_TUNNEL_TOKEN=$token
 # TripleTrail image to follow; update.sh pulls it every 5 minutes. A release such as
 # ghcr.io/matdata-eu/tripletrail:0.4.0 keeps dev on that one.
 ATLAS_DEV_TRIPLETRAIL_SOURCE=ghcr.io/matdata-eu/tripletrail:main
+# When a new TripleTrail is taken (it rebuilds dev's indexes, leaving the map empty for minutes):
+# HH:MM-HH:MM in ATLAS_DEV_TRIPLETRAIL_TZ, or always. Atlas builds arrive at any time.
+ATLAS_DEV_TRIPLETRAIL_WINDOW=01:00-05:00
+ATLAS_DEV_TRIPLETRAIL_TZ=Europe/Brussels
 # Caps (deploy/dev/dev.yml). With PROD loaded too (ATLAS_ENVS=), give TripleTrail 24g or more.
 ATLAS_DEV_TT_MEM=10g
 ATLAS_DEV_TT_CPUS=2
