@@ -39,7 +39,7 @@ The host's Caddy and firewall are not changed: dev has no public origin.
 | Images | releases (`2.2.3`) | main's `sha-<commit>` |
 | TripleTrail | the demo's shared one (a release) | its own, TripleTrail's `main` |
 | Data | PROD and UAT | UAT (`ATLAS_ENVS=uat`) |
-| Deployed by | "Deploy" on a release tag | `update.sh`, every 5 minutes |
+| Deployed by | "Deploy", the night after a release tag | `update.sh`, every 5 minutes |
 | Who | everyone | MatData only: Cloudflare Access |
 | Search engines | indexed | `ATLAS_INDEXING=off` |
 

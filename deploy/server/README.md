@@ -1,13 +1,28 @@
 # Production server
 
-Every release tag (`vX.Y.Z`) is deployed to the production server by the **Deploy** workflow
-([`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)) with docker compose, the
+Every release (tag `vX.Y.Z`) is deployed to the production server by the **Deploy** workflow
+([`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)) the night after it is tagged, with docker compose, the
 same `docker-compose.yml` as everywhere else. The server is a dedicated host that also runs
 ViaFerra (with a TripleTrail of its own) and the TripleTrail demo, whose TripleTrail Atlas
 shares.
 
 The same host also runs rinf-atlas-dev.matdata.eu, which follows `main` with a stack of its own
 ([`../dev/`](../dev/README.md)).
+
+## When it deploys
+
+The release tag publishes the release and its images at once; the server gets it at night.
+**Deploy** runs every day at 05:30 Brussels time (the `schedule` in the workflow; GitHub may
+start it some minutes late). That is after the dev stack on the same host has taken its new
+TripleTrail (01:00 to 05:00, [`../dev/`](../dev/README.md)), so the two do not restart at the
+same time, and before people start using the site. The nightly run takes the newest release tag
+and deploys it only when the server has not run it yet: each deploy leaves a `.deployed` file in
+`/opt/rinf-atlas/releases/<version>`, so a release that was replaced by an older one by hand
+(see [Going back](#going-back)) is not put back. A deploy that failed has no such file and is
+tried again the next night.
+
+For an urgent fix, run **Deploy** by hand (Actions > Deploy > Run workflow) with the version: it
+deploys at once.
 
 ## What a deploy does
 
@@ -52,7 +67,8 @@ and nothing about SSH or firewall settings; look those up on the server itself.
 
 ## Going back
 
-Run **Deploy** by hand (Actions > Deploy > Run workflow) with the older version. If that older
+Run **Deploy** by hand (Actions > Deploy > Run workflow) with the older version. The nightly run
+leaves it there until a newer release is tagged. If that older
 release also has an older TripleTrail, first put the volume copy back, on the server:
 
 ```sh
