@@ -497,6 +497,10 @@ def quality_summary(env: str, graph: str, limit: int = Query(50, ge=1, le=500), 
         if not path.is_file():
             raise HTTPException(404, "this dataset is not checked against that version yet")
         return json.loads(path.read_text())[:limit]
+    stored = summary_file(env, iri_ok(graph))
+    if stored.is_file():  # counted by the worker over every result, also those the report leaves out
+        return json.loads(stored.read_text())[:limit]
+    # Checked by a worker from before 2.3.1: count the results the report holds (capped per rule).
     g = QA_PREFIX + iri_ok(graph)
     rows = select(env, f"""SELECT ?shape ?component ?severity (COUNT(?r) AS ?n) (SAMPLE(?m) AS ?message) WHERE {{
   GRAPH <{g}> {{ ?r a <{SH}ValidationResult> ; <{SH}resultSeverity> ?severity ;
@@ -525,6 +529,11 @@ def _graph_turtle(env: str, graph: str) -> bytes | None:
     if r.status_code >= 400:
         raise HTTPException(502, f"TripleTrail: {r.status_code}")
     return r.content
+
+
+def summary_file(env: str, graph: str) -> Path:
+    """The worker's results per rule of a graph's last check (worker/atlas/quality2.py summary_path)."""
+    return REPORT_DIR / env / f"{hashlib.sha256(graph.encode()).hexdigest()[:32]}.summary.json"
 
 
 def html_report(env: str, graph: str) -> Path:

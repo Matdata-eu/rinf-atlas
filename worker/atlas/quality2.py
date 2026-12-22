@@ -15,6 +15,8 @@ rules left out and report). What changes is where things are:
 - shacl-report's HTML viewer of a report (when the report has at most `html_max_results` results
   and the `shacl-report` command is installed, as in the worker image) is a gzipped file in
   `report_dir` (a volume the api reads), named after the graph;
+- the results per rule, counted over all results (the report keeps at most
+  `max_results_per_constraint` per rule), are `summary_path` beside the viewer, for the api;
 - the outcome is on the graph's `dcat:Dataset` record in `atlas`: `qa_status` (conforms,
   violations, warnings, info, skipped, failed), counts, note, the run fingerprint and when.
 
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import json
 import logging
 import shutil
 import tempfile
@@ -44,6 +47,7 @@ from .quality import (
     run_fingerprint,
     shapes_fingerprint,
     shapes_turtle,
+    summary,
     too_large_note,
 )
 from .state import State, now
@@ -197,6 +201,7 @@ def validate_one(cfg: Settings, state: State, tt: TripleTrail, env: Env, store: 
         if q.html_max_results and run.kept() <= q.html_max_results:
             html = build_html(cfg, env, turtle.encode(), shapes_turtle(store, src.graph, src))
         write_html(cfg, env.key, graph, html)
+        write_summary(cfg, env.key, graph, summary(run))
     except Exception as e:  # never let validation break the sync
         log.exception("%s %s validation failed", env.key, graph)
         write_html(cfg, env.key, graph, None)
@@ -220,11 +225,30 @@ def html_path(report_dir: Path, env: str, graph: str) -> Path:
     return report_dir / env / f"{hashlib.sha256(graph.encode()).hexdigest()[:32]}.html.gz"
 
 
+def summary_path(report_dir: Path, env: str, graph: str) -> Path:
+    """Where a graph's results per rule go (api/app2/main.py quality_summary reads them there)."""
+    return report_dir / env / f"{hashlib.sha256(graph.encode()).hexdigest()[:32]}.summary.json"
+
+
+def write_summary(cfg: Settings, env: str, graph: str, rows: list[dict] | None) -> None:
+    """Keep (or, with None, remove) a graph's results per rule."""
+    path = summary_path(cfg.report_dir, env, graph)
+    if rows is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".part")
+    tmp.write_text(json.dumps(rows), encoding="utf-8")
+    tmp.replace(path)
+
+
 def write_html(cfg: Settings, env: str, graph: str, html: bytes | None) -> None:
-    """Keep (or, with None, remove) the HTML viewer of a graph's report."""
+    """Keep (or, with None, remove) the HTML viewer of a graph's report, and with None its
+    results per rule as well (the graph is skipped, failed or gone)."""
     path = html_path(cfg.report_dir, env, graph)
     if html is None:
         path.unlink(missing_ok=True)
+        write_summary(cfg, env, graph, None)
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".part")

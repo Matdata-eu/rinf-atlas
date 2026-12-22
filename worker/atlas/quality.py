@@ -108,8 +108,9 @@ def engine(q: Quality) -> tuple[str, str | None]:
 
 # Raised when the way TripleTrail's checks are run changes their results, so every graph is
 # validated again: 2 = ERA's shapes 4.0.2 had made `tripletrail validate` fail without a report,
-# which was read as "conforms" (atlas.tt_shacl).
-TT_CHECK_VERSION = 2
+# which was read as "conforms" (atlas.tt_shacl); 3 = the results per rule are counted in full
+# (atlas.quality2 summary_path), not from the capped report.
+TT_CHECK_VERSION = 3
 
 
 def run_fingerprint(q: Quality, shapes_fp: str | None, vocab_fp: str = "") -> str | None:
@@ -154,3 +155,18 @@ def report_meta(src: Source) -> list[tuple[str, str]]:
     if src.modified:
         out.append(("atlas:shapesModified", lit(src.modified)))
     return out
+
+
+def summary(run: shacl.Run) -> list[dict]:
+    """Results per shape, constraint and severity, most severe and most frequent first, with a
+    sample message (what /api/quality/summary answers). Counted over every result, also those
+    the caps left out of the stored report."""
+    sample: dict[tuple[str, str, int], str] = {}
+    for r in run.results:
+        sample.setdefault((r.shape, r.component, r.severity), r.message or "")
+    names = {3: "violation", 2: "warning", 1: "info"}
+    rows = [{"shape": None if s.startswith("_:") else s, "component": c, "severity": names.get(sev, "info"),
+             "count": n, "message": sample.get((s, c, sev)) or None}
+            for (s, c, sev), n in run.counts.items() if n]
+    rows.sort(key=lambda x: ({"violation": 0, "warning": 1, "info": 2}[x["severity"]], -x["count"], x["shape"] or ""))
+    return rows
