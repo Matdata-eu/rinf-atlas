@@ -150,6 +150,46 @@ again from TripleTrail: no data is downloaded again. The Datasets dialog, each r
 source and version used. If a tag cannot be fetched, the error shows in the
 Datasets dialog and the previous results stay.
 
+### Comparing shapes versions
+
+Data providers often publish under the rules of an earlier version of ERA's
+shapes, so the Datasets dialog can also show each dataset's data quality under
+other versions (issue #262). By default (`compare_tags: auto`) these are the
+newest patch of each of ERA's last three minor versions, read from the
+repository's release tags (`vX.Y.Z`; rc, test and other tags are ignored): on
+2026-12-22 v4.0.2, v3.3.4 and v3.2.2. A new minor release moves the window by
+itself. `compare_tags` can also list tags, or be `none` (in the `quality:`
+block, or `ATLAS_QUALITY_COMPARE_TAGS`: `auto`, `none`, `v3.3.4+v4.0.2`, or per
+environment `prod=auto,uat=none`); `compare_count` sets how many minors `auto`
+takes.
+
+After the main check, each sync runs a comparison pass: every provider graph is
+read once from TripleTrail and checked with the same rules and limits against
+each version it is pending for. A version whose `owl:versionInfo` is that of
+the shapes the main check uses (ERA's shapes graph said 4.0.2 on 2026-12-22) is
+not run twice; the dialog shows the main results for it.
+
+The pass is kept light for the live server:
+
+- results are files in the report volume (`/data/reports/{env}/versions/`: an
+  `index.json` with the counts, and per graph and version the gzipped report,
+  its rules and counts, and the shacl-report HTML when small enough). Nothing is
+  written to the environment's TripleTrail dataset, so the pass does not clear
+  TripleTrail's dataset profile (tripletrail#1539) and does not slow describe
+  pages, and the map's data quality filter and the feature details stay on the
+  main check;
+- a pass stops starting graphs after `compare_minutes_per_pass` (20 minutes;
+  `ATLAS_QUALITY_COMPARE_MINUTES`, 0 = no limit) and the next sync goes on where
+  it stopped, so new data never waits behind it. A first comparison of all of
+  PROD against two versions takes about two hours of worker time, spread over
+  the syncs;
+- a graph is checked again for a version only when its data, or that version's
+  shapes, rules left out, vocabularies or validator, change.
+
+`atlas validate-versions [--env E] [--force] [--minutes M]` runs the pass by
+hand. In the dialog, "Show" picks the current shapes, one version, or
+"Compare versions" (a column per version, totals on top).
+
 ### Too large to validate
 
 Datasets with more than `max_triples` triples (default 15 million, which

@@ -170,6 +170,56 @@ def test_html_report_from_the_workers_volume(client):
     path.unlink()
 
 
+def test_quality_under_other_shapes_versions(client):
+    """The worker's comparison files (worker/atlas/quality_versions.py, #262) through the api."""
+    import gzip
+
+    import app2.main as m
+    assert client.get("/api/meta", params={"env": "prod"}).json()["quality"]["versions"] == []
+    assert "quality_versions" not in client.get("/api/datasets", params={"env": "prod"}).json()[0]
+    base = m.REPORT_DIR / "prod" / "versions"
+    key = m.hashlib.sha256(G.encode()).hexdigest()[:32]
+    (base / "v3.3.4").mkdir(parents=True)
+    (base / "v3.3.4" / f"{key}.ttl.gz").write_bytes(gzip.compress(b"# report 3.3.4\n"))
+    (base / "v3.3.4" / f"{key}.summary.json").write_text(json.dumps(
+        [{"shape": "http://ex/S", "component": SH + "DatatypeConstraintComponent", "severity": "warning",
+          "count": 4, "message": "m"}, {"shape": "http://ex/U", "component": "c", "severity": "info", "count": 1}]))
+    (base / "index.json").write_text(json.dumps({
+        "versions": [{"tag": "v4.0.2", "label": "era-ontology v4.0.2", "version": "4.0.2", "current": True},
+                     {"tag": "v3.3.4", "label": "era-ontology v3.3.4", "version": "3.3.4", "current": False,
+                      "url": "https://gitlab.example/v3.3.4.ttl"},
+                     {"tag": "v3.2.2", "label": "era-ontology v3.2.2", "error": "cannot download"}],
+        "datasets": {G: {"v3.3.4": {"status": "warnings", "violations": 0, "warnings": 4, "infos": 1,
+                                    "at": "2026-12-22T15:00:00Z", "report": True, "html": False}}}}))
+    try:
+        vs = {v["tag"]: v for v in client.get("/api/meta", params={"env": "prod"}).json()["quality"]["versions"]}
+        assert (vs["v4.0.2"]["current"], vs["v4.0.2"]["violations"], vs["v4.0.2"]["warnings"]) == (True, 2, 1)
+        assert (vs["v3.3.4"]["violations"], vs["v3.3.4"]["warnings"], vs["v3.3.4"]["validated"]) == (0, 4, 1)
+        assert vs["v3.3.4"]["url"] == "https://gitlab.example/v3.3.4.ttl"
+        assert vs["v3.2.2"]["error"] == "cannot download" and vs["v3.2.2"]["validated"] == 0
+        (d,) = client.get("/api/datasets", params={"env": "prod"}).json()
+        qv = d["quality_versions"]
+        assert set(qv) == {"v4.0.2", "v3.3.4"}
+        assert qv["v4.0.2"]["violations"] == 2 and qv["v4.0.2"]["status"] == "violations"  # the main check
+        assert (qv["v3.3.4"]["status"], qv["v3.3.4"]["warnings"], qv["v3.3.4"]["report"]) == ("warnings", 4, True)
+
+        s = client.get("/api/quality/summary", params={"env": "prod", "graph": G, "version": "v3.3.4", "limit": 1}).json()
+        assert [(x["shape"], x["severity"], x["count"]) for x in s] == [("http://ex/S", "warning", 4)]
+        s = client.get("/api/quality/summary", params={"env": "prod", "graph": G, "version": "v4.0.2"}).json()
+        assert s[0]["count"] == 2  # the current version is the main check's report
+        r = client.get("/api/quality/report", params={"env": "prod", "graph": G, "version": "v3.3.4"})
+        assert r.status_code == 200 and r.content == b"# report 3.3.4\n"
+        assert r.headers["content-disposition"].endswith('-0082-v3.3.4-shacl-report.ttl"')
+        q = {"env": "prod", "graph": G, "format": "html", "version": "v3.3.4"}
+        assert client.get("/api/quality/report", params=q).status_code == 404
+        assert client.get("/api/quality/report", params={**q, "version": "v9"}).status_code == 404
+        assert client.get("/api/quality/summary", params={"env": "prod", "graph": "http://ex/x", "version": "v3.3.4"}
+                          ).status_code == 404
+    finally:
+        import shutil as sh
+        sh.rmtree(base)
+
+
 def test_describe_from_tripletrail(client):
     out = client.get("/api/describe", params={"env": "prod", "iri": "http://ex/op1"}).json()
     assert {(t["p"], t["o"]["value"]) for t in out["triples"]} >= {("http://ex/next", "http://ex/op2")}

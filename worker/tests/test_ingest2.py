@@ -200,7 +200,7 @@ def test_sync_writes_new_graphs_once(server, st, tmp_path, monkeypatch):
     ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
 
     assert ing.sync(Env()) == {"new": 2, "changed": 0, "removed": 0, "failed": 0, "shapes": True,
-                                 "validated": 0}
+                                 "validated": 0, "compared": 0}
     assert (_count(server, G1), _count(server, G2), _count(server, ONT)) == (2, 3, 1)
     compiled = json.loads(st.setting("prod", ingest.DEFS_KEY))  # for the api (atlas.defs)
     assert "operational-point" in {c["class"] for c in compiled["classes"]}
@@ -209,7 +209,7 @@ def test_sync_writes_new_graphs_once(server, st, tmp_path, monkeypatch):
 
     fake.downloads.clear()  # nothing changed: nothing downloaded, shapes not installed again
     assert ing.sync(Env()) == {"new": 0, "changed": 0, "removed": 0, "failed": 0, "shapes": False,
-                                 "validated": 0}
+                                 "validated": 0, "compared": 0}
     assert fake.downloads == []
 
     st.set_setting("prod", ingest.DEFS_KEY, None)  # shapes installed by a worker from before defs
@@ -345,7 +345,7 @@ def test_sync_validates_new_graphs_and_feeds_the_quality_facet(server, st, tmp_p
     fake = Era()
     fake.graphs[SHAPES_G] = 5
     fake.install(monkeypatch)
-    q = Quality(shapes_graph=SHAPES_G, exclude_shapes=[])
+    q = Quality(shapes_graph=SHAPES_G, exclude_shapes=[], compare_tags=[])
     env = Env(quality=q)
     cfg = Cfg(tmp_dir=tmp_path, quality=q)
     ing = ingest.Ingest(cfg, st, client_for=lambda env: TripleTrail(server, env.key))

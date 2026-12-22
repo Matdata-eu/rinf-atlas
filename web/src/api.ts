@@ -79,6 +79,25 @@ export interface QualityMeta {
   too_large?: number;
   /** A shacl-report instance to explore downloaded reports with (null = no link). */
   shacl_report_url: string | null;
+  /** Versions of ERA's shapes the datasets are also checked against (rinf-atlas#262). */
+  versions?: QualityVersion[];
+}
+
+/** One version of ERA's shapes the Datasets window can show the data quality under. */
+export interface QualityVersion {
+  /** The tag of ERA's ontology repository, e.g. v3.3.4. */
+  tag: string;
+  label: string | null;
+  /** owl:versionInfo of its shapes. */
+  version: string | null;
+  /** Where its shapes file is. */
+  url: string | null;
+  /** The same shapes as the main check (the map's data quality filter): its results are the main ones. */
+  current: boolean;
+  /** Its shapes could not be loaded. */
+  error: string | null;
+  validated: number; violations: number; warnings: number; infos: number; too_large: number;
+  checked_at: string | null;
 }
 
 /** One requirement of a view: the worker stores its result as facet `key` (see Meta.check_results). */
@@ -359,6 +378,8 @@ export interface Dataset {
   modified: string | null; status: DatasetStatus; triples: number | null; ingested_at: string | null;
   error: string | null; dataset_id: string | null; file_name: string | null; features: number;
   quality?: DatasetQuality;
+  /** Its data quality under each compared version of ERA's shapes (by tag); null: not checked yet. */
+  quality_versions?: Record<string, DatasetQuality | null>;
 }
 
 // ---------- vehicle compatibility (shapes/compatibility.ttl) ----------
@@ -609,10 +630,12 @@ export const api = {
     const { mode: _mode, ...rest } = spec;
     return post<ProfileResponse>('/profile', { env, ...rest, ...(params ? { params } : {}) }, signal);
   },
-  qualitySummary: (env: string, graph: string) => request<QualityRule[]>(`/quality/summary?${qs({ env, graph })}`),
+  /** Its most frequent rules; with `version`, under that compared version of ERA's shapes. */
+  qualitySummary: (env: string, graph: string, version = '') =>
+    request<QualityRule[]>(`/quality/summary?${qs({ env, graph, ...(version ? { version } : {}) })}`),
   /** The dataset's SHACL validation report: Turtle download, or shacl-report's HTML viewer. */
-  qualityReportUrl: (env: string, graph: string, format: 'ttl' | 'html', download = false) =>
-    `${BASE}/quality/report?${qs({ env, graph, format, ...(download ? { download: 'true' } : {}) })}`,
+  qualityReportUrl: (env: string, graph: string, format: 'ttl' | 'html', download = false, version = '') =>
+    `${BASE}/quality/report?${qs({ env, graph, format, ...(download ? { download: 'true' } : {}), ...(version ? { version } : {}) })}`,
   qualityShapesUrl: (env: string) => `${BASE}/quality/shapes?${qs({ env })}`,
   /** The facet shapes this instance runs with (shapes/). */
   shapes: () => request<ShapeFile[]>('/shapes'),

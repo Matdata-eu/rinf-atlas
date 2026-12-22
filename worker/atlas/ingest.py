@@ -16,7 +16,8 @@ One sync of an environment:
 5. the facet shapes, when `tripletrail shapes import-atlas` gives files other than the ones installed;
 6. the features of each provider graph: its resources of the facet shapes' classes, counted
    again when the graph or the classes changed (the Datasets dialog shows them);
-7. data quality (atlas.quality2).
+7. data quality (atlas.quality2);
+8. data quality under other versions of ERA's shapes (atlas.quality_versions).
 
 What was written is kept in the `atlas` dataset (`atlas.state`): a `dcat:Dataset` per graph
 with its fingerprint and status, an `atlas:IngestRun` per sync, and the digest of the shapes.
@@ -32,7 +33,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import defs, era, orgs, quality2
+from . import defs, era, orgs, quality2, quality_versions
 from .config import Env, Settings
 from .shapes import load_shapes
 from .state import State, now
@@ -250,8 +251,17 @@ class Ingest:
                     quality2.refresh_combined(tt)
             except Exception:
                 log.exception("%s data quality pass failed", env.key)
+
+        # 8. The same checks against other versions of ERA's shapes, for the Datasets window
+        #    (files only, a time budget per pass; atlas.quality_versions).
+        compared = 0
+        if not should_stop():
+            try:
+                compared = quality_versions.compare_pending(self.cfg, self.state, tt, env, should_stop=should_stop)
+            except Exception:
+                log.exception("%s shapes versions pass failed", env.key)
         return {"new": new, "changed": changed, "removed": removed, "failed": failed, "shapes": shapes,
-                "validated": validated}
+                "validated": validated, "compared": compared}
 
     def count_features(self, tt: TripleTrail, env: Env, should_stop=lambda: False) -> int:
         """`features` of each loaded provider graph: its distinct resources of the classes of the

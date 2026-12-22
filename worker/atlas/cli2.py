@@ -8,6 +8,10 @@
   atlas validate [--env E] [--force] [--now]
                                  queue a data quality pass over the graphs not checked with
                                  the current shapes (every graph with --force), or run it now
+  atlas validate-versions [--env E] [--force] [--minutes M]
+                                 check the graphs against the other versions of ERA's shapes
+                                 (quality.compare_tags) in this process, for M minutes at most
+                                 (0: no limit; default quality.compare_minutes_per_pass)
   atlas shapes [--env E] [--force]
                                  install the facet shapes now when they changed
   atlas status [--env E]        datasets, last runs and queued jobs, from the `atlas` dataset
@@ -35,7 +39,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import exporter2, quality2
+from . import exporter2, quality2, quality_versions
 from .config import settings
 from .eratv.store2 import LookupService
 from .ingest import Ingest
@@ -165,6 +169,14 @@ def cmd_validate(a) -> None:
         print(env.key, quality2.validate_pending(cfg, state, ingest.tt(env), env, force=a.force), "validated")
 
 
+def cmd_validate_versions(a) -> None:
+    cfg, state = settings(), _state()
+    ingest = Ingest(cfg, state)
+    for env in _envs(a.env):
+        n = quality_versions.compare_pending(cfg, state, ingest.tt(env), env, force=a.force, budget_minutes=a.minutes)
+        print(env.key, n, "checked against the other shapes versions")
+
+
 def cmd_shapes(a) -> None:
     cfg, state = settings(), _state()
     ingest = Ingest(cfg, state)
@@ -241,6 +253,11 @@ def main(argv=None) -> None:
     s.add_argument("--force", action="store_true")
     s.add_argument("--now", action="store_true")
     s.set_defaults(fn=cmd_validate)
+    s = sub.add_parser("validate-versions")
+    s.add_argument("--env")
+    s.add_argument("--force", action="store_true")
+    s.add_argument("--minutes", type=float, default=None)
+    s.set_defaults(fn=cmd_validate_versions)
     s = sub.add_parser("shapes")
     s.add_argument("--env")
     s.add_argument("--force", action="store_true")
