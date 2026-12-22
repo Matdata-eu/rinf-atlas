@@ -74,11 +74,16 @@ far it is.
 
 [`update.sh`](update.sh) pulls the api's `edge` image and reads the commit it was built from. Once
 the worker, api and web images of that commit (`sha-<commit>`) are all published, it downloads
-that commit's files from GitHub into `releases/<commit>`, so images and files always match. It also
-pulls TripleTrail's `main` and tags it `rinf-atlas-dev-tripletrail:current` (the one before becomes
+that commit's files from GitHub into `releases/<commit>`, so images and files always match. Between
+01:00 and 05:00 (Brussels) it also pulls TripleTrail's `main` and tags it `rinf-atlas-dev-tripletrail:current` (the one before becomes
 `:previous`). When either changed, it starts the new build. If it is not healthy (`/api/health`)
 within 10 minutes, it goes back to the build that ran before and skips this one until main or
 TripleTrail moves on. `update.sh` updates itself from each new release.
+
+A new TripleTrail rebuilds dev's map and facet indexes, which leaves the map empty or slow for 5 to
+15 minutes (tiles and facets answer 503 meanwhile). That is why it waits for the night;
+`ATLAS_DEV_TRIPLETRAIL_WINDOW` in `.env` changes the window (`HH:MM-HH:MM`, in
+`ATLAS_DEV_TRIPLETRAIL_TZ`), and `always` takes each one at once.
 
 - Update now: `sudo /opt/rinf-atlas-dev/update.sh`.
 - What runs and what happened: `tail /opt/rinf-atlas-dev/status.log`, `journalctl -u rinf-atlas-dev-update`.

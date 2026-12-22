@@ -8,7 +8,9 @@
 # 2. Waits until the worker, api and web images of that commit (sha-<commit>) are all published.
 # 3. Takes that commit's compose file, config, shapes, describe-shapes and site from GitHub into
 #    releases/<commit>, so the images and the files they mount always match.
-# 4. Pulls TripleTrail's main image (ATLAS_DEV_TRIPLETRAIL_SOURCE).
+# 4. Pulls TripleTrail's main image (ATLAS_DEV_TRIPLETRAIL_SOURCE), but only in the night window
+#    ATLAS_DEV_TRIPLETRAIL_WINDOW (default 01:00-05:00 Europe/Brussels): a new TripleTrail rebuilds
+#    dev's map and facet indexes, which leaves the map empty for 5 to 15 minutes.
 # 5. When either changed, starts the new build and waits for /api/health. When it is not healthy
 #    within 10 minutes it goes back to the build before and skips this one until main moves on.
 #
@@ -26,6 +28,8 @@ setting() { { grep "^$1=" "$DEV/.env" || true; } | tail -1 | cut -d= -f2-; }
 
 IMAGE=$(setting ATLAS_IMAGE); IMAGE="${IMAGE:-ghcr.io/matdata-eu/rinf-atlas}"
 TT_SOURCE=$(setting ATLAS_DEV_TRIPLETRAIL_SOURCE); TT_SOURCE="${TT_SOURCE:-ghcr.io/matdata-eu/tripletrail:main}"
+TT_WINDOW=$(setting ATLAS_DEV_TRIPLETRAIL_WINDOW); TT_WINDOW="${TT_WINDOW:-01:00-05:00}"
+TT_TZ=$(setting ATLAS_DEV_TRIPLETRAIL_TZ); TT_TZ="${TT_TZ:-Europe/Brussels}"
 PORT=$(setting ATLAS_PORT); PORT="${PORT:-8095}"
 SOURCE_URL="${ATLAS_DEV_SOURCE_URL:-https://codeload.github.com/Matdata-eu/rinf-atlas/tar.gz}"
 
@@ -49,8 +53,21 @@ for svc in worker api web; do
 done
 
 # --- 4: TripleTrail's main
-docker pull -q "$TT_SOURCE" >/dev/null || say "pull of $TT_SOURCE failed; keeping the TripleTrail we have"
-tt_new=$(image_id "$TT_SOURCE"); tt_cur=$(image_id rinf-atlas-dev-tripletrail:current)
+# In the window (HH:MM-HH:MM, may wrap past midnight; "always" = any time), or when dev has none yet.
+in_window() {
+  [ "$TT_WINDOW" = always ] && return 0
+  local now from to; now=$(TZ="$TT_TZ" date +%H%M); from=${TT_WINDOW%-*}; to=${TT_WINDOW#*-}
+  from=${from/:/}; to=${to/:/}
+  if [ "$from" -le "$to" ]; then [ "$now" -ge "$from" ] && [ "$now" -lt "$to" ]
+  else [ "$now" -ge "$from" ] || [ "$now" -lt "$to" ]; fi
+}
+tt_cur=$(image_id rinf-atlas-dev-tripletrail:current)
+if [ -z "$tt_cur" ] || in_window; then
+  docker pull -q "$TT_SOURCE" >/dev/null || say "pull of $TT_SOURCE failed; keeping the TripleTrail we have"
+  tt_new=$(image_id "$TT_SOURCE")
+else
+  tt_new="$tt_cur"   # a newer TripleTrail waits for the night window
+fi
 [ -n "$tt_new" ] || tt_new="$tt_cur"
 [ -n "$tt_new" ] || { say "no TripleTrail image ($TT_SOURCE)"; exit 1; }
 
