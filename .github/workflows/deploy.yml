@@ -1,8 +1,14 @@
 name: Deploy
 
-# Deploys every release tag (vX.Y.Z, not pre-releases like v2.1.0-rc1) to the production server
-# with docker compose; by hand (Run workflow) it deploys any published version again, e.g. an
-# older one to go back, or only checks the connection (action = check). deploy/server/README.md has the server's layout and the first setup.
+# Deploys the newest release (tag vX.Y.Z, not pre-releases like v2.1.0-rc1) to the production
+# server with docker compose, at night: a release tag publishes the release and its images right
+# away, and the nightly run at 05:30 Brussels time puts it on the server. That is after the dev
+# stack on the same host has taken its new TripleTrail (01:00 to 05:00, deploy/dev/README.md) and
+# before people start using the site. The nightly run deploys only a release the server has not
+# run yet: when a newer release was replaced by an older one by hand (going back), it leaves
+# that alone. By hand (Run workflow) it deploys any published version at once, e.g. an urgent fix
+# or an older one to go back, or only checks the connection (action = check).
+# deploy/server/README.md has the server's layout and the first setup.
 #
 # It waits until "Publish images" has pushed the version's three images, copies the tagged
 # source (compose file, config, shapes, site, deploy/) to the server and runs
@@ -17,8 +23,9 @@ name: Deploy
 # The host keys are pinned in deploy/server/host-keys.sha256: the job stops if the server shows
 # another key.
 on:
-  push:
-    tags: ["v*.*.*"]
+  schedule:
+    - cron: "30 5 * * *"
+      timezone: Europe/Brussels
   workflow_dispatch:
     inputs:
       action:
@@ -27,7 +34,7 @@ on:
         options: [deploy, check]
         default: deploy
       version:
-        description: "Version to deploy, e.g. 2.1.0 (its images must be published); not needed for check"
+        description: "Version to deploy now, e.g. 2.1.0 (its images must be published); not needed for check"
         required: false
       full_backup:
         description: "Also copy the whole TripleTrail volume before deploying"
@@ -47,8 +54,66 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Nightly only: the newest release tag, unless the server runs it already or ran it before
+  # (a release replaced by an older one by hand stays replaced). Creates no deployment record.
+  plan:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      deployment: false
+    env:
+      HOST: ${{ vars.DEPLOY_HOST || '95.216.102.116' }}
+      USER_: ${{ vars.DEPLOY_USER || 'root' }}
+    outputs:
+      version: ${{ steps.pending.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Newest release tag
+        id: newest
+        run: |
+          set -o pipefail
+          v=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/v##' \
+              | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          [ -n "$v" ] || { echo "::error::no release tag"; exit 1; }
+          echo "newest release: $v"; echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: SSH key and pinned host keys
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: bash deploy/server/ssh-setup.sh
+      - name: Already on the server?
+        id: pending
+        env:
+          V: ${{ steps.newest.outputs.version }}
+        run: |
+          sudo_=""; [ "$USER_" = root ] || sudo_="sudo -n"
+          # Marks the running release as deployed (releases from before this marker existed),
+          # then says whether $V is the running one, one deployed before, or new.
+          state=$(ssh server "$sudo_ env V='$V' bash -s" <<'SH'
+          set -e
+          h=/opt/rinf-atlas
+          cur=$(readlink "$h/current" 2>/dev/null || true); cur=${cur%/}; cur=${cur##*/}
+          [ -n "$cur" ] && [ -d "$h/releases/$cur" ] && touch "$h/releases/$cur/.deployed"
+          if [ "$cur" = "$V" ]; then echo "running"
+          elif [ -e "$h/releases/$V/.deployed" ]; then echo "replaced:$cur"
+          else echo "new:$cur"; fi
+          SH
+          )
+          case "$state" in
+            running) echo "$V runs on the server already; nothing to do" ;;
+            replaced:*) echo "::notice::$V was deployed before and replaced by ${state#replaced:} by hand; left alone (Run workflow with $V to put it back)" ;;
+            new:*) echo "deploying $V (the server runs ${state#new:})"; echo "version=$V" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::unexpected answer from the server: $state"; exit 1 ;;
+          esac
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/deploy
+
   deploy:
-    if: github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-')
+    needs: plan
+    # By hand always; at night only when plan found a release to deploy.
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.plan.outputs.version != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment:
@@ -62,9 +127,9 @@ jobs:
         id: v
         if: inputs.action != 'check'
         env:
-          INPUT: ${{ inputs.version }}
+          INPUT: ${{ inputs.version || needs.plan.outputs.version }}
         run: |
-          v="${INPUT:-${GITHUB_REF_NAME#v}}"; v="${v#v}"
+          v="${INPUT#v}"
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a version: $v"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
       # The deploy tooling (deploy/) comes from the commit this workflow runs at, so a fix to it
@@ -99,42 +164,7 @@ jobs:
       - name: SSH key and pinned host keys
         env:
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-        run: |
-          [ -n "$KEY" ] || { echo "::error::secret DEPLOY_SSH_KEY is not set (environment production)"; exit 1; }
-          install -d -m 700 ~/.ssh
-          # Without Windows line ends (a key pasted from a Windows editor has them, and ssh then
-          # says "error in libcrypto"), with the final newline ssh needs.
-          printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
-          if ! err=$(ssh-keygen -y -P '' -f ~/.ssh/deploy 2>&1 >/dev/null); then
-            # Shape only, never the key: first line, number of lines, encrypted or not.
-            echo "secret: $(wc -l < ~/.ssh/deploy) lines, first line: $(head -1 ~/.ssh/deploy | grep -E '^-----BEGIN [A-Z ]+-----$' || echo '(not a BEGIN line)')"
-            grep -q ENCRYPTED ~/.ssh/deploy && echo "secret: the key is encrypted (has a passphrase)"
-            echo "ssh-keygen: $err"
-            echo "::error::DEPLOY_SSH_KEY is not a usable private key: paste the whole private key file (OpenSSH or PEM, BEGIN to END line), without a passphrase; not a PuTTY .ppk or a .pub"
-            exit 1
-          fi
-          ssh-keyscan -T 15 "$HOST" 2>/dev/null | grep -v '^#' > scanned
-          [ -s scanned ] || { echo "::error::no host keys from $HOST"; exit 1; }
-          : > ~/.ssh/known_hosts
-          while read -r line; do
-            type=$(echo "$line" | awk '{print $2}')
-            fp=$(echo "$line" | ssh-keygen -lf - | awk '{print $2}')
-            want=$(awk -v t="$type" '$1 == t {print $2}' deploy/server/host-keys.sha256)
-            if [ -z "$want" ]; then echo "skipping unpinned $type key"; continue; fi
-            [ "$fp" = "$want" ] || { echo "::error::$type host key is $fp, pinned $want"; exit 1; }
-            echo "$line" >> ~/.ssh/known_hosts
-          done < scanned
-          [ -s ~/.ssh/known_hosts ] || { echo "::error::no scanned key matches deploy/server/host-keys.sha256"; exit 1; }
-          echo "verified: $(awk '{print $2}' ~/.ssh/known_hosts | xargs)"
-          cat > ~/.ssh/config <<CONF
-          Host server
-            HostName $HOST
-            User $USER_
-            IdentityFile ~/.ssh/deploy
-            IdentitiesOnly yes
-            StrictHostKeyChecking yes
-            ServerAliveInterval 30
-          CONF
+        run: bash deploy/server/ssh-setup.sh
       - name: Check the server (changes nothing)
         if: inputs.action == 'check'
         run: |
@@ -195,6 +225,9 @@ jobs:
         run: |
           sudo_=""; [ "$USER_" = root ] || sudo_="sudo -n"
           ssh server "$sudo_ env ATLAS_PUBLIC_URL='$PUBLIC_URL' bash /opt/rinf-atlas/releases/$V/deploy/server/deploy.sh $V $FULL $NOSTATE"
+          # So the nightly run knows this release has run here, and does not put it back after
+          # an older one replaced it by hand.
+          ssh server "$sudo_ touch /opt/rinf-atlas/releases/$V/.deployed"
       - name: Remove the key
         if: always()
         run: rm -f ~/.ssh/deploy
