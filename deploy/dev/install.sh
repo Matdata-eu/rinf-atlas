@@ -52,7 +52,7 @@ if [ ! -f "$DEV/.env" ]; then
 # Cloudflare Tunnel of rinf-atlas-dev.matdata.eu (cloudflared in deploy/dev/dev.yml).
 ATLAS_DEV_TUNNEL_TOKEN=$token
 # TripleTrail image to follow; update.sh pulls it every 5 minutes. A release such as
-# ghcr.io/matdata-eu/tripletrail:0.4.0 keeps dev on that one.
+# ghcr.io/matdata-eu/tripletrail:0.7.0 keeps dev on that one.
 ATLAS_DEV_TRIPLETRAIL_SOURCE=ghcr.io/matdata-eu/tripletrail:main
 # When a new TripleTrail is taken (it rebuilds dev's indexes, leaving the map empty for minutes):
 # HH:MM-HH:MM in ATLAS_DEV_TRIPLETRAIL_TZ, or always. Atlas builds arrive at any time.
