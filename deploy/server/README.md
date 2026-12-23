@@ -12,14 +12,16 @@ The same host also runs rinf-atlas-dev.matdata.eu, which follows `main` with a s
 ## When it deploys
 
 The release tag publishes the release and its images at once; the server gets it at night.
-**Deploy** runs every day at 05:30 Brussels time (the `schedule` in the workflow; GitHub may
-start it some minutes late). That is after the dev stack on the same host has taken its new
-TripleTrail (01:00 to 05:00, [`../dev/`](../dev/README.md)), so the two do not restart at the
-same time, and before people start using the site. The nightly run takes the newest release tag
+**Deploy** is scheduled at 22:47, 23:47, 05:17 and 05:47 Brussels time (the `schedule` in the
+workflow). GitHub can start a scheduled run hours late or drop it, so one a night is not enough;
+a run that starts outside 22:30 to 06:30 does nothing. The times are around the ones at which the
+dev stack on the same host takes its new TripleTrail (01:00 to 05:00,
+[`../dev/`](../dev/README.md)), so the two normally do not restart together. If GitHub drops all
+four, the release waits for the next night. A nightly run takes the newest release tag
 and deploys it only when the server has not run it yet: each deploy leaves a `.deployed` file in
 `/opt/rinf-atlas/releases/<version>`, so a release that was replaced by an older one by hand
-(see [Going back](#going-back)) is not put back. A deploy that failed has no such file and is
-tried again the next night.
+(see [Going back](#going-back)) is not put back. A deploy that failed before the release was
+started is tried again by the next run.
 
 For an urgent fix, run **Deploy** by hand (Actions > Deploy > Run workflow) with the version: it
 deploys at once.

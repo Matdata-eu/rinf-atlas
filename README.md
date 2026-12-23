@@ -100,7 +100,7 @@ and 0.05 s cached.
 ### Deploying to a server
 
 Every release tag is deployed to the project's own server by the **Deploy** workflow the night
-after it is tagged (05:30 Brussels time; by hand at once for urgent fixes), with a backup first; [deploy/server/README.md](deploy/server/README.md) has the details. Forks can
+after it is tagged (by hand at once for urgent fixes), with a backup first; [deploy/server/README.md](deploy/server/README.md) has the details. Forks can
 reuse it with their own host, key and pinned host keys.
 
 ### Upgrading TripleTrail
