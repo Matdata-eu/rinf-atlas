@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 import httpx
+import tripletrail as ox
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ HIDE_GENERATED = """@prefix tts: <http://w3id.org/tripletrail/shapes#> .
 <https://rinf-atlas.matdata.eu/ns#ShapeSet> a tts:ShapeSet ; tts:hidesGenerated tts:Reader-Map .
 """
 SET_FILE = "_atlas-set.ttl"
+SH_TARGET_CLASS = "http://www.w3.org/ns/shacl#targetClass"
 
 
 class TripleTrail:
@@ -89,6 +91,20 @@ class TripleTrail:
 
 
 DESCRIBE_PREFIX = "describe-"
+DESCRIBE_MAP_FILE = "_describe-map.ttl"
+
+
+def hidden_from_map(files: dict[str, str]) -> str:
+    """Turtle that hides the node shapes of `files` that target a class from TripleTrail's map.
+
+    Since TripleTrail 0.7.0 a plain SHACL shape counts as declaring its class in a set that hides
+    the generated shapes (tripletrail#1481), so rinf-describe's shapes would each add a map layer,
+    era:InfrastructureElement's with every feature again."""
+    shapes = sorted({t.subject.value for text in files.values()
+                     for t in ox.parse(text.encode(), format=ox.RdfFormat.TURTLE)
+                     if t.predicate.value == SH_TARGET_CLASS and isinstance(t.subject, ox.NamedNode)})
+    return "@prefix tts: <http://w3id.org/tripletrail/shapes#> .\n" + "".join(
+        f"<{s}> tts:hiddenFrom tts:Reader-Map .\n" for s in shapes)
 
 
 def describe_files(describe_dir: Path | None) -> dict[str, str]:
@@ -103,7 +119,8 @@ def describe_files(describe_dir: Path | None) -> dict[str, str]:
 def atlas_pack(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None = None) -> dict[str, str]:
     """The facet shapes in TripleTrail's terms: `tripletrail shapes import-atlas`, plus the set file.
     With rinf-describe's shapes (`describe_dir`), the facet shapes are hidden from the describe pages
-    (`--hidden-from describe`), which then show the rows and widgets of rinf-describe instead."""
+    (`--hidden-from describe`), which then show the rows and widgets of rinf-describe instead, and
+    rinf-describe's shapes are hidden from the map."""
     describe = describe_files(describe_dir)
     with tempfile.TemporaryDirectory(prefix="atlas-pack-") as tmp:
         out = Path(tmp) / "pack"
@@ -119,5 +136,7 @@ def atlas_pack(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None
         files = {f.name: f.read_text(encoding="utf-8") for f in sorted(out.glob("*.ttl"))}
     if "_set.ttl" not in files:  # TripleTrail 0.3.0 and later write it themselves
         files[SET_FILE] = HIDE_GENERATED
-    files.update(describe)
+    if describe:
+        files.update(describe)
+        files[DESCRIBE_MAP_FILE] = hidden_from_map(describe)
     return files
