@@ -105,10 +105,10 @@ reuse it with their own host, key and pinned host keys.
 
 ### Upgrading TripleTrail
 
-A newer TripleTrail (a new `tripletrail` image in `docker-compose.yml`, as from 0.3.x to 0.4.0)
-upgrades each dataset as it opens it, with `upgrade:` lines in its log; on all of PROD that took
-16 s. A dataset it has upgraded cannot be opened by the older version, so back up the
-`tripletrail` volume first:
+A new `tripletrail` image in `docker-compose.yml` is a newer TripleTrail. When its store format is
+new too (from 0.3.x to 0.4.0; 0.4.0 to 0.7.0 share one), it upgrades each dataset as it opens it,
+with `upgrade:` lines in its log; on all of PROD that took 16 s. A dataset it has upgraded cannot
+be opened by the older version, so back up the `tripletrail` volume first:
 
 ```sh
 docker compose stop tripletrail
@@ -116,7 +116,7 @@ docker compose stop tripletrail
 docker compose pull && docker compose up -d
 ```
 
-TripleTrail also keeps a restore point in each upgraded dataset (`pre-upgrade-<version>/`).
+After a format upgrade TripleTrail also keeps a restore point in each dataset (`pre-upgrade-<version>/`).
 Count on the store's size once more on disk (3 GB for PROD) until you remove it. To go back to
 the older image, stop the server and roll each dataset back with the newer image; the worker
 syncs again what was written since:
@@ -438,7 +438,7 @@ the data the app shows or the services it loads at runtime:
   and `THIRD_PARTY_NOTICES.md` (the licences of the libraries compiled into it
   and embedded in its HTML reports, all permissive) ship with it in the image
   under `/usr/share/licenses/shacl-report/`.
-- **TripleTrail**: the `tripletrail` service runs its published 0.4.0 image
+- **TripleTrail**: the `tripletrail` service runs its published 0.7.0 image
   ([TripleTrail](https://github.com/Matdata-eu/tripletrail), Apache-2.0)
   unmodified, and the worker image includes the same binary to validate the
   datasets and convert the facet shapes; its `LICENSE`, `NOTICE` and
