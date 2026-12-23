@@ -2,9 +2,10 @@ name: Deploy
 
 # Deploys the newest release (tag vX.Y.Z, not pre-releases like v2.1.0-rc1) to the production
 # server with docker compose, at night: a release tag publishes the release and its images right
-# away, and the nightly run at 05:30 Brussels time puts it on the server. That is after the dev
-# stack on the same host has taken its new TripleTrail (01:00 to 05:00, deploy/dev/README.md) and
-# before people start using the site. The nightly run deploys only a release the server has not
+# away, and a nightly run puts it on the server. GitHub starts scheduled runs late, by hours at
+# times, or drops them, so there are four a night (Brussels time), before and after the dev stack
+# on the same host takes its new TripleTrail (01:00 to 05:00, deploy/dev/README.md), and a run that
+# starts outside 22:30 to 06:30 does nothing. A nightly run deploys only a release the server has not
 # run yet: when a newer release was replaced by an older one by hand (going back), it leaves
 # that alone. By hand (Run workflow) it deploys any published version at once, e.g. an urgent fix
 # or an older one to go back, or only checks the connection (action = check).
@@ -24,7 +25,10 @@ name: Deploy
 # another key.
 on:
   schedule:
-    - cron: "30 5 * * *"
+    # Not on the hour or half hour, when GitHub is busiest.
+    - cron: "47 22,23 * * *"
+      timezone: Europe/Brussels
+    - cron: "17,47 5 * * *"
       timezone: Europe/Brussels
   workflow_dispatch:
     inputs:
@@ -69,9 +73,17 @@ jobs:
     outputs:
       version: ${{ steps.pending.outputs.version }}
     steps:
+      - name: Still night?
+        id: night
+        run: |
+          now=$(TZ=Europe/Brussels date +%H%M)
+          if [ "$now" -ge 2230 ] || [ "$now" -lt 630 ]; then echo "yes=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::GitHub started this nightly run late, at $now Brussels time; nothing is deployed by day"; fi
       - uses: actions/checkout@v7
+        if: steps.night.outputs.yes
       - name: Newest release tag
         id: newest
+        if: steps.night.outputs.yes
         run: |
           set -o pipefail
           v=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/v##' \
@@ -79,11 +91,13 @@ jobs:
           [ -n "$v" ] || { echo "::error::no release tag"; exit 1; }
           echo "newest release: $v"; echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: SSH key and pinned host keys
+        if: steps.night.outputs.yes
         env:
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: bash deploy/server/ssh-setup.sh
       - name: Already on the server?
         id: pending
+        if: steps.night.outputs.yes
         env:
           V: ${{ steps.newest.outputs.version }}
         run: |
