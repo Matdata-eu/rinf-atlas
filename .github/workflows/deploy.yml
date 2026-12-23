@@ -175,6 +175,14 @@ jobs:
             echo "waiting for:$missing ($i/120)"; sleep 30
           done
           echo "::error::images of $V not published after an hour:$missing"; exit 1
+      # The wait above can take an hour, so a nightly run checks the time again before it touches
+      # the server.
+      - name: Still night after the wait?
+        if: github.event_name == 'schedule'
+        run: |
+          now=$(TZ=Europe/Brussels date +%H%M)
+          if [ "$now" -ge 2230 ] || [ "$now" -lt 630 ]; then exit 0; fi
+          echo "::error::it is $now Brussels time: not deployed by day, the next nightly run tries again (Run workflow deploys now)"; exit 1
       - name: SSH key and pinned host keys
         env:
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}
