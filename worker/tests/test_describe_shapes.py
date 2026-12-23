@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 from atlas.ingest import shapes_digest
-from atlas.tt_store import TripleTrail, atlas_pack, describe_files
+from atlas.tt_store import TripleTrail, atlas_pack, describe_files, hidden_from_map
 
 BIN = shutil.which("tripletrail")
 REPO = Path(__file__).resolve().parents[2]
@@ -105,6 +105,12 @@ def test_describe_page_has_rinf_describe_groups_and_widgets(tt):
     assert "RouteDiagramViewer" in widgets(described)
     labels = [g.get("label") for g in described["groups"]]
     assert "Route" in labels and "Track characteristics" in labels
+
+
+def test_describe_shapes_are_hidden_from_the_map():
+    ttl = hidden_from_map(describe_files(DESCRIBE))
+    hidden = "<https://rinf-describe.matdata.eu/shapes/{}> tts:hiddenFrom tts:Reader-Map ."
+    assert hidden.format("infrastructure-element") in ttl and hidden.format("section-of-line") in ttl
 
 
 def test_map_layers_and_facets_do_not_change(tt):
