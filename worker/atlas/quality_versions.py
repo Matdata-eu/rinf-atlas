@@ -46,7 +46,6 @@ from .quality import (
     build_html,
     report_meta,
     run_fingerprint,
-    shapes_fingerprint,
     shapes_turtle,
     summary,
     too_large_note,
@@ -159,7 +158,7 @@ def compare_pending(cfg: Settings, state: State, tt, env: Env, force: bool = Fal
                 versions.append({"tag": tag, "label": f"era-ontology {tag}", "error": str(e)[:500]})
                 continue
             current = main is not None and (q.shapes_tag == tag or bool(main.version and main.version == src.version))
-            fp = run_fingerprint(qt, shapes_fingerprint(store, src.graph), vocab_fingerprint(state, env, src.graph))
+            fp = run_fingerprint(qt, era_shapes.tag_fingerprint(cfg, qt, tag), vocab_fingerprint(state, env, src.graph))
             versions.append({"tag": tag, "label": src.label, "version": src.version or era_shapes.version_of_tag(tag),
                              "url": src.url, "file": src.file, "current": current})
             if not current:

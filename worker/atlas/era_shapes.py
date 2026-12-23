@@ -11,6 +11,7 @@ every graph is validated again, from the mirror, without downloading any data.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -163,6 +164,13 @@ def _describe(store: ox.Store, graph: str) -> tuple[str | None, str | None]:
 
 def _has_shapes(store: ox.Store, graph: str) -> bool:
     return any(store.quads_for_pattern(None, ox.NamedNode(RDF_TYPE), ox.NamedNode(SH_NODE_SHAPE), ox.NamedNode(graph)))
+
+
+def tag_fingerprint(cfg: Settings, q: Quality, tag: str) -> str:
+    """Content hash of a tag's shapes file. Not of the graph it was loaded in: each pass parses the
+    file into a new store, and every parse gives its `[ ... ]` nodes other labels (#264)."""
+    path, _ = fetch_tag(cfg, q, tag)
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
 
 
 def resolve(cfg: Settings, q: Quality, store: ox.Store) -> Source | None:

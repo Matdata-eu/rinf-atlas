@@ -31,12 +31,20 @@ class MainEra(Era):
         return super().download(env, g, dest)
 
 
+def _tag_file(datatype: str, version: str) -> str:
+    """The same shapes as a release's file writes them: Turtle with an anonymous `[ ... ]` property
+    shape, whose blank node gets another label on every parse (#264)."""
+    return (f'<http://ex/shapes> <{OWL}> "{version}" .\n<http://ex/S> a <{SHP}NodeShape> ;\n'
+            f"  <{SHP}targetSubjectsOf> <http://ex/p> ;\n  <{SHP}property> [ <{SHP}path> <http://ex/p> ;\n"
+            f"    <{SHP}datatype> <http://www.w3.org/2001/XMLSchema#{datatype}> ] .\n")
+
+
 @pytest.fixture
 def gitlab(monkeypatch):
     """The tags' shapes files: v1.0.0 wants integers (violations), v2.0.0 strings (conforms), v3.0.0
     is the version of ERA's shapes graph (not run again)."""
-    files = {"v1.0.0": _shapes("integer", "1.0.0"), "v2.0.0": _shapes("string", "2.0.0"),
-             "v3.0.0": _shapes("integer", "3.0.0")}
+    files = {"v1.0.0": _tag_file("integer", "1.0.0"), "v2.0.0": _tag_file("string", "2.0.0"),
+             "v3.0.0": _tag_file("integer", "3.0.0")}
     calls = []
 
     def get(url):

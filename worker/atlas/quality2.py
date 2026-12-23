@@ -131,7 +131,8 @@ def validate_pending(cfg: Settings, state: State, tt: TripleTrail, env: Env, for
             return 0
         if src is None:
             return 0
-        fp = run_fingerprint(q, shapes_fingerprint(store, src.graph), vocab_fingerprint(state, env, src.graph))
+        shapes_fp = era_shapes.tag_fingerprint(cfg, q, q.shapes_tag) if q.shapes_tag else shapes_fingerprint(store, src.graph)
+        fp = run_fingerprint(q, shapes_fp, vocab_fingerprint(state, env, src.graph))
         todo = pending(state, env, fp, force)
         if not todo:
             return 0
