@@ -1,0 +1,8 @@
+<http://data.europa.eu/949/functionalInfrastructure/operationalPoints/atlas-test-future> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/OperationalPoint> .
+<http://data.europa.eu/949/functionalInfrastructure/operationalPoints/atlas-test-future> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/InfrastructureElement> .
+<http://data.europa.eu/949/functionalInfrastructure/operationalPoints/atlas-test-future> <http://www.w3.org/2000/01/rdf-schema#label> "Atlas-Zukunft (from 2999-01-01)" .
+<http://data.europa.eu/949/functionalInfrastructure/operationalPoints/atlas-test-future> <http://www.opengis.net/ont/geosparql#hasGeometry> <http://data.europa.eu/949/functionalInfrastructure/operationalPoints/atlas-test-future/geometry> .
+<http://data.europa.eu/949/functionalInfrastructure/operationalPoints/atlas-test-future/geometry> <http://www.opengis.net/ont/geosparql#asWKT> "POINT (6.1 49.7)"^^<http://www.opengis.net/ont/geosparql#wktLiteral> .
+<http://data.europa.eu/949/functionalInfrastructure/operationalPoints/atlas-test-future> <http://data.europa.eu/949/validity> <http://data.europa.eu/949/functionalInfrastructure/operationalPoints/atlas-test-future/validity> .
+<http://data.europa.eu/949/functionalInfrastructure/operationalPoints/atlas-test-future/validity> <http://www.w3.org/2006/time#hasBeginning> <http://data.europa.eu/949/functionalInfrastructure/operationalPoints/atlas-test-future/validity/begin> .
+<http://data.europa.eu/949/functionalInfrastructure/operationalPoints/atlas-test-future/validity/begin> <http://www.w3.org/2006/time#inXSDDate> "2999-01-01"^^<http://www.w3.org/2001/XMLSchema#date> .

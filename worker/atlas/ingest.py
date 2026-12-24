@@ -11,7 +11,8 @@ One sync of an environment:
    triples) changed and the change has settled (see `settled`). A graph is downloaded to a file
    and written with one Graph Store `PUT`, so TripleTrail swaps it in one step;
 3. graphs that are gone from ERA, or are now excluded by the config: `DELETE`d;
-4. which elements are not valid today (atlas.validity), when the day or a graph changed;
+4. which elements are not valid today (atlas.validity), when the day or a graph changed; also
+   looked at first of all, so that a new day counts while ERA is down;
 5. the names of the infrastructure managers (atlas.orgs): one graph of `rdfs:label`s from ERA's
    Organisation Code register, in place of the generic "IM role of the body ..." labels;
 6. the facet shapes, when `tripletrail shapes import-atlas` gives files other than the ones installed;
@@ -136,6 +137,8 @@ class Ingest:
         return res
 
     def _sync(self, tt: TripleTrail, env: Env, force: bool, should_stop) -> dict:
+        # A new day changes what is valid, also when ERA is down or the downloads take long.
+        self._refresh_validity(env, tt)
         graphs = era.list_graphs(env)
         explorer_ok = True
         try:

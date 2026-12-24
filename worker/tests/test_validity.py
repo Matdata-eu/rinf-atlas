@@ -1,8 +1,9 @@
 """Which elements are not valid today (atlas.validity, rinf-atlas#272)."""
 from datetime import UTC, date, datetime
 
+import httpx
 import pytest
-from atlas import ingest, validity
+from atlas import era, ingest, validity
 from atlas.tt_store import TripleTrail
 from atlas.validity import NO_LONGER, NOT_YET
 from test_ingest2 import G1, Cfg, Env, _count, needs_tt, server, st  # noqa: F401  (fixtures)
@@ -75,3 +76,26 @@ def test_a_failure_does_not_fail_the_load(server, st, tmp_path, monkeypatch):  #
     data.write_text('<http://ex/a> <http://ex/p> "1" .\n')
     ing.load_file(Env(), G1, data)
     assert _count(server, G1) == 1
+
+
+@needs_tt
+def test_a_new_day_counts_while_era_is_down(server, st, tmp_path, monkeypatch):  # noqa: F811
+    tt = TripleTrail(server, "prod")
+    tt.update("DROP ALL")
+    tt.update(DATA)
+    st.set_dataset("prod", G1, kind="provider", status="loaded", fingerprint="1")
+    validity.refresh(tt, st, "prod", tmp_path, NOW)
+
+    class NewYear(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2027, 1, 1, 0, 5, tzinfo=UTC)
+
+    def down(env):
+        raise httpx.ConnectError("ERA down")
+    monkeypatch.setattr(validity, "datetime", NewYear)
+    monkeypatch.setattr(era, "list_graphs", down)
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
+    with pytest.raises(httpx.ConnectError):
+        ing.sync(Env())
+    assert _graph(tt) == {"http://ex/now": NO_LONGER, "http://ex/old": NO_LONGER}
