@@ -29,4 +29,13 @@ shape:shared
         atlas:colorBy 31 ;
         rdfs:label "Infrastructure manager" ;
         sh:order 2 ;
+    ] ;
+    # Set by the worker for elements outside their era:validity period (worker/atlas/validity.py):
+    # atlas:NotValidYet or atlas:NoLongerValid. No value: valid today, or no period given. The app
+    # shows what is valid today unless asked for the rest; without this facet it shows everything.
+    sh:property [
+        sh:path atlas:validity ;
+        atlas:facet "validity" ;
+        rdfs:label "Validity" ;
+        sh:order 3 ;
     ] .

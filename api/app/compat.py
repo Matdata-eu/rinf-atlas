@@ -17,6 +17,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from .query import Validity
+
 OK, UNKNOWN, FAIL = 0, 1, 2
 STATUS = {OK: "green", UNKNOWN: "yellow", FAIL: "red"}
 RESULT = {OK: "ok", UNKNOWN: "unknown", FAIL: "fail"}
@@ -50,6 +52,8 @@ class CompatRequest(BaseModel):
     profile: dict[str, Any] = Field(default_factory=dict)
     # instead of a profile: a train, combined into one (see combine)
     train: Train | None = None
+    # the sections of line to give a status (app2/validity2.py)
+    validity: Validity = "today"
 
 
 class CombineRequest(BaseModel):

@@ -1,5 +1,5 @@
 // Tiny observable store (the URL hash is read and written by url.ts).
-import type { FilterValue, Meta, ProfileSpec, QueryState, Theme, VehicleValues } from './api';
+import type { FilterValue, Meta, ProfileSpec, QueryState, Theme, Validity, VehicleValues } from './api';
 
 export type DetailTab = 'properties' | 'describe' | 'graph';
 export type SideTab = 'filters' | 'results';
@@ -19,6 +19,8 @@ export interface AppState {
   /** Provider graph IRIs (datasets) to restrict to; empty = all. */
   graphs: string[];
   q: string;
+  /** What counts by its validity period: the map, counts, results, routes, exports and vehicle check. */
+  validity: Validity;
   limitToView: boolean;
   bbox: [number, number, number, number] | null; // current map bounds (only used when limitToView)
   view: MapView;
@@ -73,7 +75,7 @@ class Store {
 }
 
 export const store = new Store({
-  env: '', classes: [], filters: {}, graphs: [], q: '', limitToView: false, bbox: null,
+  env: '', classes: [], filters: {}, graphs: [], q: '', validity: 'today', limitToView: false, bbox: null,
   view: EUROPE, selected: null, detailTab: 'properties', describe: null, orm: false, layers: [], qa: false, allZoom: [], sideTab: 'filters', vehicleOpen: false,
   colorBy: null, colorHidden: [], profileOpen: false, profile: null, profileRows: null, vehicle: null, lens: null, meta: null, theme: null,
 });
@@ -90,7 +92,7 @@ export const changed = (s: AppState, prev: AppState, ...keys: (keyof AppState)[]
 
 /** The API query state derived from the app state. */
 export function queryState(s: AppState = store.get(), withBbox = true): QueryState {
-  const qs: QueryState = { env: s.env, classes: s.classes, filters: s.filters };
+  const qs: QueryState = { env: s.env, classes: s.classes, filters: s.filters, validity: s.validity };
   if (s.graphs.length) qs.graphs = s.graphs;
   if (s.q.trim()) qs.q = s.q.trim();
   if (withBbox && s.limitToView && s.bbox) qs.bbox = s.bbox;

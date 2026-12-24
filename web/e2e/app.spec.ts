@@ -1,7 +1,8 @@
 import { classes, expect, openApp, resultCount, test } from './fixtures';
 
 test('loads with every indexed class and its count', async ({ page, errors: _ }) => {
-  await openApp(page);
+  // the API counts every element; the app shows what is valid today unless asked (validity.spec.ts)
+  await openApp(page, 'val=all');
   const all = await classes(page);
   expect(all.length).toBeGreaterThan(0);
   for (const c of all) {

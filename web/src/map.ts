@@ -376,7 +376,7 @@ export function initMap(container: HTMLElement) {
     if (changed(s, prev, 'qa')) for (const id of QA_LAYERS) setLayout(id, 'visibility', s.qa ? 'visible' : 'none');
     // `meta` too: the tile URL lists the environment's classes, known only once its meta is in
     // (after a switch of environment the tiles otherwise kept asking without them).
-    if (changed(s, prev, 'env', 'meta', 'classes', 'filters', 'graphs', 'colorBy', 'allZoom')) refreshData();
+    if (changed(s, prev, 'env', 'meta', 'classes', 'filters', 'validity', 'graphs', 'colorBy', 'allZoom')) refreshData();
     else if (changed(s, prev, 'q')) refreshDataSoon();
     if (changed(s, prev, 'q') && !isApplyingUrl()) void zoomToSearch(s); // a link or Back keeps its own view
   });
@@ -468,7 +468,8 @@ function wireInteraction(container: HTMLElement) {
   const withLabels = async (fs: MapGeoJSONFeature[], pt: maplibregl.Point, signal?: AbortSignal) => {
     const env = store.get().env;
     if (!env || !api.isTripleTrail(env)) return fs;
-    if (labelsEnv !== env) { labels.clear(); labelsEnv = env; }
+    const { validity } = store.get(); // says whether the names carry their period
+    if (labelsEnv !== `${env}|${validity}`) { labels.clear(); labelsEnv = `${env}|${validity}`; }
     const missing = fs.filter((f) => f.properties.iri && f.properties.label == null && !labels.has(String(f.properties.iri)));
     if (missing.length) {
       // The box of the drawn geometries (as cut to their tiles): it meets every one of them.
@@ -484,7 +485,7 @@ function wireInteraction(container: HTMLElement) {
       };
       for (const f of missing) if ('coordinates' in f.geometry) grow(f.geometry.coordinates);
       const cols = [...new Set(missing.map((f) => String(f.properties.class)))];
-      const got = await api.labelsIn(env, cols, box, signal).catch((e) => {
+      const got = await api.labelsIn(env, cols, box, validity, signal).catch((e) => {
         if (signal?.aborted && !(signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError')) throw e;
         return new Map<string, string>(); // failed or timed out: label from the IRIs below
       });

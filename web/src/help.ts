@@ -41,6 +41,7 @@ export function openHelp() {
           [b('Classes'), ': tick the kinds of infrastructure to show. The number is how many match the current filters.'],
           ['The filter button next to a class opens filters on that class’s own properties.'],
           [b('Filters for every class'), ' (country, infrastructure manager…) apply to everything. Values with 0 matches are greyed out.'],
+          [b('Show'), ' under the search is ', b('Valid today'), ': the map, counts, results, routes, exports and vehicle check leave out what is not valid yet or no longer valid. Pick another option to see it.'],
           ['Active filters appear as chips at the top; click a chip’s × to remove it.'],
           [b('Limit to map view'), ' restricts counts and results to what is on screen.']),
         section('Views', false,

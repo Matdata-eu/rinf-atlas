@@ -16,6 +16,7 @@ from app.query import QueryState, Range, split_key
 from fastapi import APIRouter, HTTPException
 
 from . import main as m
+from . import validity2
 
 router = APIRouter()
 
@@ -44,6 +45,7 @@ def tt_params(st: QueryState, classes: list[str], skip: str | None = None) -> li
         for v in f:
             v = QA_OUT.get(v, v) if key == "quality" else v
             p.append((tk, "true" if v is True else "false" if v is False else str(v)))
+    p += validity2.params(st.validity, m.defs(st.env))
     p += [("graph", g) for g in st.graphs]
     if st.q:
         p.append(("q", st.q))

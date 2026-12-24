@@ -1,9 +1,13 @@
 """The query state of the web app (classes, filters, search, datasets), shared by the api's routes."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+# Elements by their era:validity period (app2/validity2.py): valid today or without a period, not
+# valid yet, no longer valid, or every one.
+Validity = Literal["today", "not_yet", "no_longer", "all"]
 
 
 class Range(BaseModel):
@@ -28,6 +32,7 @@ class QueryState(BaseModel):
     bbox: list[float] | None = None
     # Restrict to features from these provider graphs (the UI's "show dataset on map").
     graphs: list[str] = Field(default_factory=list)
+    validity: Validity = "today"
     # Optional: only compute these facets (default: shared + selected classes' facets).
     facets: list[str] | None = None
     # Tiles only: classes drawn at every zoom, below their own min_zoom.

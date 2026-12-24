@@ -80,13 +80,21 @@ def client(tmp_path_factory):
     _update(base, "atlas", f"""PREFIX atlas: <{ATLAS}> INSERT DATA {{
   <urn:atlas:prod:dataset:x> a <http://www.w3.org/ns/dcat#Dataset> ; atlas:env "prod" ; atlas:graph <{G}> ;
      atlas:kind "provider" ; atlas:status "loaded" ; atlas:provider "CFL" ; atlas:fingerprint "a|b|1" .
-  <urn:atlas:prod:setting:d> a atlas:Setting ; atlas:env "prod" ; atlas:key "defs" ; atlas:value {json.dumps(json.dumps(DEFS))} . }}""")
+  <urn:atlas:prod:setting:d> a atlas:Setting ; atlas:env "prod" ; atlas:key "defs" ; atlas:value {json.dumps(json.dumps(DEFS))} .
+  <urn:atlas:prod:setting:v> a atlas:Setting ; atlas:env "prod" ; atlas:key "validity" ;
+     atlas:value {json.dumps(json.dumps({"date": "2026-12-24", "version": "x", "not_yet": 2, "no_longer": 1}))} . }}""")
     _update(base, "prod", f"""INSERT DATA {{ GRAPH <{G}> {{
   {_op("A", 6.0)} {_op("B", 6.1)} {_op("C", 6.2)}
   {_sol("S1", "A", "B", 2.5, 6.0, 6.1)} {_sol("S2", "B", "C", 3, 6.1, 6.2)}
   <http://ex/T1> a <{ERA}RunningTrack> ; <{ERA}isPartOf> <http://ex/S1> ; <{ERA}maximumPermittedSpeed> 100 .
   <http://ex/S2> <{ERA}hasPart> <http://ex/T2> .
   <http://ex/T2> a <{ERA}RunningTrack> ; <{ERA}maximumPermittedSpeed> 80 . }}
+  GRAPH <{G}> {{ <http://ex/D> a <{ERA}OperationalPoint> . {_sol("S3", "B", "D", 4, 6.1, 6.3)}
+  <http://ex/D> <http://www.w3.org/2000/01/rdf-schema#label> "D (from 2999-01-01)" ; <{ERA}validity> <http://ex/v> .
+  <http://ex/v> <http://www.w3.org/2006/time#hasBeginning> [ <http://www.w3.org/2006/time#inXSDDate> "2999-01-01" ] .
+  <http://ex/T3> a <{ERA}RunningTrack> ; <{ERA}isPartOf> <http://ex/S1> ; <{ERA}maximumPermittedSpeed> 40 . }}
+  GRAPH <urn:atlas:validity> {{ <http://ex/S3> <{ATLAS}validity> <{ATLAS}NotValidYet> .
+    <http://ex/D> <{ATLAS}validity> <{ATLAS}NotValidYet> . <http://ex/T3> <{ATLAS}validity> <{ATLAS}NoLongerValid> }}
   GRAPH <urn:atlas:quality:{G}> {{ <http://ex/S2> a <http://www.w3.org/ns/shacl#ValidationResult> }} }}""")
     mp = pytest.MonkeyPatch()
     mp.setenv("ATLAS_TRIPLETRAIL_URL", base)
@@ -133,6 +141,31 @@ def test_profile_route_and_sections(client):
     assert r["sections"][0]["graph_iri"] == G
     assert client.post("/api/profile", json={"env": "prod"}).status_code == 400
     assert client.post("/api/profile", json={"env": "prod", "from": "http://ex/A", "to": "http://ex/none"}).status_code == 404
+
+
+def test_only_what_is_valid_today_unless_asked(client):
+    # S3 and D are not valid yet, T3 (a track of S1) no longer is: rinf-atlas#272
+    def sections(**kw):
+        return [s["iri"][-2:] for s in client.post("/api/profile", json={"env": "prod", "line": "L1", **kw}).json()["sections"]]
+    assert sections() == ["S1", "S2"]
+    assert sections(validity="not_yet") == ["S3"]
+    assert sorted(sections(validity="all")) == ["S1", "S2", "S3"]
+    lines = {v: [x["sections"] for x in client.get("/api/lines", params={"env": "prod", "q": "L1", "validity": v}).json()]
+             for v in ("today", "not_yet", "no_longer", "all")}
+    assert lines == {"today": [2], "not_yet": [1], "no_longer": [], "all": [3]}
+    route = {"env": "prod", "from": "http://ex/A", "to": "http://ex/D"}
+    r = client.post("/api/profile", json=route)
+    assert r.status_code == 404 and "D is not valid yet" in r.json()["detail"]
+    assert client.post("/api/profile", json={**route, "validity": "all"}).status_code == 200
+    assert client.get("/api/lines", params={"env": "prod", "validity": "nope"}).status_code == 422
+
+
+def test_the_validity_of_a_feature(client):
+    f = client.get("/api/feature", params={"env": "prod", "iri": "http://ex/D"}).json()
+    assert f["label"] == "D"
+    assert f["validity"] == {"status": "not_yet", "periods": [{"from": "2999-01-01", "until": None}]}
+    f = client.get("/api/feature", params={"env": "prod", "iri": "http://ex/A"}).json()
+    assert f["validity"] == {"status": "today", "periods": []}
 
 
 def test_no_extra_layers_configured(client):

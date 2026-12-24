@@ -268,7 +268,7 @@ async function recompute() {
   ctl = new AbortController();
   busy = true; resultErr = null; renderStatus();
   try {
-    result = await api.compat(env, checkInput(), ctl.signal);
+    result = await api.compat(env, checkInput(), store.get().validity, ctl.signal);
     busy = false;
     applyResult(result);
   } catch (e) {
@@ -1279,6 +1279,7 @@ export function initCompat(fromLink = false) {
   store.subscribe((s, prev) => {
     if (changed(s, prev, 'env') && s.env) { result = null; applyResult(null); updateSource(); loadRules(s.env); }
     if (changed(s, prev, 'vehicle') && !sameVehicle(s.vehicle, current())) adopt(s.vehicle); // Back / Forward, edited link
+    if (changed(s, prev, 'validity')) recomputeSoon();
     if (changed(s, prev, 'vehicleOpen')) applyPanel(true);
   });
   if (fromLink) adopt(store.get().vehicle); else publish();

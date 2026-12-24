@@ -180,9 +180,9 @@ function renderForm() {
 }
 
 const fetchLines = debounce(async () => {
-  const env = store.get().env;
+  const { env, validity } = store.get();
   try {
-    lineHits = await api.lines(env, lineInput.value.trim());
+    lineHits = await api.lines(env, lineInput.value.trim(), validity);
     lineList.replaceChildren(...lineHits.map((l) => h('option', { value: l.line },
       `${l.provider ?? ''} · ${l.sections} section${l.sections === 1 ? '' : 's'}${l.length_km ? ` · ${km1.format(l.length_km)} km` : ''}`)));
   } catch (e) { console.warn('lines', e); }
@@ -199,7 +199,7 @@ const opKey = (it: SearchItem, dup: boolean) => (dup ? `${it.label} (${it.id})` 
 const fetchOps = debounce(async (q: string) => {
   const s = store.get();
   try {
-    const r = await api.search({ env: s.env, classes: [OP_CLASS], filters: {}, q }, 12, 0);
+    const r = await api.search({ env: s.env, classes: [OP_CLASS], filters: {}, q, validity: s.validity }, 12, 0);
     opHits = r.items;
     const counts = new Map<string, number>();
     for (const it of opHits) counts.set(it.label, (counts.get(it.label) ?? 0) + 1);
@@ -283,7 +283,7 @@ async function load() {
   loading = true;
   renderStatus();
   try {
-    data = await api.profile(s.env, spec, s.profileRows, ctl.signal);
+    data = await api.profile(s.env, spec, s.profileRows, s.validity, ctl.signal);
     error = null;
   } catch (e) {
     if (isAbort(e)) return;
@@ -447,7 +447,7 @@ function renderStrip() {
   columns = [];
   hideTip();
   if (!data || !data.sections.length) {
-    const msg = error ? '' : data ? 'No sections found.' : emptyText();
+    const msg = error ? '' : data ? (store.get().validity === 'today' ? 'No sections found that are valid today.' : 'No sections found.') : emptyText();
     body.replaceChildren(h('p', { class: 'muted profile-empty' }, msg));
     return;
   }
@@ -808,7 +808,7 @@ export function initProfile(fromLink = false) {
     // A line or route opened from a link keeps the link's map view (no zoom to it).
     if (changed(s, prev, 'profile') && isApplyingUrl()) fittedFor = fitKey(s.profile);
     if (changed(s, prev, 'profile', 'profileOpen', 'env')) { renderForm(); loadSoon(); }
-    else if (changed(s, prev, 'profileRows') && s.profileOpen) loadSoon();
+    else if (changed(s, prev, 'profileRows', 'validity') && s.profileOpen) loadSoon();
     else if (changed(s, prev, 'meta') && s.profileOpen && !data) loadSoon();
   });
   applyOpen();

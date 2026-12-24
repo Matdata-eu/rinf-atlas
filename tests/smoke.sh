@@ -18,7 +18,7 @@ curl -fsS "$BASE/api/health" >/dev/null || fail "API not healthy"
 
 # ERA's SHACL shapes first (like a vocabulary graph), so loading the sample validates it.
 gunzip -c "$here/fixtures/era-shacl.nt.gz" > "$here/fixtures/era-shacl.nt"
-gunzip -c "$here/fixtures/lu-sample.nt.gz" | cat - "$here/fixtures/gc-op.nt" "$here/fixtures/kp-nogeom.nt" > "$here/fixtures/lu-sample.nt"
+gunzip -c "$here/fixtures/lu-sample.nt.gz" | cat - "$here/fixtures/gc-op.nt" "$here/fixtures/kp-nogeom.nt" "$here/fixtures/op-future.nt" > "$here/fixtures/lu-sample.nt"
 trap 'rm -f "$here/fixtures/era-shacl.nt" "$here/fixtures/lu-sample.nt"' EXIT
 load() { "${compose[@]}" run --rm --no-deps -T -v "$here/fixtures:/fixtures:ro" worker atlas load-file --env prod "$@"; }
 echo "loading ERA SHACL shapes"
@@ -50,7 +50,11 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/tt/prod/tiles/featu
 echo "checking exports"
 state=$(python3 -c "import base64,json; print(base64.urlsafe_b64encode(json.dumps({'env':'prod','classes':['operational-point']}).encode()).decode().rstrip('='))")
 rows=$(curl -fsS "$BASE/api/export?state=$state&format=csv" | tail -n +2 | wc -l)
-[ "$rows" = "$ops" ] || fail "the quick export has $rows rows for $ops operational points"
+later=$(curl -fsS -G "$BASE/tt/prod/tiles/features" -d collection=operational-point -d limit=1 \
+  --data-urlencode "validity=https://rinf-atlas.matdata.eu/ns#NotValidYet" | json "d['total']")
+[ "$later" = 1 ] || fail "$later operational points are not valid yet, the sample has 1"
+valid=$(curl -fsS "$BASE/tt/prod/tiles/features?collection=operational-point&validity.missing=true&limit=1" | json "d['total']")
+[ "$rows" = "$valid" ] && [ "$rows" -lt "$ops" ] || fail "the quick export has $rows rows for $valid operational points valid today"
 eid=$(curl -fsS -X POST "$BASE/api/exports" -H 'Content-Type: application/json' \
   -d '{"state":{"env":"prod","classes":["operational-point"]},"format":"geojson"}' | json "d['id']")
 "${compose[@]}" run --rm --no-deps -T worker atlas exports

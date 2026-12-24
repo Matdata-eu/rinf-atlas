@@ -1,5 +1,5 @@
 // Left panel: class list, facets, active filter chips.
-import { api, isAbort, type FacetMeta, type FacetResult, type FacetsResponse, type FilterValue, type RangeFilter, type TermCount, type TermValue } from './api';
+import { api, isAbort, type FacetMeta, type FacetResult, type FacetsResponse, type FilterValue, type RangeFilter, type TermCount, type TermValue, type Validity } from './api';
 import { datasetLabel } from './datasets';
 import { changed, debounce, fmt, h, isFilterEmpty, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
 import { PALETTE_ICON, setColorBy } from './thematic';
@@ -11,6 +11,13 @@ const facetsEl = document.getElementById('facets') as HTMLDivElement;
 const viewFacetsEl = document.getElementById('view-facets') as HTMLDivElement;
 const chipsEl = document.getElementById('chips') as HTMLDivElement;
 const limitView = document.getElementById('limit-view') as HTMLInputElement;
+const validityRow = document.getElementById('validity-row') as HTMLLabelElement;
+const validitySel = document.getElementById('validity') as HTMLSelectElement;
+
+/** By validity period: what the map, counts, results, routes, exports and vehicle check use. */
+const VALIDITY: Record<Validity, string> = {
+  today: 'Valid today', not_yet: 'Not valid yet', no_longer: 'No longer valid', all: 'Everything',
+};
 
 let data: FacetsResponse | null = null;
 /** facet key -> value -> label, so chips can show labels for values not in the current response. */
@@ -112,7 +119,19 @@ function normaliseValues(r: Exclude<FacetResult, { kind: 'range' }>): TermCount[
 }
 
 // ---------- rendering ----------
+function renderValidity() {
+  const { meta, validity } = store.get();
+  const v = meta?.validity;
+  validityRow.hidden = !v; // nothing to choose before the worker has looked at the periods
+  if (!v) return;
+  validitySel.replaceChildren(...(Object.keys(VALIDITY) as Validity[]).map((k) =>
+    h('option', { value: k }, VALIDITY[k] + (k === 'not_yet' || k === 'no_longer' ? ` (${fmt.format(v[k])})` : ''))));
+  validitySel.value = validity;
+  validityRow.title = `By the validity period in RINF, on ${v.date}. Elements without one count as valid.`;
+}
+
 function render() {
+  renderValidity();
   renderClasses();
   renderFacets();
   renderChips();
@@ -360,6 +379,9 @@ function renderChips() {
   for (const g of s.graphs) {
     chips.push(chip(`Dataset: ${datasetLabel(g)}`, g, () => store.set({ graphs: store.get().graphs.filter((x) => x !== g) })));
   }
+  if (s.validity !== 'today' && s.meta?.validity) {
+    chips.push(chip(VALIDITY[s.validity], 'validity', () => store.set({ validity: 'today' })));
+  }
   for (const c of s.classes) {
     const cm = s.meta?.classes.find((x) => x.class === c);
     chips.push(chip(cm?.label ?? c, 'class', () => toggleClass(c)));
@@ -381,21 +403,22 @@ function renderChips() {
     }
   }
   if (chips.length > 1) {
-    chips.push(h('button', { class: 'link small clear-all', onclick: () => store.set({ classes: [], filters: {}, graphs: [], q: '' }) }, 'Clear all'));
+    chips.push(h('button', { class: 'link small clear-all', onclick: () => store.set({ classes: [], filters: {}, graphs: [], q: '', validity: 'today' }) }, 'Clear all'));
   }
   chipsEl.replaceChildren(...chips);
   chipsEl.hidden = chips.length === 0;
 }
 
 export function initFacets() {
+  validitySel.addEventListener('change', () => store.set({ validity: validitySel.value as Validity }));
   limitView.addEventListener('change', () => store.set({ limitToView: limitView.checked }));
   store.subscribe((s, prev) => {
     limitView.checked = s.limitToView;
     if (changed(s, prev, 'env')) { data = null; blocks.clear(); rows.clear(); labelCache.clear(); openClasses.clear(); }
     if (changed(s, prev, 'meta')) rows.clear(); // class colours, labels and facet lists may differ
-    if (changed(s, prev, 'meta', 'classes', 'filters', 'graphs', 'q', 'colorBy', 'lens')) render(); // instant feedback, counts follow
+    if (changed(s, prev, 'meta', 'classes', 'filters', 'validity', 'graphs', 'q', 'colorBy', 'lens')) render(); // instant feedback, counts follow
     else if (s.view.zoom !== prev.view.zoom || changed(s, prev, 'allZoom')) renderClasses(); // min_zoom hints
-    if (changed(s, prev, 'meta', 'classes', 'filters', 'graphs', 'q', 'limitToView', 'lens') || (s.limitToView && changed(s, prev, 'bbox'))) loadSoon();
+    if (changed(s, prev, 'meta', 'classes', 'filters', 'validity', 'graphs', 'q', 'limitToView', 'lens') || (s.limitToView && changed(s, prev, 'bbox'))) loadSoon();
   });
   limitView.checked = store.get().limitToView;
 }

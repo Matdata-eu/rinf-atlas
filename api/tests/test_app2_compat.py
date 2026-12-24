@@ -748,3 +748,22 @@ def test_the_freight_length_does_not_concern_a_passenger_train():
     # the service is entered for the whole train
     train = cx.Train.model_validate({"vehicles": [{"values": {"trainLength": 300}}], "values": {"service": [p]}})
     assert cx.combine(list(rules.values()), train)[0]["service"] == [p]
+
+
+def test_only_what_is_valid_today_is_checked(client, monkeypatch):
+    """rinf-atlas#272: S2 is not valid yet and T1 (a track of S1) no longer is."""
+    from app2 import compat2
+    outside = {"http://ex/S2": "not_yet", "http://ex/T1": "no_longer"}
+    monkeypatch.setattr(compat2.validity2, "outside", lambda env: outside)
+    ix = compat2._build("prod", "outside")
+    monkeypatch.setattr(compat2, "index", lambda env: ix)
+
+    def sections(**kw):
+        j = client.post("/api/compatibility", json={"env": "prod", "profile": {"wheelSetGauge": [STD]}, **kw}).json()
+        return sorted(s for c in ("green", "yellow", "orange", "red") for s in j[c])
+    assert sections() == ["http://ex/S1", "http://ex/S3"]
+    assert sections(validity="not_yet") == ["http://ex/S2"]
+    assert sections(validity="all") == ["http://ex/S1", "http://ex/S2", "http://ex/S3"]
+    assert ix.tracks_of["http://ex/S1"] == [("running-track", "http://ex/T2")]
+    # T3 has no period of its own, so it counts for S2 whatever S2's period is
+    assert [t for _, t in ix.tracks_of["http://ex/S2"]] == ["http://ex/T3"]

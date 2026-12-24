@@ -498,7 +498,7 @@ export function initThematic(mapWrap: HTMLElement) {
   store.subscribe((s, prev) => {
     if (changed(s, prev, 'colorBy')) { focusKey = null; showOthers = false; if (!s.colorBy) { ctl?.abort(); loading = false; error = null; } }
     if (changed(s, prev, 'colorBy', 'meta', 'theme')) renderControl();
-    if (changed(s, prev, 'env', 'meta', 'colorBy', 'classes', 'filters', 'graphs', 'q', 'limitToView') || (s.colorBy && s.limitToView && changed(s, prev, 'bbox'))) {
+    if (changed(s, prev, 'env', 'meta', 'colorBy', 'classes', 'filters', 'validity', 'graphs', 'q', 'limitToView') || (s.colorBy && s.limitToView && changed(s, prev, 'bbox'))) {
       if (s.colorBy) loadSoon(); else if (s.theme) store.set({ theme: null });
     }
     if (changed(s, prev, 'colorBy', 'theme', 'colorHidden', 'classes', 'allZoom') || (s.colorBy && s.view.zoom !== prev.view.zoom)) renderLegend();

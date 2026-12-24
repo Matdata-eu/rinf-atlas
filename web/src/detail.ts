@@ -117,6 +117,12 @@ function kicker(): HTMLElement {
     cls?.label ?? feature?.classes.map(shortIri).join(', ') ?? '');
 }
 
+const VALIDITY_WORDS = { today: '', not_yet: 'Not valid yet', no_longer: 'No longer valid' };
+
+/** "From 2027-01-01", "Until 2025-06-30", "2020-01-01 to 2025-06-30". */
+const periodText = (p: { from: string | null; until: string | null }) =>
+  p.from && p.until ? `${p.from} to ${p.until}` : p.from ? `From ${p.from}` : `Until ${p.until}`;
+
 function render() {
   const s = store.get();
   if (!s.selected) return;
@@ -129,6 +135,8 @@ function render() {
       h('div', { class: 'detail-title' },
         kicker(),
         h('h2', {}, title),
+        feature?.validity && feature.validity.status !== 'today'
+          ? h('div', { class: 'validity-badge' }, VALIDITY_WORDS[feature.validity.status]) : null,
         h('div', { class: 'iri-line' },
           h('a', { class: 'iri', href: s.selected, target: '_blank', rel: 'noopener', title: 'Open IRI' }, s.selected),
           copyIriButton(s.selected))),
@@ -209,6 +217,8 @@ function renderProperties(body: HTMLElement) {
       h('h3', {}, 'Every property')) : '',
     h('table', { class: 'kv' }, h('tbody', {},
       ...rows,
+      f.validity?.periods.length
+        ? h('tr', {}, h('th', {}, 'Valid'), h('td', {}, ...f.validity.periods.map((p) => h('div', {}, periodText(p))))) : null,
       h('tr', {}, h('th', {}, 'Graph'), h('td', {}, h('code', { class: 'small' }, f.graph_iri))))),
     h('div', { class: 'row-actions' },
       f.geometry ? h('button', { class: 'btn', onclick: () => fitGeometry(f.geometry!) }, 'Zoom to feature') : null,
