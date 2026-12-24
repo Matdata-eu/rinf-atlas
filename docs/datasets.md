@@ -116,7 +116,8 @@ and when the worker last checked for new datasets.
 
 RINF elements have a validity period (`era:validity`). DB InfraGO's dataset, for
 example, holds its whole network twice around a change of year. Atlas shows what
-is valid today by default, so after every pass the worker compares the periods
+is valid today by default, so in every pass (first of all, and again after the
+datasets) the worker compares the periods
 with the current day (UTC), when the day or a dataset changed, and writes the
 elements outside them into the named graph `urn:atlas:validity`
 (`atlas:NotValidYet` or `atlas:NoLongerValid`). An end date is the last valid
