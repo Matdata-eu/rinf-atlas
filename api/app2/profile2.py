@@ -22,10 +22,12 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
 from app import profile as pf
+from app.query import Validity
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import main as m
+from . import validity2
 
 router = APIRouter()
 log = logging.getLogger("atlas.api2.profile")
@@ -106,7 +108,7 @@ def labels(env: str, iris: set[str]) -> dict[str, str]:
         q = f"""SELECT ?s ?l WHERE {{ {_values_block('s', chunk)} ?s <{m.RDFS_LABEL}>|<{m.SKOS_PREF}> ?l
   FILTER(lang(?l) = 'en' || lang(?l) = '') }}"""
         for r in m.select(env, q):
-            out.setdefault(r["s"]["value"], r["l"]["value"])
+            out.setdefault(r["s"]["value"], validity2.strip_period(r["l"]["value"]))
     return out
 
 
@@ -282,12 +284,13 @@ def _class_iri(d: dict, cls: str) -> str:
     return c["class_iri"]
 
 
-def sections_of_line(env: str, d: dict, line: str) -> list[str]:
-    return line_sections(env, d).get(line, [])
+def sections_of_line(env: str, d: dict, line: str, scope: Validity = "today") -> list[str]:
+    out = validity2.outside(env)
+    return [s for s in line_sections(env, d).get(line, []) if validity2.in_scope(out, s, scope)]
 
 
 def line_sections(env: str, d: dict) -> dict[str, list[str]]:
-    """{national line id: [section IRIs]} of the environment, read in one go and kept until the
+    """{national line id: [section IRIs]} (of any validity) of the environment, read in one go and kept until the
     data changes: asking TripleTrail for one line's sections took 1 to 5 s on a cold store."""
     f = _facet(d, LINE_KEY, [SECTION_CLASS])
     if not f:
@@ -328,8 +331,8 @@ def warm() -> None:
     threading.Thread(target=loop, name="profile-lines-warm", daemon=True).start()
 
 
-def route_edges(env: str, d: dict) -> list[pf.Edge]:
-    """Every section of the environment as a graph edge, cached until the data changes."""
+def route_edges(env: str, d: dict, scope: Validity = "today") -> list[pf.Edge]:
+    """Every section of the environment in the scope as a graph edge, cached until the data changes."""
     def load():
         fs, fe, fl = (_facet(d, k, [SECTION_CLASS]) for k in ("opStart", "opEnd", LENGTH_KEY))
         if not fs or not fe:
@@ -337,12 +340,13 @@ def route_edges(env: str, d: dict) -> list[pf.Edge]:
         length = f"OPTIONAL {{ ?f {fl['path']} ?len }}" if fl else ""
         rows = m.select(env, f"""SELECT ?f (SAMPLE(?a) AS ?sa) (SAMPLE(?b) AS ?sb) (MAX(?len) AS ?l) WHERE {{
   ?f a <{_class_iri(d, SECTION_CLASS)}> ; {fs['path']} ?a ; {fe['path']} ?b . {length} }} GROUP BY ?f""")
-        edges = []
+        edges, out = [], validity2.outside(env)
         for r in rows:
             ln = _num(m._typed(r["l"])) if r.get("l") else None
-            edges.append(pf.Edge(r["f"]["value"], r["sa"]["value"], r["sb"]["value"], ln or 1.0))
+            if validity2.in_scope(out, r["f"]["value"], scope):
+                edges.append(pf.Edge(r["f"]["value"], r["sa"]["value"], r["sb"]["value"], ln or 1.0))
         return edges
-    return m.cached(("route-edges", env, data_version(env)), 3600, load)
+    return m.cached(("route-edges", env, scope, data_version(env)), 3600, load)
 
 
 def tracks_of(env: str, d: dict, section_iris: list[str], keys: list[str]) -> dict[str, list[dict]]:
@@ -361,8 +365,11 @@ def tracks_of(env: str, d: dict, section_iris: list[str], keys: list[str]) -> di
         for chunk in _chunks(section_iris):
             queries.append(f"""{PREFIX_SPARQL}SELECT DISTINCT ?s ?t WHERE {{ {_values_block('s', chunk)}
   ?t a <{c['class_iri']}> ; {path} ?s }}""")
+    out_of = validity2.outside(env)
     for rows in _together(*[(lambda q=q: m.select(env, q)) for q in queries]):
         for r in rows:
+            if not validity2.belongs(out_of, r["t"]["value"], r["s"]["value"]):
+                continue
             found[r["s"]["value"]].add(r["t"]["value"])
     all_tracks = sorted({t for ts in found.values() for t in ts})
     facets = [_facet(d, k, track_classes) for k in keys + [DIRECTION_KEY]]
@@ -375,13 +382,15 @@ def tracks_of(env: str, d: dict, section_iris: list[str], keys: list[str]) -> di
 
 # ---------- endpoints ----------
 def data_version(env: str) -> str:
-    """The loaded data of an environment: its datasets' fingerprints (a cache key)."""
+    """The loaded data of an environment: its datasets' fingerprints, and which
+    elements are not valid today (a cache key)."""
     return m.cached(("data-version", env), 10, lambda: "|".join(
-        sorted(f"{x['graph']}={x.get('fingerprint')}" for x in m.datasets_of(env))))
+        [*sorted(f"{x['graph']}={x.get('fingerprint')}" for x in m.datasets_of(env)), validity2.version(env)]))
 
 
-def all_lines(env: str, d: dict) -> list[dict]:
-    """Every national line of the environment, per dataset, cached until the data changes."""
+def all_lines(env: str, d: dict, scope: Validity = "today") -> list[dict]:
+    """Every national line of the environment, per dataset, with its sections in the scope;
+    cached until the data changes."""
     f = _facet(d, LINE_KEY, [SECTION_CLASS])
     if not f:
         return []
@@ -389,23 +398,33 @@ def all_lines(env: str, d: dict) -> list[dict]:
     def load():
         fl = _facet(d, LENGTH_KEY, [SECTION_CLASS])
         length = f"OPTIONAL {{ ?f {fl['path']} ?len }}" if fl else ""
-        rows = m.select(env, f"""SELECT ?v ?g (COUNT(DISTINCT ?f) AS ?n) (SUM(?len) AS ?km) WHERE {{
+        # per validity too: the worker's graph gives the sections that are not valid today one
+        rows = m.select(env, f"""SELECT ?v ?g ?s (COUNT(DISTINCT ?f) AS ?n) (SUM(?len) AS ?km) WHERE {{
   GRAPH ?g {{ ?f a <{_class_iri(d, SECTION_CLASS)}> ; {f['path']} ?v }} {m.NOT_REPORTS} {length}
-}} GROUP BY ?v ?g""")
+  OPTIONAL {{ ?f <{validity2.PROPERTY}> ?s }}
+}} GROUP BY ?v ?g ?s""")
         providers = {x["graph"]: x.get("provider") for x in m.datasets_of(env)}
-        return [{"line": r["v"]["value"], "graph_iri": r["g"]["value"], "provider": providers.get(r["g"]["value"]),
-                 "sections": int(r["n"]["value"]),
-                 "length_km": round(float(r["km"]["value"]), 3) if r.get("km") else None} for r in rows]
-    return m.cached(("lines", env, data_version(env), f["path"]), 3600, load)
+        out: dict[tuple[str, str], dict] = {}
+        for r in rows:
+            if scope not in ("all", validity2.SCOPE_OF.get(r["s"]["value"], "today") if r.get("s") else "today"):
+                continue
+            g = r["g"]["value"]
+            x = out.setdefault((r["v"]["value"], g), {"line": r["v"]["value"], "graph_iri": g,
+                                                      "provider": providers.get(g), "sections": 0, "length_km": None})
+            x["sections"] += int(r["n"]["value"])
+            if r.get("km"):
+                x["length_km"] = round((x["length_km"] or 0) + float(r["km"]["value"]), 3)
+        return list(out.values())
+    return m.cached(("lines", env, scope, data_version(env), f["path"]), 3600, load)
 
 
 @router.get("/api/lines")
-def lines(env: str, q: str = "", limit: int = Query(20, ge=1, le=100)):
+def lines(env: str, q: str = "", limit: int = Query(20, ge=1, le=100), validity: Validity = "today"):
     """National lines whose id contains q, with the dataset they belong to (from all_lines,
     so a keystroke does not scan every section again)."""
     m._env(env)
     ql = q.strip().lower()
-    out = [x for x in all_lines(env, m.defs(env)) if ql in x["line"].lower()]
+    out = [x for x in all_lines(env, m.defs(env), validity) if ql in x["line"].lower()]
     out.sort(key=lambda x: (x["line"].lower() != ql, not x["line"].lower().startswith(ql), len(x["line"]),
                             x["line"], x["provider"] or ""))
     return out[:limit]
@@ -422,6 +441,8 @@ class ProfileRequest(BaseModel):
     via: list[str] = Field(default_factory=list)
     params: list[str] | None = None
     reverse: bool = False
+    # The sections a line or a route is made of (a list of sections is taken as it is).
+    validity: Validity = "today"
 
 
 @router.post("/api/profile")
@@ -448,7 +469,7 @@ def profile(req: ProfileRequest):
     line_info = None
     missing: list[str] = []
     if req.line:
-        rows = sections(env, d, sections_of_line(env, d, req.line), extra)
+        rows = sections(env, d, sections_of_line(env, d, req.line, req.validity), extra)
         per_graph: dict[str, int] = defaultdict(int)
         for r in rows.values():
             per_graph[r["graph_iri"]] += 1
@@ -464,8 +485,13 @@ def profile(req: ProfileRequest):
         missing = [s for s in req.sections if s not in rows]
         mode = "sections"
     elif req.from_ and req.to:
-        steps = pf.route(route_edges(env, d), [req.from_, *req.via, req.to])
+        steps = pf.route(route_edges(env, d, req.validity), [req.from_, *req.via, req.to])
         if steps is None:
+            out = validity2.outside(env)
+            for op in (req.from_, *req.via, req.to):
+                if not validity2.in_scope(out, op, req.validity) and op in out:
+                    raise HTTPException(404, f"no route: {labels(env, {op}).get(op) or m._local(op)} is "
+                                             f"{validity2.WORDS[out[op]]}")
             raise HTTPException(404, "no connected sections of line between these operational points")
         rows = sections(env, d, [s.edge.key for s in steps], extra)
         mode = "route"

@@ -35,6 +35,7 @@ Back / Forward, every parameter that is absent is reset to its default.
 | `f` | Facet filters, see [Filters](#filters) | none |
 | `q` | Search text | empty |
 | `ds` | Datasets (provider graph IRIs), `,` separated [items](#items) | all |
+| `val` | What counts by its validity period: `not_yet`, `no_longer` or `all` (everything) | what is valid today |
 | `v` | `1` = limit results to the map view | off |
 | `sel` | Selected feature IRI, an [item](#items) | none |
 | `tab` | Detail tab of the selected feature: `describe` or `graph` | `properties` |

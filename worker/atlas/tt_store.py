@@ -7,9 +7,11 @@ hidden from the map), with rinf-describe's shapes beside them for the describe p
 """
 from __future__ import annotations
 
+import csv
 import logging
 import subprocess
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
@@ -76,6 +78,18 @@ class TripleTrail:
                                     "Accept": "application/sparql-results+json"})
         r.raise_for_status()
         return r.json()["results"]["bindings"]
+
+    def select_csv(self, query: str) -> Iterator[list[str]]:
+        """The rows of a SPARQL SELECT as lists of strings ("" when unbound), streamed: for results
+        of 100,000s of rows, whose kinds of terms the caller knows."""
+        with self.http.stream("POST", f"{self.base}/{self.dataset}/query", content=query.encode(),
+                              headers={"Content-Type": "application/sparql-query", "Accept": "text/csv"}) as r:
+            if r.is_error:
+                r.read()
+            r.raise_for_status()
+            rows = csv.reader(r.iter_lines())
+            next(rows, None)
+            yield from rows
 
     def update(self, update: str) -> None:
         """A SPARQL update on the dataset."""

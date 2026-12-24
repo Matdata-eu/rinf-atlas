@@ -39,6 +39,7 @@ from pydantic import Field
 
 from . import main as m
 from . import profile2 as p2
+from . import validity2
 
 OP_CLASS = p2.OP_CLASS
 
@@ -123,6 +124,7 @@ class Index:
     linked: dict[str, dict[str, dict[str, list]]]  # linked class -> IRI -> facets
     tracks_of: dict[str, list[tuple[str, str]]]    # section IRI -> [(class, track IRI)]
     links_of: dict[str, dict[str, list[str]]]      # linked class -> track IRI -> [linked IRIs]
+    outside: dict[str, str] = field(default_factory=dict)  # features not valid today (validity2.outside)
     uses_section: bool = False                     # a track check reads its section's facets
     broader: set[str] = field(default_factory=set)  # classes with narrower classes (track > running track)
     loaded_s: float = 0.0
@@ -449,10 +451,11 @@ def _build(env: str, version: str) -> Index:
     steep = {fk for r in cdef["rules"] for fk in (r.get("braking") or {}).get("gradient_facets") or []}
     tf = _load_facets(env, d, cdef["track_classes"], track_keys, narrower, only, steep)
     track = {cls: {t: tf.get(t, _EMPTY) for t in _members(env, d, cls, narrower)} for cls in cdef["track_classes"]}
+    outside = validity2.outside(env)
     tracks_of: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for cls in cdef["track_classes"]:
         for t, s in _from_links(env, d, cls, sc, narrower):
-            if t in track[cls]:
+            if t in track[cls] and validity2.belongs(outside, t, s):
                 tracks_of[s].append((cls, t))
     section = _load_facets(env, d, [sc], section_keys, narrower, only) if section_keys else {}
     linked: dict[str, dict[str, dict[str, list]]] = {}
@@ -463,10 +466,10 @@ def _build(env: str, version: str) -> Index:
         linked[lc] = {x: lf.get(x, _EMPTY) for x in _members(env, d, lc, narrower)}
         lk: dict[str, list[str]] = defaultdict(list)
         for x, t in _from_links(env, d, lc, None, narrower):
-            if t in all_tracks and x in linked[lc]:
+            if t in all_tracks and x in linked[lc] and validity2.belongs(outside, x, t):
                 lk[t].append(x)
         links_of[lc] = dict(lk)
-    idx = Index(version, sections, track, section, linked, dict(tracks_of), links_of, uses_section=bool(section),
+    idx = Index(version, sections, track, section, linked, dict(tracks_of), links_of, outside, uses_section=bool(section),
                 broader={c["class"] for c in d["classes"] if narrower.get(c["class_iri"])})
     seen: dict[str, int] = {}
     for s, ts in idx.tracks_of.items():
@@ -485,7 +488,7 @@ def _build(env: str, version: str) -> Index:
     if p2._class(d, OP_CLASS):
         for cls in cdef["track_classes"]:
             for t, op in _from_links(env, d, cls, OP_CLASS, narrower):
-                if t in track[cls]:
+                if t in track[cls] and validity2.belongs(outside, t, op):
                     op_of[op].add((cls, t))
     for op, ts in op_of.items():
         ids = []
@@ -1120,21 +1123,24 @@ def code_lists(env: str, d: dict, cdef: dict) -> dict[str, list[str]]:
 
 
 def _distinct(idx: Index, cdef: dict, r: dict) -> list[tuple[dict, int]]:
-    """The facets dicts of the features a rule compares, each once with how many features share
+    """The facets dicts of the features valid today a rule compares, each once with how many share
     it (features with the same values share one dict), kept on the index per kind of feature."""
     kind = ("linked", r["linked_class"]) if r.get("linked_class") else ("track",) if r["applies_to"] == "track" else ("section",)
     hit = idx.distinct.get(kind)
     if hit is not None:
         return hit
     if r.get("linked_class"):
-        feats = idx.linked.get(r["linked_class"], {}).values()
+        feats = idx.linked.get(r["linked_class"], {})
     elif r["applies_to"] == "track":
         # each track once, also when it is indexed under a broader class too (running track, track)
-        feats = {iri: fs for cls in reversed(cdef["track_classes"]) for iri, fs in idx.track.get(cls, {}).items()}.values()
+        feats = {iri: fs for cls in reversed(cdef["track_classes"]) for iri, fs in idx.track.get(cls, {}).items()}
     else:
-        feats = [idx.section.get(s, _EMPTY) for s in idx.sections]
+        feats = {s: idx.section.get(s, _EMPTY) for s in idx.sections}
     by_id: dict[int, list] = {}
-    for fs in feats:  # every dict here lives in the index, so its id stays its own
+    for iri, fs in feats.items():
+        if iri in idx.outside:
+            continue
+        # every dict here lives in the index, so its id stays its own
         e = by_id.get(id(fs))
         if e is None:
             by_id[id(fs)] = [fs, 1]
@@ -1277,13 +1283,15 @@ def compatibility(req: cx.CompatRequest):
     profile, sources = _profile_of(cdef, req)
     checks, ignored = _compile(cdef, profile)
     idx = index(req.env)
-    ckey = json.dumps([req.env, idx.version, profile], sort_keys=True)
+    ckey = json.dumps([req.env, idx.version, req.validity, profile], sort_keys=True)
     hit = _results.get(ckey)
     if hit is None:
         ids: dict[str, list[str]] = {c: [] for c in COLOURS}
         # sections where only some tracks have the status, by the colour of their worst track
         some: dict[str, list[str]] = {c: [] for c in COLOURS}
         for s, (st, worst) in ranges(idx, checks).items():
+            if not validity2.in_scope(idx.outside, s, req.validity):
+                continue
             ids[STATUS[st]].append(s)
             if worst != st:
                 some[STATUS[worst]].append(s)

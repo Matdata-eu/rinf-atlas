@@ -292,6 +292,9 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 14px 0 6px; }
 .toggle { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; cursor: pointer; }
 .toggle input { margin: 0; accent-color: var(--accent); }
+.validity-row { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; }
+.validity-row select { flex: 1; min-width: 0; }
+.validity-badge { display: inline-block; margin: 2px 0 4px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 10px; font-size: 12px; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
 .chip {

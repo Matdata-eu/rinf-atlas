@@ -10,7 +10,8 @@ from app2 import views2 as v2  # noqa: E402
 NS = "https://rinf-atlas.matdata.eu/ns#"
 
 
-def test_params_skip_the_group_filter():
+def test_params_skip_the_group_filter(monkeypatch):
+    monkeypatch.setattr(v2.m, "defs", lambda env: {"facets": []})
     st = QueryState(env="prod", filters={"corridor": ["c9"], "section-of-line/lengthOfSectionOfLine": {"min": 2},
                                          "quality": ["http://www.w3.org/ns/shacl#Violation"]},
                     graphs=["g"], q="lux", bbox=[1, 2, 3, 4])
@@ -19,6 +20,20 @@ def test_params_skip_the_group_filter():
     assert ("collection", "section-of-line") in p and ("section-of-line.lengthOfSectionOfLine.min", "2.0") in p
     assert ("quality", "violation") in p and ("graph", "g") in p and ("q", "lux") in p
     assert ("bbox", "1.0,2.0,3.0,4.0") in p and ("measure", "length") in p
+
+
+def test_params_keep_what_is_valid_today_by_default(monkeypatch):
+    defs = {"facets": [{"key": "validity", "class": "*"}]}
+    monkeypatch.setattr(v2.m, "defs", lambda env: defs)
+
+    def params(**kw):
+        return [x for x in v2.tt_params(QueryState(env="prod", **kw), ["tunnel"]) if x[0].startswith("validity")]
+    assert params() == [("validity.missing", "true")]
+    assert params(validity="not_yet") == [("validity", NS + "NotValidYet")]
+    assert params(validity="no_longer") == [("validity", NS + "NoLongerValid")]
+    assert params(validity="all") == []
+    defs["facets"] = []  # shapes without the facet yet: nothing is left out
+    assert params() == []
 
 
 def _resp(features, values, km=False):

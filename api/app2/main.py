@@ -61,7 +61,9 @@ SEVERITY_NAME = {SH + "Violation": "violation", SH + "Warning": "warning", SH + 
 QA_PREFIX = "urn:atlas:quality:"
 # Describe reads the data, not the validation reports about it (urn:atlas:quality and urn:atlas:quality:{graph}).
 REPORT_GRAPHS = "urn:atlas:quality"
-NOT_REPORTS = f'FILTER(!STRSTARTS(STR(?g), "{REPORT_GRAPHS}"))'
+# Nor what the worker derives from the data (urn:atlas:validity).
+OWN_GRAPHS = "urn:atlas:"
+NOT_REPORTS = f'FILTER(!STRSTARTS(STR(?g), "{OWN_GRAPHS}"))'
 
 log = logging.getLogger("atlas.api2")
 _envs: dict[str, dict] = {}
@@ -339,7 +341,8 @@ def envs():
 
 
 def class_counts(env: str, classes: list[str]) -> dict[str, int]:
-    """Features per class, located or not, from TripleTrail's unfiltered facets (precomputed there)."""
+    """Features per class, located or not and of any validity, from TripleTrail's unfiltered facets
+    (precomputed there)."""
     if not classes:
         return {}
     try:
@@ -366,7 +369,7 @@ def meta(env: str):
         "facets": [{"key": f["key"], "class": f["class"], "label": f["label"], "kind": f["kind"],
                     "datatype": f["datatype"], "unit": f["unit"], "position": f["position"],
                     "color_by": f.get("color_by")}
-                   for f in d["facets"] if f["kind"] not in HIDDEN_KINDS],
+                   for f in d["facets"] if f["kind"] not in HIDDEN_KINDS and f["key"] != validity2.KEY],
         "views": d["views"],
         "check_results": CHECK_RESULTS,
         "limits": {"export_max": None},
@@ -375,6 +378,7 @@ def meta(env: str):
                      "last_ingest": max((r["ingested_at"] for r in ds if r["ingested_at"]), default=None),
                      "last_check": last_check(env)},
         "quality": quality_meta(env, d, ds),
+        "validity": validity2.meta(env, d),
     }
 
 
@@ -680,21 +684,23 @@ def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | 
             out = values.setdefault(k, [])
             if any(x["value"] == _typed(v) for x in out):
                 continue
-            out.append({"value": _typed(v), "label": value(r.get("l")) or _show(v)})
+            out.append({"value": _typed(v), "label": validity2.strip_period(value(r.get("l")) or _show(v))})
     kinds = {f["key"]: f["kind"] for f in unique}
     labels = {f["key"]: f["label"] for f in unique}
     c0 = classes[0]
+    values.pop(validity2.KEY, None)  # in `validity`
     label = next((x["label"] for x in values.get("name", [])), None)
     if not label:
         lr = select(env, f"SELECT ?l WHERE {{ <{iri}> <{RDFS_LABEL}>|<{SKOS_PREF}> ?l }} LIMIT 1")
         label = value(lr[0].get("l")) if lr else _local(iri)
+    label = validity2.strip_period(label)
     ds = next((r for r in datasets_of(env) if r["graph"] == graph), {}) if graph else {}
     return {"iri": iri, "label": label, "classes": keys, "class_iri": c0["class_iri"], "graph_iri": graph,
             "provider": ds.get("provider"), "dataset": ds.get("title"), "geometry_source": None,
             "position": {"source": None, "rules": c0.get("position_rules"), "shape_file": c0.get("shape_file"),
                          "links": [], "more_links": False},
             "facets": values, "facet_labels": {k: labels[k] for k in values},
-            "facet_kinds": {k: kinds[k] for k in values},
+            "facet_kinds": {k: kinds[k] for k in values}, "validity": validity2.of_feature(env, iri),
             "geometry": _geometry(env, c0["class"], iri), "quality": _feature_quality(env, iri, graph, ds)}
 
 
@@ -779,7 +785,7 @@ def describe(env: str, iri: str, direction: str = Query("out", pattern="^(out|in
 from app import layers as extra_layers  # noqa: E402
 from app.sandbox import with_storage_shim  # noqa: E402
 
-from . import compat2, eratv2, exports2, profile2, quick2, views2  # noqa: E402
+from . import compat2, eratv2, exports2, profile2, quick2, validity2, views2  # noqa: E402
 
 app.include_router(extra_layers.router)
 app.include_router(profile2.router)

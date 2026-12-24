@@ -44,7 +44,8 @@ export function openGis() {
 
 /** 2.0: TripleTrail's OGC API and style (tt.ts gisUrls). */
 function fillTT(st: QueryState, g: Awaited<ReturnType<typeof api.ttGis>>) {
-  const filtered = Object.keys(st.filters).length > 0 || !!st.q || !!st.graphs?.length;
+  const filtered = Object.keys(st.filters).length > 0 || !!st.q || !!st.graphs?.length
+    || (st.validity !== 'all' && !!store.get().meta?.validity);
   const rows: HTMLElement[] = [
     h('p', {}, 'Load Atlas layers straight into QGIS, ArcGIS Pro or GDAL. ',
       g.items && filtered ? 'The GeoJSON link of the class keeps its filters; the OGC API connection has every class unfiltered.'

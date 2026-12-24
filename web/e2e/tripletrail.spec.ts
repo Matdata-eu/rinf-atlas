@@ -26,7 +26,8 @@ test('the environment names its TripleTrail map API', async ({ page }) => {
 });
 
 test('loads every class with its count, and the results are TripleTrail’s', async ({ page, errors: _ }) => {
-  await openApp(page);
+  // the API counts every element; the app shows what is valid today unless asked (validity.spec.ts)
+  await openApp(page, 'val=all');
   const all = await classes(page);
   expect(all.length).toBeGreaterThan(3);
   for (const c of all) {
@@ -202,11 +203,11 @@ test('Open in GIS gives TripleTrail\'s OGC API, with the filters of one class as
   const items = dlg.getByRole('textbox', { name: 'GeoJSON of this class' });
   await expect(items).toHaveValue(/\/tt\/prod\/ogc\/collections\/running-track\/items\?filter=/);
   const url = new URL(await items.inputValue());
-  expect(url.searchParams.get('filter')).toBe('maximumPermittedSpeed >= 100');
+  expect(url.searchParams.get('filter')).toBe('maximumPermittedSpeed >= 100 AND validity IS NULL');
   url.searchParams.set('limit', '1');
   const r = await page.request.get(url.href);
   expect(r.ok()).toBeTruthy();
-  expect((await r.json()).numberMatched).toBe(await ttTotal(page, 'collection=running-track&running-track.maximumPermittedSpeed.min=100'));
+  expect((await r.json()).numberMatched).toBe(await ttTotal(page, 'collection=running-track&running-track.maximumPermittedSpeed.min=100&validity.missing=true'));
   const all = await page.request.get(`${TT}/ogc/collections/running-track/items?limit=1`);
   expect((await all.json()).numberMatched).toBe(await ttTotal(page, 'collection=running-track'));
 });

@@ -112,6 +112,17 @@ file name, publication date, status (processed, processing, waiting, failed
 with the error, removed), feature and triple counts, when it was processed,
 and when the worker last checked for new datasets.
 
+## Validity
+
+RINF elements have a validity period (`era:validity`). DB InfraGO's dataset, for
+example, holds its whole network twice around a change of year. Atlas shows what
+is valid today by default, so after every pass the worker compares the periods
+with the current day (UTC), when the day or a dataset changed, and writes the
+elements outside them into the named graph `urn:atlas:validity`
+(`atlas:NotValidYet` or `atlas:NoLongerValid`). An end date is the last valid
+day. Elements without a period are always shown. If this step fails, the previous
+result stays; before the first one, everything is shown.
+
 ## Data quality
 
 ERA publishes SHACL shapes for RINF data in the repository

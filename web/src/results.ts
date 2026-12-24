@@ -70,7 +70,12 @@ function render(reset: boolean) {
       h('span', { class: 'result-text' }, h('span', { class: 'lbl' }, it.label || it.id), h('small', {}, `${c?.label ?? it.class} · ${it.id}`))),
       zoom);
   });
-  if (!items.length) rows.push(h('li', { class: 'muted empty' }, 'No matching features.'));
+  if (!items.length) {
+    // A future or closed element is left out by default: one click looks for it there too.
+    const hidden = s.validity !== 'all' && s.meta?.validity;
+    rows.push(h('li', { class: 'muted empty' }, 'No matching features. ',
+      hidden ? h('button', { class: 'link', onclick: () => store.set({ validity: 'all' }) }, 'Also look at what is not valid today') : null));
+  }
   list.replaceChildren(...rows);
   if (reset) list.parentElement!.scrollTop = 0;
   more.hidden = items.length >= total;
@@ -82,7 +87,7 @@ export function initResults() {
   document.getElementById('export-open')!.addEventListener('click', () => void openExport());
   document.getElementById('export-gis')!.addEventListener('click', openGis);
   store.subscribe((s, prev) => {
-    if (changed(s, prev, 'meta', 'classes', 'filters', 'graphs', 'q', 'limitToView') || (s.limitToView && changed(s, prev, 'bbox'))) {
+    if (changed(s, prev, 'meta', 'classes', 'filters', 'validity', 'graphs', 'q', 'limitToView') || (s.limitToView && changed(s, prev, 'bbox'))) {
       reload();
     }
     else if (changed(s, prev, 'selected')) {

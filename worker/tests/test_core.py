@@ -21,7 +21,7 @@ def test_repo_shapes_compile():
     track = next(c for c in s.classes if c.key == "running-track")
     lvl = next(f for f in track.facets if f.key == "etcs.etcsLevelType")
     assert lvl.path == "(<http://data.europa.eu/949/etcs>/<http://data.europa.eu/949/etcsLevelType>)"
-    assert {f.key for f in s.shared} == {"country", "infrastructureManager"}
+    assert {f.key for f in s.shared} == {"country", "infrastructureManager", "validity"}
     speed = next(f for f in track.facets if f.key == "maximumPermittedSpeed")
     assert speed.color_by == 1 and speed.kind == "range"
     # Indexed on sidings for the vehicle check, but not suggested for colouring there:

@@ -33,6 +33,9 @@ A copy of the licence, taken from that repository at tag `v3.3.4`, is in
 geometry, like the ones in DB InfraGO's dataset. `tests/smoke.sh` adds it to
 the sample to check that features without a location are counted as such.
 
+`op-future.nt`: a made-up operational point that is valid from 2999 only, to
+check that Atlas leaves it out unless asked (rinf-atlas#272).
+
 `era-classes.nt`: the class hierarchy below `era:InfrastructureElement` from
 the ERA ontology (`rdfs:subClassOf` and English `rdfs:label` of the 19
 infrastructure element classes, 38 triples), version 3.3.4, graph

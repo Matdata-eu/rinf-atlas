@@ -11,13 +11,14 @@ One sync of an environment:
    triples) changed and the change has settled (see `settled`). A graph is downloaded to a file
    and written with one Graph Store `PUT`, so TripleTrail swaps it in one step;
 3. graphs that are gone from ERA, or are now excluded by the config: `DELETE`d;
-4. the names of the infrastructure managers (atlas.orgs): one graph of `rdfs:label`s from ERA's
+4. which elements are not valid today (atlas.validity), when the day or a graph changed;
+5. the names of the infrastructure managers (atlas.orgs): one graph of `rdfs:label`s from ERA's
    Organisation Code register, in place of the generic "IM role of the body ..." labels;
-5. the facet shapes, when `tripletrail shapes import-atlas` gives files other than the ones installed;
-6. the features of each provider graph: its resources of the facet shapes' classes, counted
+6. the facet shapes, when `tripletrail shapes import-atlas` gives files other than the ones installed;
+7. the features of each provider graph: its resources of the facet shapes' classes, counted
    again when the graph or the classes changed (the Datasets dialog shows them);
-7. data quality (atlas.quality2);
-8. data quality under other versions of ERA's shapes (atlas.quality_versions).
+8. data quality (atlas.quality2);
+9. data quality under other versions of ERA's shapes (atlas.quality_versions).
 
 What was written is kept in the `atlas` dataset (`atlas.state`): a `dcat:Dataset` per graph
 with its fingerprint and status, an `atlas:IngestRun` per sync, and the digest of the shapes.
@@ -33,7 +34,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import defs, era, orgs, quality2, quality_versions
+from . import defs, era, orgs, quality2, quality_versions, validity
 from .config import Env, Settings
 from .shapes import load_shapes
 from .state import State, now
@@ -220,7 +221,11 @@ class Ingest:
                         failed += 1
                         log.warning("%s removing %s failed: %s", env.key, g, e)
 
-        # 4. The names of the infrastructure managers (atlas.orgs), after the graphs that bring the
+        # 4. What is not valid today, right after the graphs: new elements count as valid until then.
+        if not should_stop():
+            self._refresh_validity(env, tt)
+
+        # 5. The names of the infrastructure managers (atlas.orgs), after the graphs that bring the
         #    generic role labels back (a vocabulary graph can hold them as well).
         graphs_written = force or vocab_written or bool(new or changed)
         if graphs_written:
@@ -231,17 +236,17 @@ class Ingest:
             except Exception:
                 log.exception("%s infrastructure manager names failed", env.key)
 
-        # 5. The facet shapes.
+        # 6. The facet shapes.
         shapes = self.install_shapes(env, tt)
 
-        # 6. The features of each provider graph.
+        # 7. The features of each provider graph.
         if not should_stop():
             try:
                 self.count_features(tt, env, should_stop)
             except Exception:
                 log.exception("%s feature counts failed", env.key)
 
-        # 7. Data quality: new or changed graphs, and every graph again when the shapes changed.
+        # 8. Data quality: new or changed graphs, and every graph again when the shapes changed.
         validated = 0
         if not should_stop():
             try:
@@ -252,7 +257,7 @@ class Ingest:
             except Exception:
                 log.exception("%s data quality pass failed", env.key)
 
-        # 8. The same checks against other versions of ERA's shapes, for the Datasets window
+        # 9. The same checks against other versions of ERA's shapes, for the Datasets window
         #    (files only, a time budget per pass; atlas.quality_versions).
         compared = 0
         if not should_stop():
@@ -336,6 +341,13 @@ class Ingest:
             self.state.set_setting(env.key, ROLE_LABELS_KEY, "done")
         return len(names)
 
+    def _refresh_validity(self, env: Env, tt: TripleTrail) -> None:
+        """What is not valid today (atlas.validity). When this fails the previous result stays."""
+        try:
+            validity.refresh(tt, self.state, env.key, self.cfg.tmp_dir)
+        except Exception:
+            log.exception("%s validity periods failed", env.key)
+
     def load_file(self, env: Env, graph: str, path: Path, vocab: bool = False, validate: bool = True) -> dict:
         """Offline testing and the browser tests: one N-Triples file as `graph`, recorded like a synced
         graph, then the shapes and a data quality pass (as after a sync)."""
@@ -349,6 +361,7 @@ class Ingest:
         self.state.set_dataset(env.key, graph, kind="vocab" if vocab else "provider", title=title,
                                fingerprint=f"file:{digest}|{triples}", triples=triples, status="loaded",
                                error=None, ingested_at=now())
+        self._refresh_validity(env, tt)
         shapes = self.install_shapes(env, tt)
         self.count_features(tt, env)
         validated = 0

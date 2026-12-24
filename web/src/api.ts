@@ -170,7 +170,14 @@ export interface Meta {
   limits?: { export_max: number | null };
   datasets: { total: number; loaded: number; failed?: number; pending?: number; last_ingest: string | null; last_check?: string | null };
   quality?: QualityMeta;
+  /** The worker's last look at the validity periods (`date`: the day "today" stands for) and how many elements
+   *  are outside it; null = not looked at yet, so nothing is left out. */
+  validity?: { date: string; not_yet: number; no_longer: number } | null;
 }
+
+/** Which elements count by their validity period: valid today (or without a period), not valid yet,
+ *  no longer valid, or every one. */
+export type Validity = 'today' | 'not_yet' | 'no_longer' | 'all';
 
 /** Worst SHACL severity found on a feature: 3 violation, 2 warning, 1 info, 0 none; null = not validated. */
 export type QaLevel = 0 | 1 | 2 | 3 | null;
@@ -229,6 +236,8 @@ export interface QueryState {
   filters: Record<string, FilterValue>;
   q?: string;
   graphs?: string[];
+  /** Absent = everything on the map API (tt.ts), valid today on the Atlas API: always set it. */
+  validity?: Validity;
   /** Only compute these facet keys (default: shared + selected classes' facets). */
   facets?: string[];
   bbox?: [number, number, number, number];
@@ -316,6 +325,8 @@ export interface Feature {
   facet_kinds?: Record<string, string>;
   geometry: GeoJSON.Geometry | null;
   quality?: FeatureQuality;
+  /** Its validity period(s) in RINF; a missing side is open. */
+  validity?: { status: Exclude<Validity, 'all'>; periods: { from: string | null; until: string | null }[] };
   /** How the map position was found: `path` (the element's own coordinates in RINF), `from`
    *  (copied from the elements it belongs to), `line` (straight line between two elements), or null. */
   geometry_source?: GeometrySource | null;
@@ -616,8 +627,8 @@ export const api = {
   datasets: (env: string) => request<Dataset[]>(`/datasets?${qs({ env })}`),
   compatRules: (env: string, signal?: AbortSignal) => request<CompatRules>(`/compatibility/rules?${qs({ env })}`, { signal }),
   /** Status of every section of line for a vehicle profile (ids per colour). */
-  compat: (env: string, input: CompatInput, signal?: AbortSignal) =>
-    post<CompatResponse>('/compatibility', { env, ...input }, signal),
+  compat: (env: string, input: CompatInput, validity: Validity, signal?: AbortSignal) =>
+    post<CompatResponse>('/compatibility', { env, ...input, validity }, signal),
   compatExplain: (env: string, input: CompatInput, iri: string, signal?: AbortSignal) =>
     post<CompatExplain>('/compatibility/explain', { env, ...input, iri }, signal),
   /** Operational points' status from their tracks and sidings (rinf-atlas#165); null without indexed tracks. */
@@ -625,10 +636,10 @@ export const api = {
     post<{ env: string; points: Record<string, CompatPoint | null> }>('/compatibility/points', { env, ...input, iris }, signal),
   /** A train's vehicles combined into the values the check uses, and where each comes from. */
   compatCombine: (train: Train, signal?: AbortSignal) => post<CompatCombined>('/compatibility/combine', { train }, signal),
-  lines: (env: string, q: string, signal?: AbortSignal) => request<LineHit[]>(`/lines?${qs({ env, q })}`, { signal }),
-  profile: (env: string, spec: ProfileSpec, params: string[] | null, signal?: AbortSignal) => {
+  lines: (env: string, q: string, validity: Validity, signal?: AbortSignal) => request<LineHit[]>(`/lines?${qs({ env, q, validity })}`, { signal }),
+  profile: (env: string, spec: ProfileSpec, params: string[] | null, validity: Validity, signal?: AbortSignal) => {
     const { mode: _mode, ...rest } = spec;
-    return post<ProfileResponse>('/profile', { env, ...rest, ...(params ? { params } : {}) }, signal);
+    return post<ProfileResponse>('/profile', { env, validity, ...rest, ...(params ? { params } : {}) }, signal);
   },
   /** Its most frequent rules; with `version`, under that compared version of ERA's shapes. */
   qualitySummary: (env: string, graph: string, version = '') =>
@@ -654,8 +665,8 @@ export const api = {
   exportStatus: (id: string) => request<ExportJob>(`/exports/${encodeURIComponent(id)}`),
   cancelExport: (id: string) => fetch(`${BASE}/exports/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => { if (!r.ok) throw new ApiError(r.status, r.statusText); }),
   /** 2.0: labels of the features in a small box, by IRI (TripleTrail's tiles carry none). */
-  labelsIn: (env: string, collections: string[], bbox: [number, number, number, number], signal?: AbortSignal) =>
-    tt.labelsIn(env, collections, bbox, signal),
+  labelsIn: (env: string, collections: string[], bbox: [number, number, number, number], validity: Validity, signal?: AbortSignal) =>
+    tt.labelsIn(env, collections, bbox, validity, signal),
   /** 2.0: the features of these classes in a small box, as the query state filters them. */
   featuresIn: (st: QueryState, collections: string[], bbox: [number, number, number, number], limit: number, signal?: AbortSignal) =>
     tt.featuresIn(st, collections, bbox, limit, signal),

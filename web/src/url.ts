@@ -8,7 +8,7 @@
 // Older links (the JSON `f` and `lp`, space separated `ds` and `colh`, full IRIs) still open.
 // Continuous changes (pan, zoom, legend toggles, typing) replace the current history entry;
 // meaningful navigation (filters, selection, opening a tool) pushes one, so Back undoes it.
-import type { FilterValue, ProfileSpec, TermValue, VehicleValues } from './api';
+import type { FilterValue, ProfileSpec, TermValue, Validity, VehicleValues } from './api';
 import { isFilterEmpty, type AppState, type DescribeNav, type DetailTab, type MapView, type SideTab } from './state';
 
 // ---------- IRI prefixes ----------
@@ -146,10 +146,11 @@ export function decView(s: string): MapView | null {
 // ---------- the whole hash ----------
 const DETAIL_TABS: DetailTab[] = ['properties', 'describe', 'graph'];
 const SIDE_TABS: SideTab[] = ['filters', 'results'];
+const VALIDITIES: Validity[] = ['today', 'not_yet', 'no_longer', 'all'];
 
 /** URL-backed state with the value it has when its parameter is absent (applied on Back / Forward). */
 export const URL_DEFAULTS: Partial<AppState> = {
-  classes: [], filters: {}, graphs: [], q: '', limitToView: false, orm: false, layers: [], qa: false, allZoom: [],
+  classes: [], filters: {}, graphs: [], q: '', validity: 'today', limitToView: false, orm: false, layers: [], qa: false, allZoom: [],
   selected: null, detailTab: 'properties', describe: null, sideTab: 'filters',
   colorBy: null, colorHidden: [], profileOpen: false, profile: null, profileRows: null, vehicle: null, vehicleOpen: false,
   lens: null,
@@ -168,6 +169,7 @@ export function parseHash(hash: string): Partial<AppState> {
   if (get('f')) out.filters = decFilters(get('f'));
   if (get('q')) out.q = get('q');
   if (get('ds')) out.graphs = get('ds').split(/[\s,]+/).filter(Boolean).map(decStr);
+  if (VALIDITIES.includes(get('val') as Validity)) out.validity = get('val') as Validity;
   if (get('v') === '1') out.limitToView = true;
   if (get('orm') === '1') out.orm = true;
   if (get('lyr')) out.layers = get('lyr').split(',').filter(Boolean);
@@ -213,6 +215,7 @@ export function hashParams(s: AppState): [string, string][] {
   if (f) p.push(['f', f]);
   if (s.q) p.push(['q', s.q]);
   if (s.graphs.length) p.push(['ds', encList(s.graphs)]);
+  if (s.validity !== 'today') p.push(['val', s.validity]);
   if (s.limitToView) p.push(['v', '1']);
   if (s.selected) {
     p.push(['sel', encStr(s.selected)]);
@@ -256,7 +259,7 @@ export const buildHash = (s: AppState) => '#' + hashParams(s).map(([k, v]) => `$
 /** What Back should step through: a change here pushes a history entry, anything else replaces it. */
 function navSignature(s: AppState): string {
   const d = s.selected ? describeOf(s) : null;
-  return JSON.stringify([s.env, s.lens, s.classes, encFilters(s.filters), s.graphs, s.q, s.selected, s.selected ? s.detailTab : null,
+  return JSON.stringify([s.env, s.lens, s.classes, encFilters(s.filters), s.graphs, s.q, s.validity, s.selected, s.selected ? s.detailTab : null,
     d && [d.path, d.dir], s.colorBy, s.qa, s.allZoom, s.profileOpen, s.profile, s.vehicleOpen, s.vehicle?.name ?? null]);
 }
 

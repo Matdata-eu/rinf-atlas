@@ -122,7 +122,7 @@ test('the data quality facet lists the severities the data issues layer shows', 
   const count = Number((await block.locator('.terms label').filter({ hasText: 'Violation' }).locator('.count').innerText()).replace(/\D/g, ''));
   const cls = ((await (await page.request.get('/api/meta?env=prod')).json()).classes as { class: string }[])
     .map((c) => `collection=${c.class}`).join('&');
-  const tt = await (await page.request.get(`/tt/prod/tiles/facets?${cls}&quality=violation`)).json() as
+  const tt = await (await page.request.get(`/tt/prod/tiles/facets?${cls}&quality=violation&validity.missing=true`)).json() as
     { collections: { facets: { key: string; values?: { value: string; count: number }[] }[] }[] };
   const sum = tt.collections.flatMap((c) => c.facets).filter((f) => f.key === 'quality')
     .flatMap((f) => f.values ?? []).filter((v) => v.value === 'violation').reduce((n, v) => n + v.count, 0);

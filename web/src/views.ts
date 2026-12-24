@@ -248,7 +248,7 @@ export function initViews() {
     if (s.lens && s.meta && !viewMeta(s)) queueMicrotask(() => store.set({ lens: null }));
     if (changed(s, prev, 'meta', 'lens')) { groups = null; renderBar(); }
     else if (changed(s, prev, 'filters')) renderBar();
-    if (changed(s, prev, 'meta', 'lens', 'classes', 'filters', 'graphs', 'q')) loadGroupsSoon();
+    if (changed(s, prev, 'meta', 'lens', 'classes', 'filters', 'validity', 'graphs', 'q')) loadGroupsSoon();
   });
   renderBar();
 }

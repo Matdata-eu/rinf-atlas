@@ -7,6 +7,7 @@
 //   classes            collection=…, repeated (every class when none is selected)
 //   filter `key`       {key}=v (a facet of every class), `class/key` -> {class}.{key}=v
 //   range filter       {key}.min= / {key}.max=
+//   validity           validity.missing=true (valid today: only the others have a value), validity=…
 //   graphs, q, bbox    graph=… repeated, q=, bbox=w,s,e,n
 //   all_zoom           allZoom=… repeated
 //   colour by `key`    color.{collection}={key} per coloured collection (tile property `value`,
@@ -22,6 +23,9 @@ const SH = 'http://www.w3.org/ns/shacl#';
 const QA_IN: Record<string, string> = { violation: `${SH}Violation`, warning: `${SH}Warning`, info: `${SH}Info` };
 const QA_OUT: Record<string, string> = Object.fromEntries(Object.entries(QA_IN).map(([k, v]) => [v, k]));
 const QA_KEY = 'quality';
+/** The `validity` facet (shapes/shared.ttl): only elements that are not valid today have a value. */
+const VALIDITY_KEY = 'validity';
+const VALIDITY_IRI = { not_yet: 'https://rinf-atlas.matdata.eu/ns#NotValidYet', no_longer: 'https://rinf-atlas.matdata.eu/ns#NoLongerValid' };
 
 /** TripleTrail base per environment (absolute, e.g. https://atlas.example/tt/prod). */
 const bases = new Map<string, string>();
@@ -93,6 +97,10 @@ export function params(st: QueryState, opts: { bbox?: boolean; tiles?: boolean }
       if (f.max != null) p.set(`${tk}.max`, String(f.max));
     }
   }
+  if (st.validity && st.validity !== 'all' && metas.get(st.env)?.validity) {
+    if (st.validity === 'today') p.set(`${VALIDITY_KEY}.missing`, 'true');
+    else p.set(VALIDITY_KEY, VALIDITY_IRI[st.validity]);
+  }
   for (const g of st.graphs ?? []) p.append('graph', g);
   if (st.q) p.set('q', st.q);
   if (opts.bbox !== false && st.bbox) p.set('bbox', st.bbox.join(','));
@@ -153,6 +161,11 @@ export async function facets(st: QueryState, signal?: AbortSignal): Promise<Face
 }
 
 // ---------- search, extent ----------
+/** RINF's labels end with the validity period (" (from 2027-01-01)"). Left out, as it is a property of
+ *  the element, except next to elements of another period: there it tells the editions apart. */
+const PERIOD = /\s*\((?:from \d{4}-\d\d-\d\d)?\s*(?:until \d{4}-\d\d-\d\d)?\)\s*$/;
+const shownLabel = (label: string, validity: QueryState['validity']) => (validity === 'all' ? label : label.replace(PERIOD, '') || label);
+
 export async function search(st: QueryState, limit: number, offset: number, signal?: AbortSignal): Promise<SearchResponse> {
   const p = params(st);
   p.set('limit', String(Math.min(Math.max(limit, 0), 500)));
@@ -160,7 +173,7 @@ export async function search(st: QueryState, limit: number, offset: number, sign
   const r = await get<TTFeatures>(st.env, '/tiles/features', p, signal);
   return {
     total: r.total, unlocated: 0,
-    items: r.features.map((f) => ({ id: f.iri, iri: f.iri, class: f.collection, label: f.label ?? f.iri.replace(/^.*[/#]/, ''), lon: f.lon, lat: f.lat })),
+    items: r.features.map((f) => ({ id: f.iri, iri: f.iri, class: f.collection, label: shownLabel(f.label ?? f.iri.replace(/^.*[/#]/, ''), st.validity), lon: f.lon, lat: f.lat })),
   };
 }
 
@@ -362,6 +375,10 @@ export function gisUrls(st: QueryState, queryables: Set<string> | null): TTGis {
       if (f.max != null) parts.push(`${id} <= ${f.max}`);
     }
   }
+  if (st.validity && st.validity !== 'all' && metas.get(st.env)?.validity) {
+    if (!one || !queryables?.has(VALIDITY_KEY)) out.dropped.push('what is valid today');
+    else parts.push(st.validity === 'today' ? `${VALIDITY_KEY} IS NULL` : `${VALIDITY_KEY} = ${cqlString(VALIDITY_IRI[st.validity])}`);
+  }
   if (one) {
     const items = `${base}/ogc/collections/${encodeURIComponent(one)}/items`;
     out.items = parts.length ? `${items}?${new URLSearchParams({ filter: parts.join(' AND ') })}` : items;
@@ -381,7 +398,7 @@ export async function queryablesOf(env: string, collection: string): Promise<Set
 /** Labels of the features in a small box (the map's vector tiles carry no labels):
  *  for the hover tooltip and the menu of overlapping features. */
 export async function labelsIn(env: string, collections: string[], bbox: [number, number, number, number],
-  signal?: AbortSignal): Promise<Map<string, string>> {
+  validity: QueryState['validity'], signal?: AbortSignal): Promise<Map<string, string>> {
   const p = new URLSearchParams();
   for (const c of collections) p.append('collection', c);
   // Rounded outwards with a margin: tile coordinates are rounded, and a point on the edge counts.
@@ -389,7 +406,7 @@ export async function labelsIn(env: string, collections: string[], bbox: [number
   p.set('bbox', [Math.floor(w * 1e5) / 1e5, Math.floor(so * 1e5) / 1e5, Math.ceil(e * 1e5) / 1e5, Math.ceil(n * 1e5) / 1e5].join(','));
   p.set('limit', '500');
   const r = await get<TTFeatures>(env, '/tiles/features', p, signal);
-  return new Map(r.features.filter((f) => f.label).map((f) => [f.iri, f.label!]));
+  return new Map(r.features.filter((f) => f.label).map((f) => [f.iri, shownLabel(f.label!, validity)]));
 }
 
 /** The features of these classes that the query state lets through, in a small box: the points
@@ -407,6 +424,6 @@ export async function featuresIn(st: QueryState, collections: string[], bbox: [n
   const r = await get<TTFeatures>(st.env, '/tiles/features', p, signal);
   return {
     total: r.total,
-    features: r.features.map((f) => ({ iri: f.iri, collection: f.collection, label: f.label ?? f.iri.replace(/^.*[/#]/, ''), lon: f.lon, lat: f.lat })),
+    features: r.features.map((f) => ({ iri: f.iri, collection: f.collection, label: shownLabel(f.label ?? f.iri.replace(/^.*[/#]/, ''), st.validity), lon: f.lon, lat: f.lat })),
   };
 }
