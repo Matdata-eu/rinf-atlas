@@ -59,6 +59,7 @@ test('a section of line explains its colour per track', async ({ page, errors: _
   await profiles.selectOption(iberian!);
   await panel.getByText('Show compatibility on the map').click();
   await page.getByRole('region', { name: 'Vehicle compatibility legend' }).waitFor();
+  await expect(page).toHaveURL(/[#&]veh=/); // written a moment after the change; the link below builds on it
   await page.evaluate((sel) => { location.hash = `${location.hash.replace(/^#/, '')}&sel=${encodeURIComponent(sel)}`; }, iri);
   const block = page.locator('section.compat-detail');
   await expect(block).toBeVisible();
@@ -101,7 +102,12 @@ async function addType(page: Page, type: typeof ETR) {
   await page.route(`**/api/eratv/types/${type.typeId}`, (r) => r.fulfill({ json: type }));
   await openApp(page);
   const panel = await openCheck(page);
-  await panel.getByLabel('ERATV Type ID or the link to the type’s page').fill(type.typeId);
+  // The panel draws itself again when its rules and known types arrive, which can lose a value typed that moment.
+  const field = panel.getByLabel('ERATV Type ID or the link to the type’s page');
+  await expect(async () => {
+    await field.fill(type.typeId);
+    await expect(field).toHaveValue(type.typeId, { timeout: 500 });
+  }).toPass();
   await panel.getByRole('button', { name: 'Load', exact: true }).click();
   const gaps = panel.locator('.eratv').getByRole('note');
   await expect(gaps).toContainText('ETCS level on board not converted. ERATV says “Implementing Regulation (EU) 2023/1695');
