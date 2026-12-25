@@ -20,11 +20,13 @@ test('quick CSV export downloads the current results', async ({ page, errors: _ 
   await page.locator('#export-open').click();
   const dlg = page.locator('dialog.export-dialog');
   await expect(dlg.getByRole('button', { name: 'Prepare export' })).toBeVisible();
+  await expect(dlg).toContainText('Geometries come with the full export.');
   const download = page.waitForEvent('download');
   await dlg.getByRole('button', { name: 'CSV', exact: true }).click();
   const file = await (await download).path();
   const rows = (await readFile(file, 'utf8')).replace(/^﻿/, '').trim().split(/\r?\n/);
   expect(rows[0].split(',')[0]).toBe('IRI');
+  expect(rows[0]).not.toContain('Geometry');
   expect(rows.length - 1).toBe(n);
 });
 

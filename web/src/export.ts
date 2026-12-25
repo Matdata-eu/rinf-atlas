@@ -165,7 +165,7 @@ function render() {
       ` in ${n} ${n === 1 ? 'class' : 'classes'} match the current filters${s.limitToView ? ' and map view' : ''}.`),
     h('section', { class: 'export-sec' },
       h('h3', {}, 'Quick export'),
-      h('p', { class: 'muted small' }, 'The columns you see as facets, straight from the index. Downloads at once.'),
+      h('p', { class: 'muted small' }, 'The columns you see as facets, straight from the index. Downloads at once. Geometries come with the full export.'),
       s.lens ? h('label', { class: 'export-radio small', title: 'Keep only the columns of the open view' },
         h('input', { type: 'checkbox', checked: viewCols, onchange: (e: Event) => { viewCols = (e.target as HTMLInputElement).checked; } }),
         ` Only the parameters and checks of the view “${s.meta?.views?.find((v) => v.key === s.lens)?.label ?? s.lens}”`) : null,

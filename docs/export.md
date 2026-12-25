@@ -8,6 +8,7 @@ export exist, both behind **Export…** in the Results panel.
 |---|---|---|
 | What | The facet columns, read from TripleTrail | Every RINF property of each element, resolved from the local copy of ERA's data in TripleTrail |
 | Formats | CSV, Excel | Turtle, N-Triples, JSON-LD; CSV, Excel; GeoJSON, GeoPackage |
+| Geometry | A point on each element (longitude, latitude) | The whole geometry |
 | How | Streamed at once (`GET /api/export`) | A job the worker runs; the link appears when it is ready |
 | Limit | none | `ATLAS_EXPORT_MAX_ENTITIES` (none by default); `ATLAS_EXPORT_QUEUE` jobs at a time |
 
