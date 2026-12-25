@@ -15,7 +15,7 @@ import { initThematic } from './thematic';
 import { initViews } from './views';
 import { maybeOpenTour } from './tour';
 import { setTheme, themePref, type ThemePref } from './theme';
-import { changed, debounce, h, isFilterEmpty, queryState, store, type AppState, type SideTab } from './state';
+import { changed, debounce, h, isFilterEmpty, preparing, PREPARING_TEXT, queryState, store, type AppState, type SideTab } from './state';
 import { buildHash, currentLink, dropUnknownClasses, fromUrl, parseHash, URL_DEFAULTS, writeUrl } from './url';
 
 /** Facet key of the data quality layer's findings (worker/atlas/quality.py FACET). */
@@ -31,7 +31,14 @@ const mapMsg = $<HTMLDivElement>('map-msg');
 function showMsg(text: string, ms = 3500) {
   mapMsg.textContent = text;
   mapMsg.hidden = false;
-  setTimeout(() => (mapMsg.hidden = true), ms);
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(restMsg, ms);
+}
+let msgTimer: ReturnType<typeof setTimeout> | undefined;
+/** What the map says without a passing message: nothing, or that the data is not there yet. */
+function restMsg() {
+  mapMsg.textContent = preparing() ? PREPARING_TEXT : '';
+  mapMsg.hidden = !preparing();
 }
 
 // ---------- share: copy the link to this view (or the native share sheet on phones) ----------
@@ -272,12 +279,29 @@ async function loadMeta(env: string) {
     // Cleaning a link is no navigation: it must not leave the broken link behind as a history entry.
     if (Object.keys(fix).length) fromUrl(() => store.set({ meta, ...fix }), store.get.bind(store));
     else store.set({ meta });
+    restMsg();
+    if (preparing()) awaitCounts(env);
   } catch (e) {
     statusEl.replaceChildren(h('button', { class: 'status-btn', title: (e as Error).message },
       h('span', { class: 'dot bad' }), h('span', {}, 'Datasets (API unavailable)')));
     showMsg(`Could not load metadata: ${(e as Error).message}`, 8000);
   }
 }
+
+/** Asks for the meta again until it has the class counts. Setting it then reloads the map, the
+ *  results and the filters, which can have failed until now. */
+function awaitCounts(env: string, wait = 5000) {
+  clearTimeout(countsTimer);
+  countsTimer = setTimeout(async () => {
+    if (store.get().env !== env) return;
+    const meta = await api.meta(env).catch(() => null);
+    if (store.get().env !== env) return;
+    if (!meta || meta.classes.some((c) => c.count === null)) { awaitCounts(env, Math.min(wait * 1.5, 30000)); return; }
+    store.set({ meta });
+    restMsg();
+  }, wait);
+}
+let countsTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function main() {
   // A link (any state in the hash) is self-contained: it also decides the vehicle check and the

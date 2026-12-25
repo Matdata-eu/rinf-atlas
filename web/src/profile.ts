@@ -71,7 +71,7 @@ function writeParams(v: string[] | null) {
 // ---------- panel skeleton ----------
 const lineList = h('datalist', { id: 'profile-lines' });
 const opList = h('datalist', { id: 'profile-ops' });
-const lineInput = h('input', { type: 'search', list: 'profile-lines', class: 'profile-input', placeholder: 'National line, e.g. 50A',
+const lineInput = h('input', { type: 'search', list: 'profile-lines', class: 'profile-input', placeholder: 'National line, e.g. 0500',
   'aria-label': 'National line identifier', autocomplete: 'off' });
 const graphSelect = h('select', { class: 'profile-input', 'aria-label': 'Dataset of the line', hidden: true });
 const fromInput = h('input', { type: 'search', list: 'profile-ops', class: 'profile-input', placeholder: 'From operational point',

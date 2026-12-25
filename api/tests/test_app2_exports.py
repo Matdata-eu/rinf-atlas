@@ -154,6 +154,15 @@ def test_turtle_resolves_components(env):
     assert j["done"] == 2 and j["filename"].endswith(".ttl")
     recipe = env[0].get(f"/api/exports/{job['id']}/recipe").text
     assert "collection=section-of-line" in recipe and G in recipe
+    assert "(GET /tt/prod/tiles/features)" in recipe
+
+
+def test_the_recipe_names_the_datasets_own_path(env, monkeypatch):
+    import app2.main as m
+    job = queue(env[0], "ttl", classes=["section-of-line"])
+    finished(env, job)
+    monkeypatch.setitem(m._datasets, "prod", "rinf-prod")
+    assert "(GET /tt/rinf-prod/tiles/features)" in env[0].get(f"/api/exports/{job['id']}/recipe").text
 
 
 def test_csv_has_the_maps_geometry(env):

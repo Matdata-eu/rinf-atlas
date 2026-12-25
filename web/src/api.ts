@@ -21,7 +21,8 @@ export interface ClassMeta {
   min_zoom: number;
   /** Draw order among the features drawn alike (points, lines, areas): higher on top (atlas:drawOrder). */
   draw_order?: number | null;
-  count: number;
+  /** null: not known yet, while TripleTrail makes its indexes after a start (`preparing`). */
+  count: number | null;
 }
 
 export type FacetKind = 'terms' | 'range' | 'boolean';
@@ -261,9 +262,10 @@ export interface FacetsResponse {
   facets: Record<string, FacetResult>;
 }
 
-/** lon/lat are null when the feature has no geometry. `v`: display value when the search asked for a `color` key. */
 /** The validity period of an element; null: RINF gives no such date. */
 export interface Period { from: string | null; until: string | null }
+
+/** lon/lat are null when the feature has no geometry. `v`: display value when the search asked for a `color` key. */
 export interface SearchItem {
   id: string; iri: string; class: string; label: string; lon: number | null; lat: number | null;
   v?: string | number | null; qa?: QaLevel;
