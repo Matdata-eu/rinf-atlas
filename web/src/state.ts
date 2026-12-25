@@ -91,6 +91,11 @@ export function toggleAllZoom(...classes: string[]) {
 export const changed = (s: AppState, prev: AppState, ...keys: (keyof AppState)[]) => keys.some((k) => s[k] !== prev[k]);
 
 /** The API query state derived from the app state. */
+/** Whether the class counts are not there yet: TripleTrail is making its indexes after a start, and
+ *  the map, results and filters can fail until it is done. main.ts asks again and then reloads them. */
+export const preparing = (s: AppState = store.get()) => !!s.meta?.classes.some((c) => c.count === null);
+export const PREPARING_TEXT = 'The data is still being prepared. It appears by itself, which can take a few minutes.';
+
 export function queryState(s: AppState = store.get(), withBbox = true): QueryState {
   const qs: QueryState = { env: s.env, classes: s.classes, filters: s.filters, validity: s.validity };
   if (s.graphs.length) qs.graphs = s.graphs;

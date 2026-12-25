@@ -70,6 +70,10 @@ REPORT_GRAPHS = "urn:atlas:quality"
 OWN_GRAPHS = "urn:atlas:"
 NOT_REPORTS = f'FILTER(!STRSTARTS(STR(?g), "{OWN_GRAPHS}"))'
 
+# /api/meta waits this long (seconds) for the class counts, and asks again after COUNTS_RETRY without them.
+COUNTS_TIMEOUT = 3
+COUNTS_RETRY = 10
+
 log = logging.getLogger("atlas.api2")
 _envs: dict[str, dict] = {}
 # Environment key -> its TripleTrail dataset (worker/atlas/config.py dataset_names: the key unless
@@ -253,9 +257,10 @@ def _env(key: str) -> dict:
     return _envs[key]
 
 
-def cached(key, seconds: float, fn):
+def cached(key, seconds: float, fn, none_seconds: float | None = None):
+    """fn()'s answer, kept for `seconds`; None ("not known now") for `none_seconds` when given."""
     hit = _cache.get(key)
-    if hit and time.time() - hit[0] < seconds:
+    if hit and time.time() - hit[0] < (none_seconds if hit[1] is None and none_seconds is not None else seconds):
         return hit[1]
     v = fn()
     if len(_cache) > 2000:
@@ -346,17 +351,19 @@ def envs():
             for k, e in _envs.items()]
 
 
-def class_counts(env: str, classes: list[str]) -> dict[str, int]:
+def class_counts(env: str, classes: list[str]) -> dict[str, int] | None:
     """Features per class, located or not and of any validity, from TripleTrail's unfiltered facets
-    (precomputed there)."""
+    (precomputed there). None when it does not answer in COUNTS_TIMEOUT: after a start with other
+    shapes it makes its indexes first, which can take minutes (#328)."""
     if not classes:
         return {}
     try:
-        r = _http.get(f"{tt(env)}/tiles/facets", params=[("collection", c) for c in classes])
+        r = _http.get(f"{tt(env)}/tiles/facets", params=[("collection", c) for c in classes],
+                      timeout=COUNTS_TIMEOUT)
         r.raise_for_status()
     except httpx.HTTPError as e:  # e.g. shapes not installed yet: the classes, without counts
-        log.warning("%s class counts from TripleTrail: %s", env, e)
-        return {}
+        log.warning("%s class counts from TripleTrail: %s", env, e or type(e).__name__)
+        return None
     return {c["collection"]: (c.get("features") or 0) + (c.get("unlocated") or 0)
             for c in r.json().get("collections", [])}
 
@@ -365,13 +372,14 @@ def class_counts(env: str, classes: list[str]) -> dict[str, int]:
 def meta(env: str):
     _env(env)
     d = defs(env)
-    counts = cached(("counts", env), 60, lambda: class_counts(env, [c["class"] for c in d["classes"]]))
+    counts = cached(("counts", env), 60, lambda: class_counts(env, [c["class"] for c in d["classes"]]),
+                    none_seconds=COUNTS_RETRY)
     ds = [r for r in datasets_of(env) if r["kind"] == "provider" and r["status"] != "removed"]
     loaded = [r for r in ds if r["status"] == "loaded"]
     return {
         "classes": [{"class": c["class"], "class_iri": c["class_iri"], "label": c["label"], "color": c["color"],
                      "geometry": c["geometry"], "min_zoom": c["min_zoom"], "draw_order": c.get("draw_order"),
-                     "count": counts.get(c["class"], 0)} for c in d["classes"]],
+                     "count": None if counts is None else counts.get(c["class"], 0)} for c in d["classes"]],
         "facets": [{"key": f["key"], "class": f["class"], "label": f["label"], "kind": f["kind"],
                     "datatype": f["datatype"], "unit": f["unit"], "position": f["position"],
                     "color_by": f.get("color_by")}

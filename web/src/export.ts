@@ -97,7 +97,7 @@ export async function openExport() {
 
 function classesInSelection(): string[] {
   const s = store.get();
-  const all = (s.meta?.classes ?? []).filter((c) => c.count > 0).map((c) => c.class);
+  const all = (s.meta?.classes ?? []).filter((c) => c.count !== 0).map((c) => c.class);
   return s.classes.length ? all.filter((c) => s.classes.includes(c)) : all;
 }
 

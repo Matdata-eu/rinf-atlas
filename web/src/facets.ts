@@ -2,7 +2,7 @@
 import { api, isAbort, type FacetMeta, type FacetResult, type FacetsResponse, type FilterValue, type RangeFilter, type TermCount, type TermValue, type Validity } from './api';
 import { datasetLabel } from './datasets';
 import { setResultClasses } from './export';
-import { changed, debounce, fmt, h, isFilterEmpty, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
+import { changed, debounce, fmt, h, isFilterEmpty, preparing, PREPARING_TEXT, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
 import { PALETTE_ICON, setColorBy } from './thematic';
 import { CHECK_COLOURS, checkLabel, checkResult, viewFacets } from './checks';
 
@@ -108,7 +108,7 @@ async function load() {
     }
     render();
   } catch (e) {
-    if (!isAbort(e)) { console.error(e); facetsEl.replaceChildren(h('p', { class: 'error' }, `Could not load facets: ${(e as Error).message}`)); }
+    if (!isAbort(e)) { console.error(e); facetsEl.replaceChildren(preparing() ? h('p', { class: 'muted small' }, PREPARING_TEXT) : h('p', { class: 'error' }, `Could not load facets: ${(e as Error).message}`)); }
   } finally {
     document.getElementById('side')!.classList.remove('loading');
   }
@@ -187,18 +187,18 @@ function renderClasses() {
   const counts = data?.by_class ?? {};
   // Classes with nothing indexed in this environment are hidden; ones the current
   // filters empty stay (greyed) so the list does not jump around.
-  const shown = (s.meta?.classes ?? []).filter((c) => c.count > 0 || s.classes.includes(c.class));
+  const shown = (s.meta?.classes ?? []).filter((c) => c.count !== 0 || s.classes.includes(c.class));
   const els = shown.map((c) => {
     const r = rowFor(c);
     // by_class leaves out classes with no match (e.g. none in view): those count 0, not the total.
     const n = data ? counts[c.class] ?? 0 : c.count;
     r.label.classList.toggle('zero', n === 0);
     r.box.checked = s.classes.includes(c.class);
-    r.count.textContent = fmt.format(n);
+    r.count.textContent = n === null ? '' : fmt.format(n);
     // Features without geometry are counted but never drawn; say so when they are a noticeable share.
     const u = data?.unlocated_by_class?.[c.class] ?? 0;
     // An idle eye keeps its slot (invisible, inert), so counts and filter buttons line up on every row.
-    const idle = s.view.zoom >= (c.min_zoom ?? 0) || (n > 0 && u === n);
+    const idle = s.view.zoom >= (c.min_zoom ?? 0) || (!!n && u === n);
     r.hint.classList.toggle('idle', idle);
     r.hint.inert = idle;
     const forced = s.allZoom.includes(c.class);
@@ -211,7 +211,7 @@ function renderClasses() {
       : `Zoom in to see: drawn on the map from zoom ${c.min_zoom}; click to draw it at every zoom`;
     r.hint.setAttribute('aria-label', forced ? `${c.label}: drawn at every zoom, click to draw from zoom ${c.min_zoom} only`
       : `${c.label}: zoom in to see, or click to draw at every zoom`);
-    r.nomap.hidden = !(u > 0 && u >= n * NOMAP_SHARE);
+    r.nomap.hidden = !(u > 0 && u >= (n ?? 0) * NOMAP_SHARE);
     const tip = (u === n ? 'No location in RINF, not on the map' : `${fmt.format(u)} without location, not on the map`)
       + '. Listed in the results, but the infrastructure manager published no coordinates for them.';
     r.nomap.dataset.tip = tip;
