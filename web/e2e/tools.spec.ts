@@ -137,6 +137,15 @@ test('a full export is queued as a job with a recipe', async ({ page, errors: _ 
   await expect(page.locator('dialog.export-dialog .export-job').first()).toBeVisible();
 });
 
+test('a code without a name shows its list in the legend and the filter', async ({ page, errors: _ }) => {
+  // ERA's vocabulary is not in the sample, so none of its codes has a name (#280)
+  await openApp(page, 'c=running-track&col=running-track/gsmRVersion');
+  await expect(page.locator('#legend')).toContainText('gsmr-versions/50');
+  await page.getByRole('button', { name: 'Filters for Running track' }).click();
+  await page.getByRole('button', { name: 'GSM-R version', exact: true }).click();
+  await expect(page.locator('[data-facet="running-track/gsmRVersion"] .terms label').first()).toContainText('gsmr-versions/50');
+});
+
 test('map colours by a facet show a legend', async ({ page, errors: _ }) => {
   await openApp(page, 'c=section-of-line');
   await page.locator('#colorby-btn').click();

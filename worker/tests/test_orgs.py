@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 import xlsxwriter
-from atlas import era, ingest, orgs
+from atlas import codes, era, ingest, orgs
 from atlas.state import State
 from atlas.tt_store import TripleTrail
 
@@ -216,3 +216,40 @@ def test_a_provider_does_not_rename_a_shared_concept(server, tmp_path):
     st.set_setting("prod", ingest.SHARED_LABELS_KEY, "pending")
     assert ing.drop_provider_labels(tt, VocabEnv()) == 1
     assert names(g) == own and names(vocab) == era_names
+
+
+@needs_tt
+def test_a_code_that_nobody_names_gets_a_name(server, tmp_path):
+    """#280: a retired ETCS level read "10" between the levels 0, 1 and 2."""
+    tt, atlas = TripleTrail(server, "prod"), TripleTrail(server, "atlas")
+    tt.update("DROP ALL")
+    atlas.update("DROP ALL")
+    era_, c = "http://data.europa.eu/949/", codes.CONCEPTS
+    tt.update(f"""PREFIX era: <{era_}> INSERT DATA {{
+      GRAPH <{era_}graph/0076> {{
+        <http://ex/t1> era:etcs <http://ex/e1> , <http://ex/e2> , <http://ex/e3> .
+        <http://ex/e1> era:etcsLevelType <{c}etcs-levels/10> . <http://ex/e2> era:etcsLevelType <{c}etcs-levels/40> .
+        <http://ex/e3> era:etcsLevelType <{c}etcs-levels/20> ; era:other <{c}not-a-facet/1> .
+        <http://ex/t1> era:gsmRVersion <{c}gsmr-versions/30> . }}
+      GRAPH <{era_}graph/rinf/skos> {{ <{c}etcs-levels/20> <http://www.w3.org/2004/02/skos/core#prefLabel> "1"@en . }} }}""")
+
+    def written():
+        rows = tt.select(f"SELECT ?r ?l WHERE {{ GRAPH <{codes.CODES_GRAPH}> {{ ?r <{LABEL}> ?l }} }}")
+        return {b["r"]["value"][len(c):]: b["l"]["value"] for b in rows}
+
+    @dataclass
+    class ShapesCfg(Cfg):
+        shapes_dir: Path = Path(__file__).resolve().parents[2] / "shapes"
+    st = State(atlas)
+    ing = ingest.Ingest(ShapesCfg(tmp_path, None, tmp_path / "none.xlsx"), st, client_for=lambda env: tt)
+    # an instance from before has nothing written: the next sync does it without loading a graph
+    assert ing.write_code_names(tt, Env()) == 3
+    assert written() == {"etcs-levels/10": "No ETCS (retired code 10)", "etcs-levels/40": "3 (retired code 40)",
+                         "gsmr-versions/30": "gsmr-versions/30"}
+    assert ing.write_code_names(tt, Env()) is None
+    # ERA brings a name back: it wins, and ours goes
+    tt.update(f"""INSERT DATA {{ GRAPH <{era_}graph/rinf/skos> {{
+      <{c}etcs-levels/40> <http://www.w3.org/2004/02/skos/core#prefLabel> "3"@en . }} }}""")
+    st.set_setting("prod", ingest.CODE_NAMES_KEY, "pending")
+    assert ing.write_code_names(tt, Env()) == 2
+    assert "etcs-levels/40" not in written()
