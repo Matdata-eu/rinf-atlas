@@ -30,7 +30,7 @@ Back / Forward, every parameter that is absent is reset to its default.
 | Key | Value | Default |
 |---|---|---|
 | `env` | Environment key (`prod`, `uat`, ...) | the server's default environment |
-| `map` | `zoom/lat/lng`, at most 2 / 5 / 5 decimals, trailing zeros dropped | the initial view |
+| `map` | `zoom/lat/lng`, at most 2 / 5 / 5 decimals, trailing zeros dropped; zoom 0 to 22, latitude -90 to 90, longitude -180 to 180 | the initial view |
 | `c` | Selected classes, `,` separated (`section-of-line,tunnel`) | none |
 | `f` | Facet filters, see [Filters](#filters) | none |
 | `q` | Search text | empty |
@@ -57,6 +57,18 @@ Back / Forward, every parameter that is absent is reset to its default.
 
 `tab`, `nav` and `dir` are read only with `sel`; `colh` only with `col`;
 `lpr` only with `lp`; `vehn` only with `veh`.
+
+### Values that do not exist
+
+A mistyped or outdated value is dropped without a message, and the rest of
+the link applies. The address bar then shows the link without it.
+- A `map` that is incomplete, not numeric or out of range opens the initial
+  view.
+- Classes the environment does not have are left out of `c` and `az`, and so
+  are filters in `f` on such a class (`siding-track/gauge`). With no class
+  left, the link opens as if the parameter were absent. This happens once the
+  environment's classes are known (`/api/meta`), before anything is counted,
+  listed or drawn.
 
 ## Encoding
 

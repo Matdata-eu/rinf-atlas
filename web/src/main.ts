@@ -16,7 +16,7 @@ import { initViews } from './views';
 import { maybeOpenTour } from './tour';
 import { setTheme, themePref, type ThemePref } from './theme';
 import { changed, debounce, h, isFilterEmpty, queryState, store, type AppState, type SideTab } from './state';
-import { buildHash, currentLink, fromUrl, parseHash, URL_DEFAULTS, writeUrl } from './url';
+import { buildHash, currentLink, dropUnknownClasses, fromUrl, parseHash, URL_DEFAULTS, writeUrl } from './url';
 
 /** Facet key of the data quality layer's findings (worker/atlas/quality.py FACET). */
 const QA_FACET = 'quality';
@@ -267,7 +267,11 @@ function initMapTools() {
 async function loadMeta(env: string) {
   try {
     const meta = await api.meta(env);
-    if (store.get().env === env) store.set({ meta });
+    if (store.get().env !== env) return;
+    const fix = dropUnknownClasses(store.get(), meta);
+    // Cleaning a link is no navigation: it must not leave the broken link behind as a history entry.
+    if (Object.keys(fix).length) fromUrl(() => store.set({ meta, ...fix }), store.get.bind(store));
+    else store.set({ meta });
   } catch (e) {
     statusEl.replaceChildren(h('button', { class: 'status-btn', title: (e as Error).message },
       h('span', { class: 'dot bad' }), h('span', {}, 'Datasets (API unavailable)')));
@@ -313,11 +317,15 @@ async function main() {
   // Back / Forward between entries, or a link pasted over the current one: show that state.
   const onUrl = () => {
     if (location.hash === buildHash(store.get())) return; // already showing it (popstate and hashchange both fire)
-    const next = parseHash(location.hash);
     const cur = store.get();
-    const envKey = next.env && envs.some((e) => e.key === next.env) ? next.env : cur.env;
-    fromUrl(() => store.set({ ...URL_DEFAULTS, ...next, env: envKey, ...(envKey !== cur.env ? { meta: null } : {}) }), store.get.bind(store));
-    if (next.view) jumpToView(next.view);
+    const link = parseHash(location.hash);
+    const next = { ...cur, ...URL_DEFAULTS, ...link };
+    if (!envs.some((e) => e.key === next.env)) next.env = cur.env;
+    if (next.env !== cur.env) next.meta = null; // loadMeta drops the unknown classes then
+    else if (next.meta) Object.assign(next, dropUnknownClasses(next, next.meta));
+    fromUrl(() => store.set(next), store.get.bind(store));
+    persist(); // also when nothing changed: the address bar may still name what was dropped
+    if (link.view) jumpToView(link.view);
   };
   window.addEventListener('popstate', onUrl);
   window.addEventListener('hashchange', onUrl);

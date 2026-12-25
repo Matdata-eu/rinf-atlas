@@ -8,8 +8,8 @@
 // Older links (the JSON `f` and `lp`, space separated `ds` and `colh`, full IRIs) still open.
 // Continuous changes (pan, zoom, legend toggles, typing) replace the current history entry;
 // meaningful navigation (filters, selection, opening a tool) pushes one, so Back undoes it.
-import type { FilterValue, ProfileSpec, TermValue, Validity, VehicleValues } from './api';
-import { isFilterEmpty, type AppState, type DescribeNav, type DetailTab, type MapView, type SideTab } from './state';
+import type { FilterValue, Meta, ProfileSpec, TermValue, Validity, VehicleValues } from './api';
+import { EUROPE, isFilterEmpty, type AppState, type DescribeNav, type DetailTab, type MapView, type SideTab } from './state';
 
 // ---------- IRI prefixes ----------
 /** Prefixes for IRIs in links; longest namespace wins when writing. Never change a mapping (old links). */
@@ -136,11 +136,16 @@ export function decProfile(s: string): ProfileSpec | null {
 }
 
 // ---------- map view: zoom/lat/lng ----------
+/** MapLibre's own maximum, which the map keeps. */
+const MAX_ZOOM = 22;
 const round = (x: number, n: number) => String(Number(x.toFixed(n)));
 export const encView = (v: MapView) => `${round(v.zoom, 2)}/${round(v.lat, 5)}/${round(v.lng, 5)}`;
+/** Null for anything that is not a position on the map: MapLibre throws on a latitude past the poles. */
 export function decView(s: string): MapView | null {
   const m = s.split('/').map(Number);
-  return m.length === 3 && m.every(Number.isFinite) ? { zoom: m[0], lat: m[1], lng: m[2] } : null;
+  if (m.length !== 3 || !m.every(Number.isFinite)) return null;
+  const [zoom, lat, lng] = m;
+  return zoom >= 0 && zoom <= MAX_ZOOM && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { zoom, lat, lng } : null;
 }
 
 // ---------- the whole hash ----------
@@ -163,8 +168,7 @@ export function parseHash(hash: string): Partial<AppState> {
   const out: Partial<AppState> = {};
   if (get('env')) out.env = get('env');
   if (get('vw')) out.lens = get('vw');
-  const view = decView(get('map'));
-  if (view) out.view = view;
+  if (get('map')) out.view = decView(get('map')) ?? EUROPE;
   if (get('c')) out.classes = get('c').split(',').filter(Boolean);
   if (get('f')) out.filters = decFilters(get('f'));
   if (get('q')) out.q = get('q');
@@ -201,6 +205,18 @@ export function parseHash(hash: string): Partial<AppState> {
   if (p.has('veh')) {
     out.vehicle = { name: get('vehn').trim().slice(0, 200) || 'Shared vehicle', values: decVehicle(get('veh')) };
   }
+  return out;
+}
+
+/** What has to change in a link's state so that it names only classes the environment has: an unknown
+ *  one (mistyped, or renamed since) would fail every request. Known only once the metadata is in. */
+export function dropUnknownClasses(s: Pick<AppState, 'classes' | 'filters' | 'allZoom'>, meta: Meta): Partial<AppState> {
+  const known = new Set(meta.classes.map((c) => c.class));
+  const hasClass = (key: string) => !key.includes('/') || known.has(key.slice(0, key.indexOf('/')));
+  const out: Partial<AppState> = {};
+  if (!s.classes.every((c) => known.has(c))) out.classes = s.classes.filter((c) => known.has(c));
+  if (!s.allZoom.every((c) => known.has(c))) out.allZoom = s.allZoom.filter((c) => known.has(c));
+  if (!Object.keys(s.filters).every(hasClass)) out.filters = Object.fromEntries(Object.entries(s.filters).filter(([k]) => hasClass(k)));
   return out;
 }
 
