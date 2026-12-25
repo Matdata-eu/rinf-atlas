@@ -561,6 +561,8 @@ export interface ExportProfiles {
 export interface ExportCreate {
   state: QueryState; format: string; profile: string | null; include: string[] | null;
   values: 'label' | 'iri' | 'both'; headers: 'label' | 'rinf' | 'path'; shape: 'wide' | 'long'; parts: boolean; gzip: boolean;
+  /** The link to this selection, for the citation in the recipe. */
+  link: string;
 }
 export interface ExportJob {
   id: string; env: string; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'expired';

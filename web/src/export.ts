@@ -6,6 +6,7 @@
 // download link, and remembers this browser's recent exports.
 import { api, type ExportColumn, type ExportFormat, type ExportJob, type ExportProfiles } from './api';
 import { fmt, h, queryState, store } from './state';
+import { selectionLink } from './url';
 
 const RECENT_KEY = 'rinf-atlas.exports';
 const MAX_RECENT = 8;
@@ -263,6 +264,7 @@ async function queue(btn: HTMLButtonElement) {
     const job = await api.createExport({
       state: queryState(s), format, profile: needsProfile() ? prof?.key ?? null : null,
       include: include ? [...new Set(include)] : null, values, headers, shape: isTable() ? shape : 'wide', parts, gzip,
+      link: selectionLink(s),
     });
     remember(job);
     jobs.set(job.id, job);

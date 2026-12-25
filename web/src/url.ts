@@ -314,3 +314,9 @@ export function currentLink(s: AppState): string {
   return location.href;
 }
 
+/** The link to what is selected in the current view, without what else is open or entered (an
+ *  element, a line profile, a vehicle): it goes in the recipe of an export. */
+export function selectionLink(s: AppState): string {
+  const { classes, filters, graphs, q, validity, limitToView } = s;
+  return location.href.replace(/#.*$/, '') + buildHash({ ...s, ...URL_DEFAULTS, classes, filters, graphs, q, validity, limitToView });
+}

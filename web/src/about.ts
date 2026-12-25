@@ -44,13 +44,15 @@ export function openAbout() {
         h('h3', {}, 'Credits'),
         h('ul', { class: 'credits' },
           h('li', {}, 'Data: ', link('https://www.era.europa.eu/domains/registers/rinf_en', 'European Union Agency for Railways (ERA), RINF'),
-            '. This application is not affiliated with ERA.'),
+            '. The infrastructure managers who submit it remain responsible for it, and ERA\'s ',
+            link('https://www.era.europa.eu/system/files/2022-11/rinf_terms_of_use_en.pdf', 'RINF terms of use'),
+            ' apply. This application is not affiliated with ERA.'),
           h('li', {}, 'Basemap: ', link('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors'),
             '; railway overlay: ', link('https://www.openrailwaymap.org/', 'OpenRailwayMap'), ' (CC-BY-SA)'),
           h('li', {}, 'Built with ', link('https://maplibre.org/', 'MapLibre GL JS'), ', ', link('https://visjs.github.io/vis-network/', 'vis-network'),
             ', ', link('https://github.com/Matdata-eu/tripletrail', 'TripleTrail'),
             ' and ', link('https://fastapi.tiangolo.com/', 'FastAPI')),
-          h('li', {}, 'Made by ', link('https://matdata.eu', 'Matdata'), ' · MIT licence')),
+          h('li', {}, 'Made by ', link('https://matdata.eu', 'Matdata'), ' · the code has the MIT licence, which does not cover the data')),
         h('p', { class: 'muted small' }, `Version ${__APP_VERSION__}`)));
     document.body.append(dlg);
   }
