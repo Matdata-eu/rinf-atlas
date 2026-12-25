@@ -9,6 +9,7 @@ import { changed, debounce, fmt, h, PREPARING_TEXT, preparing, queryState, store
 const PAGE = 50;
 const list = document.getElementById('results') as HTMLOListElement;
 const none = document.getElementById('results-none') as HTMLDivElement;
+const said = document.getElementById('results-said') as HTMLParagraphElement;
 const more = document.getElementById('results-more') as HTMLButtonElement;
 const badge = document.getElementById('result-count') as HTMLSpanElement;
 const unlocatedMsg = document.getElementById('results-unlocated') as HTMLParagraphElement;
@@ -34,6 +35,7 @@ async function load(reset: boolean) {
     unlocated = r.unlocated ?? 0;
     if (reset) places = new Map();
     render(reset);
+    if (reset) announce(s.q.trim());
     void loadPlaces(s.env, r.items, ctl.signal);
   } catch (e) {
     if (!isAbort(e)) { console.error(e); none.replaceChildren(); list.replaceChildren(preparing() ? h('li', { class: 'muted empty' }, PREPARING_TEXT) : h('li', { class: 'error' }, `Search failed: ${(e as Error).message}`)); }
@@ -95,6 +97,15 @@ function render(reset: boolean) {
   if (reset) list.parentElement!.scrollTop = 0;
   more.hidden = items.length >= total;
   more.textContent = `Load more (${fmt.format(total - items.length)} left)`;
+}
+
+/** Tells screen readers what a search found, once: the results can be in the tab that is not open. */
+let saidFor = '';
+function announce(q: string) {
+  if (q === saidFor && total) return;
+  saidFor = q;
+  said.textContent = total ? `${fmt.format(total)} result${total === 1 ? '' : 's'}${q ? ` for “${q}”` : ''}`
+    : [...none.querySelectorAll('p')].map((p) => p.textContent).join(' ');
 }
 
 /** What to try next when nothing matches: the search as RINF has the names, and what narrows it. */

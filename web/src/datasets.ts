@@ -352,14 +352,18 @@ function render() {
   filter.addEventListener('input', () => { needle = filter.value; const pos = filter.selectionStart; render(); const f = dlg!.querySelector<HTMLInputElement>('.dlg-tools input'); f?.focus(); f?.setSelectionRange(pos, pos); });
   const rem = h('label', { class: 'toggle small' }, h('input', { type: 'checkbox', checked: showRemoved, onchange: () => { showRemoved = !showRemoved; render(); } }), ` Show removed (${removed})`);
 
+  // Everything is made again: the focus goes back to the control that had it, or to Close.
+  const controls = () => [...dlg!.querySelectorAll<HTMLElement>('button, a[href], input, select, summary')];
+  const at = controls().indexOf(document.activeElement as HTMLElement);
   dlg.replaceChildren(head(), summary(rows),
     h('div', { class: 'dlg-tools' }, filter, removed ? rem : null),
     h('div', { class: 'dlg-scroll' }, h('table', { class: 'ds-table ds-list' },
       h('thead', {}, h('tr', {}, th('provider', 'Infrastructure manager'), th('country', 'Country'),
         h('th', {}, 'File'), th('status', 'Status'), th('features', 'Features', 'num'),
-        qa ? th('quality', 'Data quality') : null, th('ingested_at', 'Processed'), h('th', {}))),
+        qa ? th('quality', 'Data quality') : null, th('ingested_at', 'Processed'), h('th', {}, h('span', { class: 'sr-only' }, 'Map')))),
       h('tbody', {}, ...body))));
   if (!list.length) dlg.append(h('p', { class: 'muted small pad' }, 'No datasets match.'));
+  if (dlg.open) (controls()[at] ?? controls()[0]).focus();
 }
 
 async function showOnMap(graph: string) {

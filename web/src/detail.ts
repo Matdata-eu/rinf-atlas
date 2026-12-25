@@ -9,6 +9,7 @@ import { periodText } from './period';
 import { showLineProfile } from './profile';
 import { literalText, ntText, pathText, prefixed, shortIri } from './rdf';
 import { changed, h, store, unitLabel, type DetailTab } from './state';
+import { markTab, tabKeys } from './tabs';
 import { describeOf } from './url';
 
 const panel = document.getElementById('detail') as HTMLElement;
@@ -126,7 +127,16 @@ function render() {
   if (!s.selected) return;
   const title = feature?.label || (s.selected ? shortIri(s.selected) : '');
   const tabs: [DetailTab, string][] = [['properties', 'Properties'], ['describe', 'Describe'], ['graph', 'Graph']];
-  const body = h('div', { class: 'detail-body' });
+  // The panel is made again when a tab opens: the tab keeps the focus.
+  const focused = panel.contains(document.activeElement) ? document.activeElement!.id : '';
+  const body = h('div', { class: 'detail-body', id: 'detail-pane', role: 'tabpanel', 'aria-labelledby': `dtab-${s.detailTab}`, tabindex: '0' });
+  const tablist = h('div', { class: 'tabs detail-tabs', role: 'tablist', 'aria-label': 'Feature details' }, ...tabs.map(([k, label]) => {
+    const tab = h('button', { class: 'tab', role: 'tab', id: `dtab-${k}`, 'aria-controls': 'detail-pane', 'data-dtab': k,
+      onclick: () => store.set({ detailTab: k }) }, label);
+    markTab(tab, s.detailTab === k);
+    return tab;
+  }));
+  tabKeys(tablist);
 
   panel.replaceChildren(
     h('div', { class: 'detail-head' },
@@ -140,11 +150,10 @@ function render() {
           copyIriButton(s.selected))),
       zoomButton(),
       h('button', { class: 'icon-btn', 'aria-label': 'Close details', onclick: close }, '×')),
-    h('div', { class: 'tabs detail-tabs', role: 'tablist' }, ...tabs.map(([k, label]) =>
-      h('button', { class: 'tab', role: 'tab', 'aria-selected': String(s.detailTab === k), 'data-dtab': k,
-        onclick: () => store.set({ detailTab: k }) }, label))),
+    tablist,
     body,
   );
+  if (focused) document.getElementById(focused)?.focus();
   graph?.destroy(); graph = null;
   if (s.detailTab === 'properties') renderProperties(body);
   else if (s.detailTab === 'describe') renderDescribe(body);

@@ -16,6 +16,7 @@ import { initViews } from './views';
 import { maybeOpenTour } from './tour';
 import { setTheme, themePref, type ThemePref } from './theme';
 import { changed, debounce, h, isFilterEmpty, preparing, PREPARING_TEXT, queryState, store, type AppState, type SideTab } from './state';
+import { markTab, tabKeys } from './tabs';
 import { buildHash, currentLink, dropUnknownClasses, fromUrl, parseHash, URL_DEFAULTS, writeUrl } from './url';
 
 /** Facet key of the data quality layer's findings (worker/atlas/quality.py FACET). */
@@ -98,22 +99,29 @@ function initTopBar(envs: Env[]) {
   $('share-btn').addEventListener('click', share);
 }
 
+/** One button for every state, so that it keeps the focus and gets it back from the dialog. */
+const statusBtn = h('button', { class: 'status-btn' });
+function showStatus(title: string, ...content: Node[]) {
+  statusBtn.title = title;
+  statusBtn.replaceChildren(...content);
+  if (!statusBtn.isConnected) statusEl.replaceChildren(statusBtn);
+}
+
 function renderStatus() {
   const m = store.get().meta;
   if (!m) {
-    statusEl.replaceChildren(h('button', { class: 'status-btn', title: 'Click to see every dataset and its status.' },
-      h('span', { class: 'dot' }), h('span', {}, store.get().env ? 'Datasets…' : 'Datasets (API not ready)')));
+    showStatus('Click to see every dataset and its status.',
+      h('span', { class: 'dot' }), h('span', {}, store.get().env ? 'Datasets…' : 'Datasets (API not ready)'));
     return;
   }
   const d = m.datasets;
   const when = d.last_ingest ? new Date(d.last_ingest).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'never';
   const ok = d.loaded >= d.total;
   const failed = d.failed ? ` · ${d.failed} failed` : '';
-  statusEl.replaceChildren(
-    h('button', { class: 'status-btn', title: `Last dataset processed ${when}. Click to see every dataset and its status.` },
-      h('span', { class: `dot ${d.failed ? 'bad' : ok ? 'ok' : 'warn'}` }),
-      h('span', {}, `${d.loaded}/${d.total} datasets processed${failed}`),
-      h('span', { class: 'status-when' }, ` · ${when}`)));
+  showStatus(`Last dataset processed ${when}. Click to see every dataset and its status.`,
+    h('span', { class: `dot ${d.failed ? 'bad' : ok ? 'ok' : 'warn'}` }),
+    h('span', {}, `${d.loaded}/${d.total} datasets processed${failed}`),
+    h('span', { class: 'status-when' }, ` · ${when}`));
 }
 
 // ---------- theme switch: auto (follow the OS) -> light -> dark ----------
@@ -145,7 +153,7 @@ function initSide() {
   const tabs = side.querySelectorAll<HTMLButtonElement>('.side-head .tab');
   const apply = () => {
     const t = store.get().sideTab;
-    tabs.forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+    tabs.forEach((b) => markTab(b, b.dataset.tab === t));
     $('pane-filters').hidden = t !== 'filters';
     $('pane-results').hidden = t !== 'results';
   };
@@ -153,6 +161,7 @@ function initSide() {
     store.set({ sideTab: b.dataset.tab as SideTab });
     side.classList.add('expanded');
   }));
+  tabKeys(side.querySelector<HTMLElement>('.side-head .tabs')!);
   $('sheet-toggle').addEventListener('click', () => side.classList.toggle('expanded'));
   store.subscribe((s, prev) => { if (changed(s, prev, 'sideTab')) apply(); });
   apply();
@@ -185,8 +194,13 @@ function initSideResize() {
     const saved = Number(localStorage.getItem(SIDE_W_KEY));
     if (saved) setWidth(saved);
   } catch { /* private mode */ }
-  handle.setAttribute('aria-valuemin', String(SIDE_W_MIN));
-  handle.setAttribute('aria-valuemax', String(max()));
+  const values = () => {
+    handle.setAttribute('aria-valuemin', String(SIDE_W_MIN));
+    handle.setAttribute('aria-valuemax', String(max()));
+    handle.setAttribute('aria-valuenow', String(Math.round(width())));
+  };
+  values();
+  window.addEventListener('resize', values);
   handle.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
@@ -283,8 +297,7 @@ async function loadMeta(env: string) {
     restMsg();
     if (preparing()) awaitCounts(env);
   } catch (e) {
-    statusEl.replaceChildren(h('button', { class: 'status-btn', title: (e as Error).message },
-      h('span', { class: 'dot bad' }), h('span', {}, 'Datasets (API unavailable)')));
+    showStatus((e as Error).message, h('span', { class: 'dot bad' }), h('span', {}, 'Datasets (API unavailable)'));
     showMsg(`Could not load metadata: ${(e as Error).message}`, 8000);
   }
 }

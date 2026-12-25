@@ -146,6 +146,7 @@ code { font-family: var(--mono); font-size: 0.92em; }
 .ds-stats dd strong { font-size: 18px; font-weight: 600; }
 .ds-quality { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; }
 .ds-quality-counts, .ds-quality-links { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ds-quality-links a { line-height: 24px; }
 .ds-quality-links a + a::before { content: "·"; color: var(--muted); margin-right: 6px; display: inline-block; }
 .ds-quality .error { margin: 0; flex-basis: 100%; }
 /* Data quality under other versions of ERA's shapes (rinf-atlas#262) */
@@ -462,6 +463,7 @@ a.btn { color: inherit; text-decoration: none; } /* links that act as buttons lo
 .map-picker small { grid-column: 2; color: var(--muted); font-size: 12px; }
 .map-picker .qa-dot { grid-column: 3; grid-row: 1; align-self: start; margin-top: 3px; }
 .maplibregl-ctrl-attrib { font-size: 11px; }
+.map-wrap .maplibregl-ctrl-attrib a { text-decoration: underline; }
 .map-wrap .zoom-level {
   padding: 1px 5px; border-radius: 3px; background: color-mix(in srgb, var(--surface) 80%, transparent);
   color: var(--text); font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: auto;
@@ -493,6 +495,7 @@ a.btn { color: inherit; text-decoration: none; } /* links that act as buttons lo
 .kv th, .kv td, .triples th, .triples td { text-align: left; vertical-align: top; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--border); }
 .kv th { width: 40%; color: var(--muted); font-weight: 500; }
 .kv td { overflow-wrap: anywhere; }
+.kv td > div + div { margin-top: 6px; } /* links in it are 24 px apart (WCAG 2.2, target size) */
 .triples { table-layout: fixed; font-size: 13px; }
 .triples thead th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; }
 .triples th:first-child, .triples td:first-child { width: 40%; }
@@ -515,7 +518,7 @@ a.btn { color: inherit; text-decoration: none; } /* links that act as buttons lo
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .seg-btn { border: 0; background: var(--surface); padding: 4px 10px; cursor: pointer; font-size: 12px; }
 .seg-btn + .seg-btn { border-left: 1px solid var(--border); }
-.seg-btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.seg-btn[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
 
 .graph { flex: 1; min-height: 360px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .graph-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
@@ -594,7 +597,7 @@ a.btn { color: inherit; text-decoration: none; } /* links that act as buttons lo
 .filter-badge:empty { display: none; }
 .filter-badge {
   position: absolute; top: -2px; right: -2px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px;
-  background: var(--accent); color: #fff; font-size: 10px; line-height: 14px; text-align: center;
+  background: var(--accent); color: var(--surface); font-size: 10px; line-height: 14px; text-align: center;
 }
 .class-facets { margin: 2px 0 8px 26px; padding-left: 10px; border-left: 2px solid var(--border); }
 .class-facets .facet:first-child { margin-top: 0; border-top: 0; }
@@ -657,7 +660,7 @@ a.btn { color: inherit; text-decoration: none; } /* links that act as buttons lo
 .export-select { height: 30px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); padding: 0 8px; }
 .export-fmt-desc { flex-basis: 100%; }
 .export-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; }
-.btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.btn-primary { background: var(--accent); color: var(--surface); border-color: var(--accent); }
 .btn-primary:hover { filter: brightness(1.08); }
 .export-tree { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; margin: 4px 0 8px; font-size: 13px; width: 100%; }
 .export-class { margin: 4px 0; }
@@ -946,7 +949,7 @@ details.compat-disclaimer[open] summary { margin-bottom: 4px; }
 }
 
 /* "Vehicle check": a map tool with a floating panel (a bottom sheet on phones), like the line profile */
-.map-tools .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.map-tools .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
 .map-tools .btn.compat-on:not([aria-pressed="true"])::after {
   content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-left: 6px; vertical-align: 1px;
   background: conic-gradient(#12b76a 0 33%, #f5b301 0 66%, #e5484d 0);
@@ -1078,8 +1081,8 @@ body.train-editor-open .compat-legend, body.train-editor-open .vehicle-panel { d
 body.profile-open .map-wrap > .map { bottom: var(--profile-h); }
 .map-wrap:has(.profile.expanded) > .map { bottom: 62%; }
 body.profile-open .map-msg { bottom: calc(var(--profile-h) + 36px); }
-.map-tools .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.map-tools .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
 .btn-primary:hover { background: var(--accent); filter: brightness(1.08); }
 
 .profile {
@@ -1230,7 +1233,8 @@ body.profile-max .detail { position: fixed; top: 0; right: 0; bottom: 0; width: 
 .qa-counts { display: inline-flex; flex-wrap: wrap; align-items: center; color: inherit; }
 .qa-counts .chev { margin-left: 2px; transform: rotate(-45deg); }
 .qa-counts[aria-expanded=true] .chev { transform: rotate(45deg); }
-.qa-links { display: flex; gap: 10px; margin-top: 2px; font-size: 12px; }
+.qa-links { display: flex; gap: 10px; font-size: 12px; line-height: 24px; }
+.qa-links > * { min-width: 24px; line-height: inherit; }
 .qa-rules-row td { background: var(--surface-2); }
 .qa-rules { width: 100%; border-collapse: collapse; font-size: 12px; }
 .qa-rules td { padding: 3px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
