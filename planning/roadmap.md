@@ -82,7 +82,7 @@ Not scheduled, no order yet.
 
 - **The remaining TSI OPE Appendix D1 checks** in the vehicle check: #162 with #213, #215, #216 and
   #217, and #166.
-- **Macro and meso levels** of the network: #67, waiting on three answers.
+- **Macro and meso levels** of the network: #67, parked until it is thought through.
 - **Small improvements**: #296, #299, #300, #304.
 - **New directions**, each needing an issue and Mathias's go first: what changed between two versions
   of a dataset, completeness per infrastructure manager, comparing PROD with UAT, and own data on top
