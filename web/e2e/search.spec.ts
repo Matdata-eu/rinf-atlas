@@ -58,6 +58,35 @@ test('search finds an operational point by its code (uopid)', async ({ page, err
   await expect(page.locator('#results .result-row').first()).toContainText('Bettembourg-Voyageurs');
 });
 
+test('the details show a number with its unit', async ({ page, errors: _ }) => {
+  const list = async (cls: string) => (await (await page.request.get(`/tt/prod/tiles/features?collection=${cls}&limit=1`)).json()).features[0].iri as string;
+  const cell = (label: string) => page.locator('#detail table.kv tr').filter({ has: page.locator('th').getByText(label, { exact: true }) }).locator('td > div');
+  // as the api gives them: each number has itself as its label
+  const facets = {
+    maximumPermittedSpeed: [{ value: 100, label: '100' }, { value: 80, label: '80' }],
+    'contactLineSystem.maximumContactWireHeight': [{ value: 6.2, label: '6.2' }],
+    'trackRaisedPantographsDistanceAndSpeed.raisedPantographsNumber': [{ value: 1, label: '1' }],
+    wheelSetGauge: [{ value: 'http://data.europa.eu/949/concepts/nominal-track-gauges/30', label: '1435' }],
+    hasLevelCrossings: [{ value: false, label: 'No' }],
+  };
+  await page.route(/\/api\/feature\?/, async (r) => {
+    const body = await (await r.fetch()).json();
+    if (body.classes.includes('running-track')) body.facets = facets;
+    await r.fulfill({ json: body });
+  });
+  const { facets: meta } = await (await page.request.get('/api/meta?env=prod')).json() as { facets: { key: string; label: string }[] };
+  const label = (key: string) => meta.find((f) => f.key === key)!.label;
+  await openApp(page, `vw=ertms&sel=${encodeURIComponent(await list('running-track'))}`);
+  await expect(cell(label('maximumPermittedSpeed'))).toHaveText(['100 km/h', '80 km/h']);
+  await expect(cell(label('contactLineSystem.maximumContactWireHeight'))).toHaveText('6.2 m');
+  await expect(cell(label('trackRaisedPantographsDistanceAndSpeed.raisedPantographsNumber'))).toHaveText('1');
+  await expect(cell(label('wheelSetGauge'))).toHaveText('1435');
+  await expect(cell(label('hasLevelCrossings'))).toHaveText('No');
+  await page.goto('about:blank');
+  await openApp(page, `sel=${encodeURIComponent(await list('section-of-line'))}`);
+  await expect(cell(label('lengthOfSectionOfLine'))).toHaveText(/^\d+(\.\d+)?\skm$/);
+});
+
 test('a result opens its details, which close again', async ({ page, errors: _ }) => {
   await openApp(page, 'q=Bettembourg-Voyageurs&side=results');
   await page.locator('#results .result-row button').filter({ hasText: 'Bettembourg-Voyageurs' }).first().click();

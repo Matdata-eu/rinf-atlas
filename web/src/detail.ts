@@ -7,7 +7,7 @@ import type { GraphHandle } from './graph';
 import { fitGeometry, flyTo, setSelectionGeometry } from './map';
 import { showLineProfile } from './profile';
 import { literalText, ntText, pathText, prefixed, shortIri } from './rdf';
-import { changed, fmt, h, store, unitLabel, type DetailTab } from './state';
+import { changed, h, store, unitLabel, type DetailTab } from './state';
 import { describeOf } from './url';
 
 const panel = document.getElementById('detail') as HTMLElement;
@@ -193,8 +193,9 @@ function renderProperties(body: HTMLElement) {
       h('th', {}, facetMeta.get(k)?.label ?? f.facet_labels?.[k] ?? k),
       h('td', {}, ...vals.map((v) => {
         const unit = facetMeta.get(k)?.unit;
-        const text = checkLabel(v.value) ?? v.label ?? (typeof v.value === 'boolean' ? (v.value ? 'Yes' : 'No')
-          : typeof v.value === 'number' && unit ? `${fmt.format(v.value)} ${unitLabel(unit)}` : String(v.value));
+        const name = checkLabel(v.value) ?? v.label ?? (typeof v.value === 'boolean' ? (v.value ? 'Yes' : 'No') : String(v.value));
+        // a number's label is the number itself; the space keeps the unit on its line
+        const text = typeof v.value === 'number' && unit ? `${name}\u00a0${unitLabel(unit)}` : name;
         const colour = checkColour(v.value);
         if (colour) return h('div', {}, h('span', { class: 'swatch', style: `background:${colour}`, 'aria-hidden': 'true' }), text);
         // link facets point at other indexed features: open them here
