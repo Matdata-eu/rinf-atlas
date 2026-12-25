@@ -47,6 +47,17 @@ code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/tt/atlas/tiles/facets")
 [ "$code" = 404 ] || fail "the atlas dataset is reachable through /tt/ ($code)"
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/tt/prod/tiles/features")
 [ "$code" = 403 ] || fail "POST through /tt/ answered $code"
+# The describe page's own files load, and nothing else of TripleTrail's tools app is reachable.
+page=$(curl -fsS -G -H 'Accept: text/html' "$BASE/tt/prod/describe" --data-urlencode "iri=$iri")
+assets=$(grep -oE '(src|href)="/tt/(~/assets|\$/ui)/[^"]+"' <<<"$page" | cut -d'"' -f2 | sort -u)
+grep -q '/describe.js$' <<<"$assets" || fail "the describe page names no describe.js"
+for a in $assets; do curl -fsS -o /dev/null "$BASE$a" || fail "the describe page's $a does not load"; done
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE$(grep '/describe.js$' <<<"$assets")")
+[ "$code" = 403 ] || fail "POST to a describe page's script answered $code"
+for path in '~/prod/explore' '~/prod/map' '~/config.json' '~/assets/%2e%2e/prod/explore' '$/datasets'; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/tt/$path")
+  [ "$code" = 404 ] || fail "/tt/$path is reachable ($code)"
+done
 echo "checking exports"
 state=$(python3 -c "import base64,json; print(base64.urlsafe_b64encode(json.dumps({'env':'prod','classes':['operational-point']}).encode()).decode().rstrip('='))")
 rows=$(curl -fsS "$BASE/api/export?state=$state&format=csv" | tail -n +2 | wc -l)

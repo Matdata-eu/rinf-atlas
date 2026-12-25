@@ -237,9 +237,9 @@ one of two forms:
    unchanged. The map keeps its layers and adds a copy per class (`{layer}@{class}`, TripleTrail
    has a source layer per collection). `/api/feature` reads a feature's classes, values, data
    quality results and geometry over SPARQL. The web's nginx proxies `/tt/{env}/tiles|ogc|describe`
-   read only (not `atlas`), plus `/tt/$/ui/` for the describe pages' scripts (TripleTrail runs
-   with `--base-path /tt`); the
-   `web` service is in `docker-compose.2.yml` on `ATLAS2_PORT` (8081).
+   read only (not `atlas`), plus `/tt/$/ui/` and `/tt/~/assets/` for the describe pages'
+   scripts (TripleTrail runs with `--base-path /tt`); the `web` service is in
+   `docker-compose.2.yml` on `ATLAS2_PORT` (8081).
 
    Since TripleTrail 0.3.1 the map has 1.x's data quality halo (the tiles carry each feature's
    `quality` beside its colour value, `prop.{collection}=quality`, tripletrail#589) and the
