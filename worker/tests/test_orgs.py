@@ -179,3 +179,40 @@ def test_write_names_replaces_the_role_labels(server, tmp_path, monkeypatch):
     tt.update(generic)
     assert ing.write_names(tt, Env(), pub, graphs_written=True) == 0
     assert labels(tt) == {(orgs.NAMES_GRAPH, ROLE.format("0084"), "ProRail"), (g, "http://ex/op", "Kept")}
+
+
+@needs_tt
+def test_a_provider_does_not_rename_a_shared_concept(server, tmp_path):
+    """#286: ERA's vocabularies name the country Greece, the Greek dataset "GRC"."""
+    tt, atlas = TripleTrail(server, "prod"), TripleTrail(server, "atlas")
+    tt.update("DROP ALL")
+    atlas.update("DROP ALL")
+    vocab, g = "http://data.europa.eu/949/graph/rinf/countries", "http://data.europa.eu/949/graph/0073"
+    pref = "http://www.w3.org/2004/02/skos/core#prefLabel"
+    renames = f"""INSERT DATA {{ GRAPH <{g}> {{ <http://ex/GRC> <{LABEL}> "GRC"@en ; <{pref}> "GRC"@en . }} }}"""
+    tt.update(f"""INSERT DATA {{
+      GRAPH <{vocab}> {{ <http://ex/GRC> <{pref}> "Greece"@en , "Grèce"@fr . <http://ex/only-fr> <{pref}> "Un"@fr . }}
+      GRAPH <{g}> {{ <http://ex/op> <{LABEL}> "Athens" . <http://ex/own-code> <{pref}> "Own"@en .
+                     <http://ex/only-fr> <{pref}> "One"@en . }} }}""")
+    tt.update(renames)
+
+    def names(graph):
+        return {(b["r"]["value"], b["l"]["value"]) for b in tt.select(
+            f"SELECT ?r ?l WHERE {{ GRAPH <{graph}> {{ ?r <{LABEL}>|<{pref}> ?l }} }}")}
+    era_names, own = names(vocab), {("http://ex/op", "Athens"), ("http://ex/own-code", "Own"), ("http://ex/only-fr", "One")}
+
+    @dataclass
+    class VocabEnv(Env):
+        vocab_graphs: tuple = (vocab,)
+    st = State(atlas)
+    st.set_dataset("prod", g, kind="provider", status="loaded", title="0073")
+    ing = ingest.Ingest(Cfg(tmp_path, None, tmp_path / "none.xlsx"), st, client_for=lambda env: tt)
+    # an instance from before: nothing says "done", so the next sync cleans it up
+    assert ing.drop_provider_labels(tt, VocabEnv()) == 1
+    assert names(g) == own and names(vocab) == era_names
+    # only after a graph was written again
+    tt.update(renames)
+    assert ing.drop_provider_labels(tt, VocabEnv()) == 0
+    st.set_setting("prod", ingest.SHARED_LABELS_KEY, "pending")
+    assert ing.drop_provider_labels(tt, VocabEnv()) == 1
+    assert names(g) == own and names(vocab) == era_names

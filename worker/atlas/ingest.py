@@ -14,7 +14,8 @@ One sync of an environment:
 4. which elements are not valid today (atlas.validity), when the day or a graph changed; also
    looked at first of all, so that a new day counts while ERA is down;
 5. the names of the infrastructure managers (atlas.orgs): one graph of `rdfs:label`s from ERA's
-   Organisation Code register, in place of the generic "IM role of the body ..." labels;
+   Organisation Code register, in place of the generic "IM role of the body ..." labels; and
+   the providers' own labels of what ERA's vocabularies name (a country, a code) deleted;
 6. the facet shapes, when `tripletrail shapes import-atlas` gives files other than the ones installed;
 7. the features of each provider graph: its resources of the facet shapes' classes, counted
    again when the graph or the classes changed (the Datasets dialog shows them);
@@ -43,11 +44,16 @@ from .tt_store import TripleTrail, atlas_pack, describe_files
 
 log = logging.getLogger(__name__)
 
+SKOS_PREF = "http://www.w3.org/2004/02/skos/core#prefLabel"
+
 SHAPES_KEY = "facet-shapes"
 DEFS_KEY = "defs"  # the compiled shapes for the api (atlas.defs)
 # "pending" from the moment a graph is written (its generic role labels are back) until
 # write_names has deleted them: a names step that fails or is skipped is made up for next sync.
 ROLE_LABELS_KEY = "role-labels"
+# The same for the providers' labels of ERA's concepts (drop_provider_labels). Unset on an instance
+# from before it: the first sync deletes them, without loading a graph again.
+SHARED_LABELS_KEY = "shared-labels"
 QUALITY_SET_FILE = "_atlas-quality.ttl"
 QUALITY_SET = f"""@prefix tts: <http://w3id.org/tripletrail/shapes#> .
 <https://rinf-atlas.matdata.eu/ns#QualitySet> a tts:ShapeSet ; tts:qualityReport <{quality2.COMBINED}> .
@@ -233,11 +239,16 @@ class Ingest:
         graphs_written = force or vocab_written or bool(new or changed)
         if graphs_written:
             self.state.set_setting(env.key, ROLE_LABELS_KEY, "pending")
+            self.state.set_setting(env.key, SHARED_LABELS_KEY, "pending")
         if not should_stop():
             try:
                 self.write_names(tt, env, published, graphs_written)
             except Exception:
                 log.exception("%s infrastructure manager names failed", env.key)
+            try:
+                self.drop_provider_labels(tt, env)
+            except Exception:
+                log.exception("%s deleting the providers' names of shared concepts failed", env.key)
 
         # 6. The facet shapes.
         shapes = self.install_shapes(env, tt)
@@ -343,6 +354,34 @@ class Ingest:
             orgs.drop_other_labels(tt, sorted(names))
             self.state.set_setting(env.key, ROLE_LABELS_KEY, "done")
         return len(names)
+
+    def drop_provider_labels(self, tt: TripleTrail, env: Env) -> int:
+        """Deletes the labels that provider graphs give to what a vocabulary graph names (#286: Greece's
+        dataset calls the country "GRC"): TripleTrail shows one label per IRI and would otherwise
+        pick any of them. A vocabulary's name counts when it is in English or without a language, as
+        those are what the app shows. Runs when a graph was written since the last time.
+        Returns the number of (graph, resource) pairs whose labels were deleted."""
+        if self.state.setting(env.key, SHARED_LABELS_KEY) == "done":
+            return 0
+        known = self.state.datasets(env.key)
+        vocab = " ".join(f"<{g}>" for g in env.vocab_graphs)
+        providers = " ".join(f"<{g}>" for g, r in known.items() if r["kind"] == "provider" and r["status"] == "loaded")
+        dropped = 0
+        if vocab and providers:
+            label = f"<{orgs.RDFS_LABEL}>|<{SKOS_PREF}>"
+            rows = tt.select(f"""SELECT DISTINCT ?g ?r WHERE {{
+  VALUES ?v {{ {vocab} }} GRAPH ?v {{ ?r {label} ?name }} FILTER(LANG(?name) IN ("", "en"))
+  VALUES ?g {{ {providers} }} GRAPH ?g {{ ?r {label} ?theirs }} }}""")
+            pairs = [f"(<{r['g']['value']}> <{r['r']['value']}>)" for r in rows if r["r"]["type"] == "uri"]
+            for i in range(0, len(pairs), 200):
+                tt.update(f"""DELETE {{ GRAPH ?g {{ ?r ?p ?l }} }}
+WHERE {{ VALUES (?g ?r) {{ {" ".join(pairs[i:i + 200])} }} VALUES ?p {{ <{orgs.RDFS_LABEL}> <{SKOS_PREF}> }}
+  GRAPH ?g {{ ?r ?p ?l }} }}""")
+            dropped = len(pairs)
+            if dropped:
+                log.info("%s deleted the providers' own labels of %d shared concepts", env.key, dropped)
+        self.state.set_setting(env.key, SHARED_LABELS_KEY, "done")
+        return dropped
 
     def _refresh_validity(self, env: Env, tt: TripleTrail) -> None:
         """What is not valid today (atlas.validity). When this fails the previous result stays."""
