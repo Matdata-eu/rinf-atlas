@@ -5,6 +5,7 @@ import { openShapes } from './shapes';
 import { compatBlock } from './compat';
 import type { GraphHandle } from './graph';
 import { fitGeometry, flyTo, setSelectionGeometry } from './map';
+import { periodText } from './period';
 import { showLineProfile } from './profile';
 import { literalText, ntText, pathText, prefixed, shortIri } from './rdf';
 import { changed, h, store, unitLabel, type DetailTab } from './state';
@@ -119,9 +120,6 @@ function kicker(): HTMLElement {
 
 const VALIDITY_WORDS = { today: '', not_yet: 'Not valid yet', no_longer: 'No longer valid' };
 
-/** "From 2027-01-01", "Until 2025-06-30", "2020-01-01 to 2025-06-30". */
-const periodText = (p: { from: string | null; until: string | null }) =>
-  p.from && p.until ? `${p.from} to ${p.until}` : p.from ? `From ${p.from}` : `Until ${p.until}`;
 
 function render() {
   const s = store.get();
@@ -219,7 +217,7 @@ function renderProperties(body: HTMLElement) {
     h('table', { class: 'kv' }, h('tbody', {},
       ...rows,
       f.validity?.periods.length
-        ? h('tr', {}, h('th', {}, 'Valid'), h('td', {}, ...f.validity.periods.map((p) => h('div', {}, periodText(p))))) : null,
+        ? h('tr', {}, h('th', {}, 'Valid'), h('td', {}, ...f.validity.periods.map((p) => h('div', { title: p.from && p.until ? `${p.from} to ${p.until}` : '' }, periodText(p))))) : null,
       h('tr', {}, h('th', {}, 'Graph'), h('td', {}, h('code', { class: 'small' }, f.graph_iri))))),
     h('div', { class: 'row-actions' },
       f.geometry ? h('button', { class: 'btn', onclick: () => fitGeometry(f.geometry!) }, 'Zoom to feature') : null,

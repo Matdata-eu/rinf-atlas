@@ -22,12 +22,18 @@ IRI = {"not_yet": m.ATLAS + "NotValidYet", "no_longer": m.ATLAS + "NoLongerValid
 SCOPE_OF = {v: k for k, v in IRI.items()}
 WORDS = {"not_yet": "not valid yet", "no_longer": "no longer valid"}
 # RINF's labels end with the period (" (from 2027-01-01)"), as `tts:labelStrip` takes out on the map.
-_SUFFIX = re.compile(r"\s*\((?:from \d{4}-\d\d-\d\d)?\s*(?:until \d{4}-\d\d-\d\d)?\)\s*$")
+_SUFFIX = re.compile(r"\s*\((?:from (\d{4}-\d\d-\d\d))?\s*(?:until (\d{4}-\d\d-\d\d))?\)\s*$")
 
 
 def strip_period(label: str) -> str:
     out = _SUFFIX.sub("", label)
     return out or label
+
+
+def period_in(label: str) -> dict | None:
+    """{from, until} of the period that strip_period takes off a label."""
+    g = _SUFFIX.search(label)
+    return {"from": g[1], "until": g[2]} if g and (g[1] or g[2]) else None
 
 
 def has_facet(d: dict) -> bool:
