@@ -382,8 +382,10 @@ PostGIS is read.
   reindex (`index_state.views_hash`). Results are stored as facet values, so
   filters, colouring, exports and the detail panel need nothing new.
 - Three results, not two: a parameter RINF does not declare is "Data missing",
-  not a failure, except where a missing value means the system is absent
-  (no contact line = not electrified). A section of line meets a requirement
+  not a failure. A track counts as not electrified when RINF says so (contact line
+  type "Not electrified", or the contact line or its energy supply system declared
+  not applicable), as in the vehicle check; a contact line without a voltage counts
+  as electrified. A section of line meets a requirement
   when one of its tracks does, as in the vehicle check; the summary is the
   worst result of the checks that apply.
 - The TEN-T requirements follow Regulation (EU) 2024/1679 (electrification,

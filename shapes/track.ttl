@@ -340,6 +340,13 @@ shape:track
         atlas:kind "boolean" ;
         sh:order 400 ;
     ] ;
+    sh:property [  # era:notApplicable on the contact line system (as for running tracks): the electrification checks read it
+        sh:path ( era:contactLineSystem era:notApplicable ) ;
+        atlas:facet "contactLineSystem.notApplicable" ;
+        rdfs:label "Contact line parameters not applicable" ;
+        atlas:kind "terms" ;
+        sh:order 9001 ;
+    ] ;
     sh:property [  # era:notApplicable: the RINF parameters that do not apply to the track
         sh:path era:notApplicable ;
         atlas:facet "notApplicable" ;
