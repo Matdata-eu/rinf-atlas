@@ -157,6 +157,24 @@ def test_turtle_resolves_components(env):
     assert "(GET /tt/prod/tiles/features)" in recipe
 
 
+def test_the_recipe_has_the_terms_and_a_citation(env, monkeypatch):
+    import app2.main as m
+    monkeypatch.setattr(m, "VERSION", "2.6.0")
+    body = {"state": {"env": "prod", "classes": ["section-of-line"]}, "format": "ttl"}
+    link = "https://atlas.example/#env=prod&map=4/50/10&c=section-of-line"
+    job = env[0].post("/api/exports", json={**body, "link": link}).json()
+    j, _ = finished(env, job)
+    recipe = env[0].get(f"/api/exports/{job['id']}/recipe").text
+    assert (f"Citation:  European Union Agency for Railways (ERA), Register of Infrastructure (RINF), retrieved through "
+            f"RINF Atlas 2.6.0 on {j['finished_at'][:10]}, {link}\n") in recipe
+    assert "rinf_terms_of_use_en.pdf" in recipe and "licence" not in recipe.lower()
+    for bad in ("javascript:alert(1)", "https://x/#a\nCitation: b"):
+        assert env[0].post("/api/exports", json={**body, "link": bad}).status_code == 422
+    # without a link, as from a script
+    job = env[0].post("/api/exports", json=body).json()
+    assert f"RINF Atlas 2.6.0 on {job['created_at'][:10]}\n" in env[0].get(f"/api/exports/{job['id']}/recipe").text
+
+
 def test_the_recipe_names_the_datasets_own_path(env, monkeypatch):
     import app2.main as m
     job = queue(env[0], "ttl", classes=["section-of-line"])

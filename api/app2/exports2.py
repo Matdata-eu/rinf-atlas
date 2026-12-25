@@ -57,6 +57,10 @@ FORMATS = [
      "description": "One layer per class for QGIS or ArcGIS, with the profile's columns."},
 ]
 RDF = {"ttl", "nt", "jsonld"}
+# As the README's "Licence and data" and the About dialog (web/src/about.ts) say it.
+SOURCE = "European Union Agency for Railways (ERA), Register of Infrastructure (RINF)"
+TERMS = ("The infrastructure managers who submit the data remain responsible for it, and ERA's RINF terms of use apply:",
+         "https://www.era.europa.eu/system/files/2022-11/rinf_terms_of_use_en.pdf")
 MEDIA = {"ttl": "text/turtle; charset=utf-8", "nt": "application/n-triples; charset=utf-8",
          "jsonld": "application/ld+json", "csv": "text/csv; charset=utf-8",
          "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -83,6 +87,8 @@ class ExportRequest(BaseModel):
     shape: str = Field("wide", pattern="^(wide|long)$")
     parts: bool = False
     gzip: bool = False
+    # The app's link to this selection, for the citation in the recipe.
+    link: str | None = Field(None, pattern=r"^https?://[^\s<>\"]+$", max_length=20000)
 
 
 def _iri(eid: str) -> str:
@@ -219,6 +225,7 @@ def create(req: ExportRequest):
         "include": req.include if req.format not in RDF and req.shape == "wide" else None,
         "values": req.values, "headers": req.headers, "shape": req.shape if req.format in ("csv", "xlsx") else "wide",
         "follow": [HAS_PART] if req.parts else [], "gzip": bool(req.gzip and req.format not in ("xlsx", "gpkg")),
+        "link": req.link, "version": m.VERSION if m.VERSION != "dev" else None,
     }
     eid = secrets.token_urlsafe(12)
     _set(eid, env=st.env, request=json.dumps(request), status="queued", total=n, done=0,
@@ -243,6 +250,16 @@ def download(eid: str):
     media = "application/gzip" if r["request"].get("gzip") else MEDIA.get(fmt, "application/octet-stream")
     return FileResponse(path, media_type=media, filename=r["filename"] or path.name,
                         headers={"Cache-Control": "private, max-age=3600"})
+
+
+def _citation(r: dict) -> list[str]:
+    req = r["request"]
+    atlas = " ".join(filter(None, ["RINF Atlas", req.get("version")]))
+    cite = f"{SOURCE}, retrieved through {atlas} on {_iso(r['finished_at'] or r['created_at'])[:10]}"
+    return ["Source, terms and citation", "-" * 26,
+            f"Source:    {SOURCE}" + (", the datasets above" if r["datasets"] else ""),
+            f"Terms:     {TERMS[0]}", f"           {TERMS[1]}",
+            f"Citation:  {cite}" + (f", {req['link']}" if req.get("link") else ""), ""]
 
 
 @router.get("/api/exports/{eid}/recipe", response_class=PlainTextResponse, tags=["Exports"])
@@ -274,6 +291,7 @@ def recipe(eid: str):
         lines.append("")
     if r["warning"]:
         lines += [f"Warning: {r['warning']}", ""]
+    lines += _citation(r)
     lines += [
         "Method",
         "------",
