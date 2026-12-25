@@ -7,14 +7,17 @@ tunnel X1 is part of S1, so TripleTrail gives it S1's line.
 import base64
 import csv
 import importlib
+import io
 import json
 import shutil
 import socket
 import subprocess
 import sys
 import time
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import httpx
 import pytest
@@ -249,3 +252,34 @@ def test_computed_quality_asks_only_the_filtered_values(env, monkeypatch):
     out, _ = quick2._computed("prod", [("collection", "tunnel"), ("quality", "violation")], {"quality"})
     assert asked == ["violation"]
     assert out[("tunnel", "http://ex/1")] == {"quality": [quick2.QA_IN["violation"]]}
+
+
+def read_xlsx(body: bytes) -> dict[str, list[list[str]]]:
+    """The rows of each data sheet, without empty cells (the writer keeps its text inline)."""
+    ns = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    out = {}
+    with zipfile.ZipFile(io.BytesIO(body)) as z:
+        names = [s.get("name") for s in ET.fromstring(z.read("xl/workbook.xml")).findall(".//x:sheet", ns)]
+        for i, name in enumerate(names, 1):
+            rows = ET.fromstring(z.read(f"xl/worksheets/sheet{i}.xml")).findall(".//x:row", ns)
+            out[name] = [["".join(t.text or "" for t in c.iter() if t.tag.endswith(("}t", "}v"))) for c in r] for r in rows]
+    del out["Export"]
+    return out
+
+
+def quick(env, fmt: str, view: str | None = None, **state) -> dict[str, list[list]]:
+    """The tables of a quick export by sheet name ("" for CSV)."""
+    s = base64.urlsafe_b64encode(json.dumps({"env": "prod", **state}).encode()).decode().rstrip("=")
+    r = env[0].get("/api/export", params={"state": s, "format": fmt, **({"view": view} if view else {})})
+    assert r.status_code == 200, r.text
+    if fmt == "csv":
+        return {"": list(csv.reader(r.content.decode("utf-8-sig").splitlines()))}
+    return read_xlsx(r.content)
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+def test_the_quick_export_has_no_geometry_column(env, fmt):
+    for rows in quick(env, fmt, classes=["section-of-line"]).values():
+        assert rows[0][:8] == ["IRI", "Label", "Class", "Dataset", "Provider", "Longitude", "Latitude", "Country"]
+        assert not any("WKT" in h for h in rows[0])
+        assert {r[0] for r in rows[1:]} == {"http://ex/S1", "http://ex/S2"}

@@ -20,7 +20,7 @@ XLSX_MAX_CELL = 32_767     # Excel's cell text limit
 
 BASE_COLUMNS = [
     ("iri", "IRI"), ("label", "Label"), ("class", "Class"), ("dataset", "Dataset"),
-    ("provider", "Provider"), ("lon", "Longitude"), ("lat", "Latitude"), ("wkt", "Geometry (WKT)"),
+    ("provider", "Provider"), ("lon", "Longitude"), ("lat", "Latitude"),
 ]
 
 
@@ -174,7 +174,7 @@ def write_xlsx(batches: Iterator[list[dict]], cols_for_class: Callable[[str], li
             ws = wb.add_worksheet(_sheet_name(class_labels.get(cls, cls), used))
             for i, c in enumerate(cols):
                 ws.write_string(0, i, c.header, head)
-                ws.set_column(i, i, 42 if c.key in ("iri", "wkt") else 24 if c.key in ("label", "dataset") else 16)
+                ws.set_column(i, i, 42 if c.key == "iri" else 24 if c.key in ("label", "dataset") else 16)
             ws.freeze_panes(1, 2)
             row = 0
 
@@ -211,7 +211,7 @@ def write_xlsx(batches: Iterator[list[dict]], cols_for_class: Callable[[str], li
         for cls, n in counts.items():
             lines.append((f"  {class_labels.get(cls, cls)}", str(n)))
         if clipped:
-            lines.append(("Note", f"{clipped} cells (mostly long WKT geometries) exceed Excel's "
+            lines.append(("Note", f"{clipped} cells exceed Excel's "
                                   f"{XLSX_MAX_CELL} character limit and were left empty; use CSV for those."))
         about.set_column(0, 0, 22)
         about.set_column(1, 1, 100)

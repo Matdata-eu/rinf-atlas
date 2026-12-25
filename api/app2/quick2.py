@@ -7,7 +7,7 @@ state, as CSV (streamed) or XLSX (one sheet per class), as 1.x (api/app/export.p
   a UNION per facet; record facets one query each, as the vehicle check reads them);
 - facets TripleTrail computes (`tts:select`: the views' checks, data quality) have no path: their
   values come from `/tiles/features` filtered on each value, with the labels `/tiles/facets` gives;
-- the geometry is the feature's point; the WKT column stays empty (full exports carry geometry).
+- the geometry is a point on the feature (longitude, latitude); full exports carry the whole of it.
 """
 from __future__ import annotations
 
@@ -212,7 +212,7 @@ def export(state: str, format: str = Query("csv", pattern="^(csv|xlsx)$"),
                 rows.append({"iri": x["iri"], "label": x.get("label"), "class": coll,
                              "facets": {**got.get(x["iri"], {}), **calc.get((coll, x["iri"]), {})},
                              "dataset": ds.get("title") or graphs.get(x["iri"]), "provider": ds.get("provider"),
-                             "lon": x.get("lon"), "lat": x.get("lat"), "wkt": None})
+                             "lon": x.get("lon"), "lat": x.get("lat")})
             yield rows
 
     stamp = datetime.now(UTC)
