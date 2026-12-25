@@ -12,6 +12,14 @@ export exist, both behind **Export…** in the Results panel.
 | How | Streamed at once (`GET /api/export`) | A job the worker runs; the link appears when it is ready |
 | Limit | none | `ATLAS_EXPORT_MAX_ENTITIES` (none by default); `ATLAS_EXPORT_QUEUE` jobs at a time |
 
+**Columns of the quick export.** IRI, Label, Class, Dataset, Provider,
+Longitude and Latitude, then one column per facet, named as in the filter panel
+with its unit as on screen: `Maximum permitted speed [km/h]`. No two columns
+have the same name. Where facets share one, the check of a view gets the name of
+its view, `Electrified (Electrification)`, and a facet of a single class the name
+of that class, `European transport corridor (Running track)`. A column keeps its
+name whatever classes or view are exported.
+
 The full export answers the request for "more advanced exporting": the former
 Turtle export fetched one hop live from ERA and stopped at 20,000 elements,
 and the tables only held the facets.

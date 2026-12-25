@@ -1,6 +1,7 @@
 // Left panel: class list, facets, active filter chips.
 import { api, isAbort, type FacetMeta, type FacetResult, type FacetsResponse, type FilterValue, type RangeFilter, type TermCount, type TermValue, type Validity } from './api';
 import { datasetLabel } from './datasets';
+import { setResultClasses } from './export';
 import { changed, debounce, fmt, h, isFilterEmpty, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
 import { PALETTE_ICON, setColorBy } from './thematic';
 import { CHECK_COLOURS, checkLabel, checkResult, viewFacets } from './checks';
@@ -98,6 +99,7 @@ async function load() {
   document.getElementById('side')!.classList.add('loading');
   try {
     data = await api.facets({ ...queryState(s), facets: wantedFacetKeys(s) }, ctl.signal);
+    setResultClasses(data.by_class);
     for (const [k, r] of Object.entries(data.facets)) {
       if (r.kind === 'range') continue;
       const m = labelCache.get(k) ?? new Map<string, string>();

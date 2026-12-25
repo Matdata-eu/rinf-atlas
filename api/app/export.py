@@ -10,6 +10,7 @@ import csv
 import io
 import os
 import tempfile
+from collections import Counter
 from collections.abc import Callable, Iterator
 
 import xlsxwriter
@@ -24,6 +25,15 @@ BASE_COLUMNS = [
 ]
 
 
+# The symbols the app shows for the ERA ontology's QUDT unit codes: web/src/state.ts UNITS (a test
+# keeps the two equal).
+UNITS = {
+    "M": "m", "KiloM": "km", "MilliM": "mm", "CentiM": "cm", "M2": "m²", "KiloM-PER-HR": "km/h", "M-PER-SEC": "m/s",
+    "M-PER-SEC2": "m/s²", "MilliM-PER-M": "mm/m", "V": "V", "KiloV": "kV", "A": "A", "A-PER-M": "A/m", "TONNE": "t",
+    "TONNE-PER-M": "t/m", "KiloGM": "kg", "DEG": "°", "SEC": "s", "HZ": "Hz", "W": "W", "KiloW": "kW", "PERCENT": "%",
+}
+
+
 class Column:
     __slots__ = ("key", "header", "facet")
 
@@ -31,11 +41,39 @@ class Column:
         self.key, self.header, self.facet = key, header, facet
 
 
-def columns_for(classes: list[str], facet_defs: list[dict], only: list[str] | None = None) -> list[Column]:
+def headers_of(defs: dict) -> dict[str, str]:
+    """The column name of every facet key: its label and unit. When facets share a label, a view's
+    check gets the view's name behind it, and a facet of one class the class's; what still clashes
+    gets its key. Worked out over all facets, so a column has the same name in every export."""
+    by_key: dict[str, list[dict]] = {}
+    for f in defs["facets"]:
+        by_key.setdefault(f["key"], []).append(f)
+    views = {k: v["label"] for v in defs.get("views") or []
+             for k in [v.get("summary_key"), *(c["key"] for c in v["checks"])] if k}
+    classes = {c["class"]: c["label"] for c in defs["classes"]}
+    label = {k: fs[0]["label"] for k, fs in by_key.items()}
+    unit = {k: f" [{UNITS.get(fs[0]['unit'], fs[0]['unit'])}]" if fs[0].get("unit") else "" for k, fs in by_key.items()}
+    base = [h for _, h in BASE_COLUMNS]
+
+    def clashing(names: dict[str, str]) -> set[str]:
+        n = Counter([*base, *(names[k] + unit[k] for k in names)])
+        return {k for k in names if n[names[k] + unit[k]] > 1}
+
+    for k in clashing(label):
+        only = classes.get(by_key[k][0]["class"]) if len(by_key[k]) == 1 else None
+        if extra := views.get(k) or only:
+            label[k] += f" ({extra})"
+    for k in clashing(label):
+        label[k] += f" ({k})"
+    return {k: label[k] + unit[k] for k in label}
+
+
+def columns_for(classes: list[str], defs: dict, only: list[str] | None = None) -> list[Column]:
     """Base columns plus one column per facet of the given classes (shared facets first,
     then each class's facets in shape order). A facet key shared by several classes is
     one column. `only`: just these facet keys (a view's parameters and checks), in that order."""
     cols = [Column(k, h, False) for k, h in BASE_COLUMNS]
+    facet_defs, headers = defs["facets"], headers_of(defs)
     seen: set[str] = set()
     if only is not None:
         rank = {k: i for i, k in enumerate(only)}
@@ -45,8 +83,7 @@ def columns_for(classes: list[str], facet_defs: list[dict], only: list[str] | No
             if f["class"] != scope or f["key"] in seen:
                 continue
             seen.add(f["key"])
-            header = f["label"] + (f" [{f['unit']}]" if f.get("unit") else "")
-            cols.append(Column(f["key"], header, True))
+            cols.append(Column(f["key"], headers[f["key"]], True))
     return cols
 
 
