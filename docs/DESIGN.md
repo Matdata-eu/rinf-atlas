@@ -318,6 +318,10 @@ PostGIS is read.
   generic thematic colouring on purpose, so the two can be merged later.
 - Profiles live in `localStorage` (with nine illustrative examples) and are
   exported / imported as JSON or as Turtle with `era:VehicleType` instances.
+  What ERA has no property for is written beside its properties: how a brake is
+  used (`atlas:magneticBrake atlas:BrakeService` next to `era:hasMagneticBrake
+  true`) and the ERATV type (`atlas:eratvType`). Without it the import assumes
+  the least demanding use and says so.
   When ERATV (the register of authorised vehicle types) is published as linked
   data, profiles could be imported from it instead of typed by hand.
 

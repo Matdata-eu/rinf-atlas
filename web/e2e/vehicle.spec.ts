@@ -2,6 +2,8 @@
 import { readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { classes, expect, test } from './fixtures';
+import type { CompatRule } from '../src/api';
+import { exampleProfiles, filledValues, importProfiles, toTurtle, type VehicleProfile } from '../src/vehicles';
 
 async function openApp(page: Page, hash = '') {
   const results = page.waitForResponse((r) => r.url().includes('/tt/prod/tiles/features') && r.ok());
@@ -206,6 +208,43 @@ test('an ERA vehicle type with a magnetic track brake imports as emergency brake
   const head = (key: string) => panel.locator(`[data-rule="${key}"] .compat-filled`);
   await expect(head('magneticBrake')).toHaveText('Emergency brake only');
   await expect(head('eddyCurrentBrake')).toHaveText('Emergency brake only');
+  await expect(panel.getByText('Magnetic track brake: the file says only that it is fitted, so “Emergency brake only” was assumed.')).toBeVisible();
+  await expect(panel.getByText('Regenerative brake: the file says')).toHaveCount(0); // false leaves nothing open
+});
+
+test('a profile keeps every value through Turtle', async ({ page }) => {
+  const { rules } = await (await page.request.get('/api/compatibility/rules?env=prod')).json() as { rules: CompatRule[] };
+  // every field filled in: the last choice (the most demanding brake use), numbers with decimals
+  const full = Object.fromEntries(rules.map((r, i) => [r.key,
+    r.kind === 'number' ? 1.1 + i : r.kind === 'boolean' ? [i % 2 === 0]
+      : r.options?.length ? [r.options.at(-1)!.value] : [`http://data.europa.eu/949/concepts/test/${i}`, 'http://data.europa.eu/949/concepts/test/a%2Fb']]));
+  const brake = (v: string) => ({ magneticBrake: [`https://rinf-atlas.matdata.eu/ns#${v}`], eddyCurrentBrake: [`https://rinf-atlas.matdata.eu/ns#${v}`] });
+  const profiles: VehicleProfile[] = [
+    ...exampleProfiles().map(({ example: _, ...p }) => p),
+    { id: 'v-full', name: 'Every "field"', note: 'Two\nlines, a \\ and é', eratv: '13-142-0008-8-001-001', values: full },
+    ...['BrakeNotFitted', 'BrakeEmergencyOnly', 'BrakeService'].map((b) => ({ id: `v-${b}`, name: b, note: undefined, values: brake(b) })),
+  ];
+  const ttl = toTurtle(profiles, rules);
+  expect(ttl).toContain('era:hasMagneticBrake true');
+  const back = importProfiles(ttl, rules);
+  expect(back.assumed).toEqual([]);
+  expect(back.profiles.length).toBe(profiles.length);
+  for (const [i, p] of profiles.entries()) expect(back.profiles[i], p.name).toEqual({ ...p, values: filledValues(p) });
+});
+
+test('a brake use saved as Turtle comes back the same', async ({ page, errors: _ }) => {
+  await openApp(page);
+  const panel = await openCheck(page);
+  const block = panel.locator('[data-rule="magneticBrake"]');
+  if (await block.evaluate((s) => s.classList.contains('collapsed'))) await block.locator('.facet-head').click();
+  await block.getByLabel('Service and emergency brake').check();
+  await expect(block.locator('.compat-filled')).toHaveText('Service and emergency brake');
+  const saved = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'Turtle', exact: true }).click();
+  await panel.locator('input[type=file][accept*=".ttl"]').setInputFiles(await (await saved).path().then((path) => ({
+    name: 'mine.ttl', mimeType: 'text/turtle', buffer: readFileSync(path) })));
+  await expect(panel.getByText('Imported 1 profile from mine.ttl.', { exact: true })).toBeVisible();
+  await expect(panel.locator('[data-rule="magneticBrake"] .compat-filled')).toHaveText('Service and emergency brake');
 });
 
 test('axle load without mass per metre says it is only an estimate (rinf-atlas#166)', async ({ page, errors: _ }) => {

@@ -695,7 +695,7 @@ function exportProfiles(fmtName: 'json' | 'ttl') {
 async function importFile(file: File) {
   try {
     if (!rules) throw new Error('the compatibility rules have not loaded yet');
-    const { profiles: list, trains } = V.importProfiles(await file.text(), rules.rules);
+    const { profiles: list, trains, assumed = [] } = V.importProfiles(await file.text(), rules.rules);
     const ids = new Set(saved.profiles.map((p) => p.id));
     const renamed = new Map<string, string>();
     for (const p of list) {
@@ -713,7 +713,8 @@ async function importFile(file: File) {
     saved.profiles.push(...list);
     saved.trains.push(...trains);
     const n = (k: number, what: string) => `${k} ${what}${k === 1 ? '' : 's'}`;
-    message = { text: `Imported ${[list.length ? n(list.length, 'profile') : '', trains.length ? n(trains.length, 'train') : ''].filter(Boolean).join(' and ')} from ${file.name}.` };
+    message = { text: `Imported ${[list.length ? n(list.length, 'profile') : '', trains.length ? n(trains.length, 'train') : ''].filter(Boolean).join(' and ')} from ${file.name}.${
+      assumed.map((a) => ` ${a.label}: the file says only that it is fitted, so “${a.choice}” was assumed.`).join('')}` };
     if (trains.length) { saved.mode = 'vehicle'; setMode('train'); setActiveTrain(trains[0].id); }
     else setActive(list[0].id);
   } catch (e) {
