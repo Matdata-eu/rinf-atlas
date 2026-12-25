@@ -52,6 +52,39 @@ test('draws the map from TripleTrail tiles', async ({ page, errors: _ }) => {
   expect(bad).toEqual([]);
 });
 
+// The environment's tile URL is known before MapLibre has read the empty first tiles: that order
+// left the map empty (#271). Holding back MapLibre's worker, which reads tiles, forces it.
+for (const [name, link] of [
+  ['a position', 'env=prod&map=10/49.6/6.12'],
+  ['a view and a class', 'env=prod&vw=ertms&c=section-of-line'],
+  ['a selected element', 'sel'],
+]) {
+  test(`a link with ${name} asks for its tiles, also when the map starts slowly`, async ({ page, errors: _ }) => {
+    let hash = link;
+    if (link === 'sel') {
+      const r = await page.request.get(`${TT}/tiles/features?collection=operational-point&limit=1`);
+      hash = `sel=${encodeURIComponent((await r.json()).features[0].iri)}`;
+    }
+    const asked: string[] = [];
+    page.on('request', (r) => { if (/\/tiles\/all\/\d/.test(r.url())) asked.push(r.url()); });
+    let meta = false;
+    page.on('response', (r) => { if (r.url().includes('/api/meta')) meta = true; });
+    let metaFirst = false;
+    await page.route(/maplibre-gl-worker/, async (route) => {
+      await expect.poll(() => meta).toBe(true);
+      await page.waitForTimeout(500); // the app has the answer and a frame or two to act on it
+      metaFirst = asked.length === 0;
+      await route.continue();
+    });
+    await openApp(page, hash);
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    expect(metaFirst).toBe(true);
+    await page.waitForLoadState('networkidle');
+    expect(asked.filter((u) => !u.includes('/tt/prod/'))).toEqual([]);
+    expect(asked.length, 'every tile is asked once').toBe(new Set(asked).size);
+  });
+}
+
 test('a class and a range filter narrow the results as TripleTrail counts them', async ({ page, errors: _ }) => {
   const f = encodeURIComponent(JSON.stringify({ 'running-track/maximumPermittedSpeed': { min: 100, max: null } }));
   await openApp(page, `c=running-track&f=${f}`);
