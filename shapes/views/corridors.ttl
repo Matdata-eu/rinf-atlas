@@ -6,6 +6,7 @@ PREFIX rdfs:  <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX level: <http://data.europa.eu/949/concepts/ten-t-network-levels/>
 PREFIX traffic: <http://data.europa.eu/949/concepts/traffic-types/>
 PREFIX cls:   <http://data.europa.eu/949/concepts/contact-line-systems/>
+PREFIX ess:   <http://data.europa.eu/949/concepts/energy-supply-systems/>
 PREFIX etcs:  <http://data.europa.eu/949/concepts/etcs-levels/>
 PREFIX lclc:  <http://data.europa.eu/949/concepts/load-capability-line-categories/>
 PREFIX pst:   <http://data.europa.eu/949/concepts/profile-num-semi-trailers/>
@@ -61,11 +62,15 @@ view:corridors
     sh:property [
         atlas:check "tent.electrification" ;
         rdfs:label "Electrified" ;
-        rdfs:comment "Full electrification of the running tracks (Art. 15(2)(a), 16(1) and 16(6)): the track has an energy supply system other than “not electrified”. A track without one has no contact line." ;
+        rdfs:comment "Full electrification of the running tracks (Art. 15(2)(a), 16(1) and 16(6)): the track has an energy supply system, or a contact line or third rail (also when RINF gives no voltage). It does not meet the check when RINF says “not electrified” or declares the contact line or its energy supply system not applicable; without either, data is missing." ;
         atlas:deadline "core 2030, extended core 2040, comprehensive 2050" ;
-        atlas:compareTo "contactLineSystem.energySupplySystem" ;
-        atlas:notIn ( cls:40 ) ;
-        atlas:whenMissing atlas:DoesNotMeet ;
+        atlas:compareTo "contactLineSystem.energySupplySystem", "contactLineSystem.contactLineSystemType" ;
+        atlas:notIn ( cls:40 ess:N ess:notFitted ) ;
+        atlas:impliedValue
+            [ atlas:facet "notApplicable" ; atlas:when era:energySupplySystem ; atlas:value cls:40 ],
+            [ atlas:facet "notApplicable" ; atlas:when era:contactLineSystem ; atlas:value cls:40 ],
+            [ atlas:facet "contactLineSystem.notApplicable" ; atlas:when era:energySupplySystem ; atlas:value cls:40 ],
+            [ atlas:facet "contactLineSystem.notApplicable" ; atlas:when era:contactLineSystemType ; atlas:value cls:40 ] ;
         atlas:appliesWhen [ atlas:facet "partOfTENT.tentNetworkLevel" ; sh:in ( level:01 level:02 level:03 ) ] ;
         sh:order 10 ;
     ] ;
