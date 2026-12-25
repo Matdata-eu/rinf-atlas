@@ -261,7 +261,7 @@ function clean(p: unknown): VehicleProfile | null {
   return {
     id: typeof o.id === 'string' && o.id ? o.id : newId(), name: o.name.slice(0, 200),
     note: typeof o.note === 'string' ? o.note.slice(0, 2000) : undefined, example: o.example === true || undefined,
-    ...(typeof o.eratv === 'string' && /^[0-9A-Za-z][0-9A-Za-z-]{2,38}$/.test(o.eratv) ? { eratv: o.eratv } : {}),
+    ...(typeof o.eratv === 'string' && ERATV_ID.test(o.eratv) ? { eratv: o.eratv } : {}),
     values: cleanValues(o.values),
   };
 }
@@ -307,7 +307,9 @@ export function toJson(profiles: VehicleProfile[], trains: TrainProfile[] = []):
   }, null, 2);
 }
 
-export interface Imported { profiles: VehicleProfile[]; trains: TrainProfile[] }
+/** `assumed`: characteristics of which the file says only that the vehicle has them, not how it uses them. */
+export interface Imported { profiles: VehicleProfile[]; trains: TrainProfile[]; assumed?: Assumed[] }
+export interface Assumed { label: string; choice: string }
 
 function fromJson(text: string): Imported {
   const d = JSON.parse(text) as unknown;
@@ -323,7 +325,12 @@ function fromJson(text: string): Imported {
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
-const PREFIXES: [string, string][] = [['era', ERA], ['rdfs', RDFS], ['xsd', XSD]];
+const PREFIXES: [string, string][] = [['era', ERA], ['atlas', A], ['rdfs', RDFS], ['xsd', XSD]];
+const ERATV_ID = /^[0-9A-Za-z][0-9A-Za-z-]{2,38}$/;
+/** Without the last digits a conversion adds (1.1 * 1000 = 1100.0000000000002). */
+const tidy = (n: number) => Number(n.toPrecision(12));
+/** Where Atlas's own choice is kept when ERA has only a boolean, e.g. atlas:magneticBrake. */
+const choicePath = (r: CompatRule) => `${A}${r.key}`;
 
 const ttlString = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r')}"`;
 const ttlIri = (iri: string) => {
@@ -337,14 +344,15 @@ const ttlIri = (iri: string) => {
 function ttlValue(v: string | boolean | number, rule: CompatRule): string {
   if (typeof v === 'boolean') return String(v);
   if (typeof v === 'number') {
-    const dt = rule.datatype ?? `${XSD}decimal`;
-    const x = rule.path_factor ? v * rule.path_factor : v;
-    return `${ttlString(String(dt.endsWith('#integer') ? Math.round(x) : x))}^^${ttlIri(dt)}`;
+    const x = rule.path_factor ? tidy(v * rule.path_factor) : v;
+    const dt = rule.datatype && (Number.isInteger(x) || !rule.datatype.endsWith('#integer')) ? rule.datatype : `${XSD}decimal`;
+    return `${ttlString(String(x))}^^${ttlIri(dt)}`;
   }
   return /^(https?:|urn:)/.test(v) ? ttlIri(v) : ttlString(v);
 }
 
-/** Profiles as era:VehicleType instances; characteristics follow the rules' ERA paths. */
+/** Profiles as era:VehicleType instances; characteristics follow the rules' ERA paths. What ERA has
+ * no property for (how a brake is used, the ERATV type) is written with atlas: ones beside them. */
 export function toTurtle(profiles: VehicleProfile[], rules: CompatRule[]): string {
   const out = [
     '# Vehicle profiles exported from RINF Atlas. Hand-made profiles for a lightweight',
@@ -355,16 +363,20 @@ export function toTurtle(profiles: VehicleProfile[], rules: CompatRule[]): strin
   for (const p of profiles) {
     const direct: string[] = [`a era:VehicleType`, `rdfs:label ${ttlString(p.name)}`];
     if (p.note) direct.push(`rdfs:comment ${ttlString(p.note)}`);
+    if (p.eratv) direct.push(`atlas:eratvType ${ttlString(p.eratv)}`);
     const nested = new Map<string, string[]>();
     for (const r of rules) {
       let v = p.values[r.key];
       if (!isFilled(v)) continue;
       if (r.options?.length) {
-        // a choice stands for the boolean ERA records (e.g. era:hasMagneticBrake); atlas: paths keep the choice
+        // a choice stands for the boolean ERA records (e.g. era:hasMagneticBrake), with the choice itself beside it (#303)
         const bools = [...new Set(r.options.filter((o) => (v as unknown[]).includes(o.value) && typeof o.path_value === 'boolean')
           .map((o) => o.path_value as boolean))];
         // choices that are ERA concepts themselves (e.g. the temperature range) are written as is
-        if (bools.length) v = bools;
+        if (bools.length) {
+          direct.push(`${ttlIri(choicePath(r))} ${(v as string[]).map(ttlIri).join(', ')}`);
+          v = bools;
+        }
         else if (r.path[0]?.startsWith(ERA) && !(v as unknown[]).every((x) => typeof x === 'string' && x.startsWith(ERA))) continue;
       }
       const objs = (Array.isArray(v) ? v : [v as number]).map((x) => ttlValue(x, r)).join(', ');
@@ -495,23 +507,29 @@ export function parseTurtle(text: string): TripleT[] {
 
 type Objects = (s: Term, p: string) => Term[];
 
-/** The profile values of a vehicle type: each rule's ERA path followed from `s`. */
-function valuesAlongPaths(s: Term, objs: Objects, rules: CompatRule[]): VehicleValues {
+/** The profile values of a vehicle type: each rule's ERA path followed from `s`. `assume` is told
+ * of each choice that the data leaves open. */
+function valuesAlongPaths(s: Term, objs: Objects, rules: CompatRule[], assume?: (a: Assumed) => void): VehicleValues {
   const values: VehicleValues = {};
   for (const r of rules) {
     let nodes: Term[] = [s];
     for (const p of r.path) nodes = nodes.flatMap((n) => objs(n, p));
     if (!nodes.length) continue;
     if (r.kind === 'number') {
-      const n = Number(nodes[0].v) / (r.path_factor || 1);
+      const v = Number(nodes[0].v);
+      const n = r.path_factor ? tidy(v / r.path_factor) : v;
       if (Number.isFinite(n)) values[r.key] = n;
     } else if (r.kind === 'boolean') values[r.key] = [...new Set(nodes.map((n) => n.v === 'true' || n.v === '1'))];
     else if (r.options?.length && nodes.every((n) => n.t === 'lit')) {
-      // ERA's boolean says only that the brake is fitted, not how it is used: the least demanding
-      // choice with that value (true: emergency brake only), which the user can raise (rinf-atlas#156)
+      // ERA's boolean says only that the brake is fitted, not how it is used: the choice an Atlas
+      // export writes beside it (#303), else the least demanding one with that value (true:
+      // emergency brake only), which the user can raise (rinf-atlas#156)
       const want = nodes.some((n) => n.v === 'true' || n.v === '1');
-      const pick = r.options.filter((o) => o.path_value === want).sort((a, b) => a.order - b.order)[0];
+      const fits = r.options.filter((o) => o.path_value === want).sort((a, b) => a.order - b.order);
+      const said = objs(s, choicePath(r)).map((o) => o.v);
+      const pick = fits.find((o) => said.includes(o.value)) ?? fits[0];
       if (pick) values[r.key] = [pick.value];
+      if (pick && fits.length > 1 && !said.includes(pick.value)) assume?.({ label: r.label, choice: pick.label });
     } else values[r.key] = [...new Set(nodes.map((n) => n.v))];
   }
   return values;
@@ -524,23 +542,29 @@ function indexTriples(triples: TripleT[]): Objects {
   return (s, p) => (out.get(key(s)) ?? []).filter((tr) => tr[1].v === p).map((tr) => tr[2]);
 }
 
-function fromTurtle(text: string, rules: CompatRule[]): VehicleProfile[] {
+function fromTurtle(text: string, rules: CompatRule[]): Imported {
   const triples = parseTurtle(text);
   const objs = indexTriples(triples);
   const vehicles = triples.filter((tr) => tr[1].v === RDF_TYPE && tr[2].v === `${ERA}VehicleType`).map((tr) => tr[0]);
   if (!vehicles.length) throw new Error('no era:VehicleType found in the Turtle file');
-  return vehicles.map((s) => {
-    const values = valuesAlongPaths(s, objs, rules);
+  const assumed = new Map<string, Assumed>();
+  const profiles = vehicles.map((s) => {
+    const values = valuesAlongPaths(s, objs, rules, (a) => assumed.set(a.label, a));
     const lit = (p: string) => objs(s, p).find((o) => o.t === 'lit')?.v;
     const urn = s.t === 'iri' && s.v.startsWith('urn:rinf-atlas:vehicle-type:') ? decodeURIComponent(s.v.slice(28)) : undefined;
-    return { id: urn ?? newId(), name: lit(`${RDFS}label`) ?? (s.t === 'iri' ? s.v : 'Imported vehicle type'), note: lit(`${RDFS}comment`), values };
+    const eratv = lit(`${A}eratvType`);
+    return {
+      id: urn ?? newId(), name: lit(`${RDFS}label`) ?? (s.t === 'iri' ? s.v : 'Imported vehicle type'), note: lit(`${RDFS}comment`),
+      ...(eratv && ERATV_ID.test(eratv) ? { eratv } : {}), values,
+    };
   });
+  return { profiles, trains: [], assumed: [...assumed.values()] };
 }
 
 /** Parses an export (JSON from this app, or Turtle with era:VehicleType instances). */
 export function importProfiles(text: string, rules: CompatRule[]): Imported {
   const t = text.trim();
-  const out = t.startsWith('{') || t.startsWith('[') ? fromJson(t) : { profiles: fromTurtle(t, rules), trains: [] };
+  const out = t.startsWith('{') || t.startsWith('[') ? fromJson(t) : fromTurtle(t, rules);
   if (!out.profiles.length && !out.trains.length) throw new Error('no vehicle profiles found');
   return out;
 }
