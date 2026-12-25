@@ -96,8 +96,8 @@ test('a type from ERATV is looked up by the worker', async ({ page, errors: _ })
 // ETR 160 as the api answers it: three supply systems, each with ETCS only, PZB 90 or SCMT + RSC.
 const ETR = JSON.parse(readFileSync(new URL('./data/eratv-etr160.json', import.meta.url), 'utf8')) as { typeId: string; ttl: string };
 
-/** Loads the type through the ERATV block and adds a profile per configuration. */
-async function addType(page: Page, type: typeof ETR) {
+/** Loads the type through the ERATV block. */
+async function loadType(page: Page, type: typeof ETR) {
   await page.route(`**/api/eratv/types/${type.typeId}/fetch`, (r) => r.fulfill({ json: { id: null, typeId: type.typeId, status: 'done' } }));
   await page.route(`**/api/eratv/types/${type.typeId}`, (r) => r.fulfill({ json: type }));
   await openApp(page);
@@ -109,7 +109,14 @@ async function addType(page: Page, type: typeof ETR) {
     await expect(field).toHaveValue(type.typeId, { timeout: 500 });
   }).toPass();
   await panel.getByRole('button', { name: 'Load', exact: true }).click();
-  const gaps = panel.locator('.eratv').getByRole('note');
+  await expect(panel.locator('.eratv-result')).toBeVisible();
+  return panel;
+}
+
+/** Loads the type and adds a profile per configuration. */
+async function addType(page: Page, type: typeof ETR) {
+  const panel = await loadType(page, type);
+  const gaps = panel.locator('.eratv').getByRole('note').filter({ hasText: 'not converted' });
   await expect(gaps).toContainText('ETCS level on board not converted. ERATV says “Implementing Regulation (EU) 2023/1695');
   await expect(gaps).toContainText('Fill it in on the profile yourself');
   await panel.getByRole('button', { name: 'Add 9 profiles' }).click();
@@ -147,6 +154,40 @@ test('an ERATV type whose configurations name no class B system keeps its list o
   expect(ttl.length).toBeLessThan(ETR.ttl.length);
   const panel = await addType(page, { ...ETR, ttl });
   expect(await classB(page, panel)).toEqual({ [ETCS_ONLY]: ['56', '57'], 'PZB 90': ['56', '57'], 'SCMT + RSC': ['56', '57'] });
+});
+
+// Tank wagon Zacns: ERATV gives its maximum design speed for the configuration "1435mm" (#302).
+const ZACNS = JSON.parse(readFileSync(new URL('./data/eratv-zacns.json', import.meta.url), 'utf8')) as typeof ETR;
+const noSpeed = (panel: Locator) => panel.locator('.eratv').getByRole('note').filter({ hasText: 'Maximum speed not filled in' });
+
+/** The maximum speed of each profile added from ERATV, by the profile's name. */
+const speeds = async (page: Page, typeId: string) => Object.fromEntries((await page.evaluate(() =>
+  JSON.parse(localStorage.getItem('atlas-vehicle-profiles')!).profiles) as { name: string; eratv?: string; values: Record<string, unknown> }[])
+  .filter((p) => p.eratv === typeId).map((p) => [p.name, p.values.maxSpeed]));
+
+test('an ERATV speed given for the configuration is the maximum speed of its profile', async ({ page, errors: _ }) => {
+  const panel = await loadType(page, ZACNS);
+  await expect(noSpeed(panel)).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Add as a profile' }).click();
+  await expect(panel.locator('[data-rule="maxSpeed"] .compat-filled')).toHaveText('100 km/h');
+});
+
+test('an ERATV speed on the vehicle type is used where the configuration has none of its own', async ({ page, errors: _ }) => {
+  // 160 km/h on the type, 140 for its configurations on AC 15 kV; without the speed per cant deficiency, which comes first
+  const ttl = ETR.ttl.replace(/^\tera:vehicleTypeMaximumSpeed .*;\n/gm, '')
+    + '\nera-vtcps:cps-13-142-0008-8-001-001-ac-15kv-16-7hz era:maximumDesignSpeed "140"^^xsd:decimal .\n';
+  expect(ETR.ttl).toContain('era-vtcps:cps-13-142-0008-8-001-001-ac-15kv-16-7hz ');
+  await addType(page, { ...ETR, ttl });
+  const got = Object.entries(await speeds(page, ETR.typeId));
+  expect(got.length).toBe(9);
+  for (const [name, v] of got) expect(v, name).toBe(name.includes('AC 15kV') ? 140 : 160);
+});
+
+test('an ERATV type without a speed says so and leaves it empty', async ({ page, errors: _ }) => {
+  const panel = await loadType(page, { ...ZACNS, ttl: ZACNS.ttl.replace(/era:maximumDesignSpeed "100"/, 'era:unused "100"') });
+  await expect(noSpeed(panel)).toContainText('ERATV gives none.');
+  await panel.getByRole('button', { name: 'Add as a profile' }).click();
+  expect(Object.values(await speeds(page, ZACNS.typeId))).toEqual([undefined]);
 });
 
 test('an ERA vehicle type with a magnetic track brake imports as emergency brake only', async ({ page, errors: _ }) => {

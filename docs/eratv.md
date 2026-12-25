@@ -22,7 +22,8 @@ each chosen configuration into a vehicle profile you can check and edit:
 - A train protection value that could not be converted (the ETCS level is often a regulation
   instead of a level) is named in the panel and in the profile's note, to fill in by hand.
 - The maximum speed is the maximum design speed (4.1.2.1) when ERATV gives no speed per
-  cant deficiency.
+  cant deficiency: the one given for the configuration, else the one of the whole type. When
+  ERATV gives neither, the panel says that it is not filled in.
 - Authorisations, areas of use and restrictions are shown for information only. They
   are not part of the check.
 - The profile's note names the Type ID, the configuration, the date and the link.

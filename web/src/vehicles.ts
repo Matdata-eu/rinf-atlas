@@ -567,6 +567,15 @@ export function eratvProtectionGaps(t: EratvType, rules: CompatRule[]): EratvGap
   });
 }
 
+const maxSpeedRule = (rules: CompatRule[]) => rules.find((r) => r.path.at(-1) === `${ERA}vehicleTypeMaximumSpeed`);
+
+/** The configurations whose profile got no maximum speed, as ERATV gives none (#302): the checks
+ * that read the speed would be skipped without a word. */
+export function eratvNoSpeed(configs: EratvConfiguration[], rules: CompatRule[]): EratvConfiguration[] {
+  const speed = maxSpeedRule(rules);
+  return speed ? configs.filter((c) => c.profile.values[speed.key] === undefined) : [];
+}
+
 /** One profile per configuration of an ERATV vehicle type. A configuration (gauge, energy
  * supply system, class B system) takes its own parameter set and, where it names them, its
  * own gauge, energy supply system and class B system instead of the type's full list. Once one
@@ -592,6 +601,18 @@ export function eratvProfiles(t: EratvType, rules: CompatRule[]): EratvConfigura
   const all: (typeof sets2[number] | null)[] = full.length ? full : [null];
   const splitClassB = sets2.some((y) => y.cfg && base(y.cfg, `${ERA}forOnBoardClassB`).length);
   const gaps = eratvProtectionGaps(t, rules);
+  /** The maximum design speed of the configuration made of `parts` (none: of the whole type): from
+   * the parameter set that names most of them, else from the vehicle type. Of several, the highest,
+   * as the checks ask more of a faster train. */
+  const designSpeed = (parts?: Set<string>): number | undefined => {
+    const speeds = (n: Term) => base(n, `${ERA}maximumDesignSpeed`).map((o) => Number(o.v)).filter((v) => Number.isFinite(v));
+    const given = sets2.filter((y) => !parts || within(y.parts, parts))
+      .map((y) => ({ size: parts ? y.parts.size : 0, speeds: speeds(y.cps) })).filter((y) => y.speeds.length);
+    const most = Math.max(...given.map((y) => y.size));
+    const own = given.filter((y) => y.size === most).flatMap((y) => y.speeds);
+    const found = own.length ? own : speeds(vt);
+    return found.length ? Math.max(...found) : undefined;
+  };
   return all.map((one) => {
     const cfg = one?.cfg;
     const mine = one ? sets2.filter((y) => !y.parts.size || within(y.parts, one.parts)).map((y) => y.cps) : sets;
@@ -616,10 +637,10 @@ export function eratvProfiles(t: EratvType, rules: CompatRule[]): EratvConfigura
     };
     const values = valuesAlongPaths(vt, objs, rules);
     // ERATV gives the maximum design speed (4.1.2.1); the speed per cant deficiency (4.6.4) is often empty
-    const speed = rules.find((r) => r.path.at(-1) === `${ERA}vehicleTypeMaximumSpeed`);
-    const design = base(vt, `${ERA}maximumDesignSpeed`)[0];
-    if (speed && values[speed.key] === undefined && design && Number.isFinite(Number(design.v))) {
-      values[speed.key] = Number(design.v) / (speed.path_factor || 1);
+    const speed = maxSpeedRule(rules);
+    const design = designSpeed(one?.parts);
+    if (speed && values[speed.key] === undefined && design !== undefined) {
+      values[speed.key] = design / (speed.path_factor || 1);
     }
     const cfgLabel = one?.label ?? (cfg ? (label(cfg) ?? '') : '');
     const note = [

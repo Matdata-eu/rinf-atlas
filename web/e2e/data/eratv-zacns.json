@@ -1,0 +1,131 @@
+{
+ "typeId": "51-004-0003-4-001",
+ "summary": {
+  "typeId": "51-004-0003-4-001",
+  "typeNumber": "51-004-0003-4",
+  "state": "PUBLISHED",
+  "lastUpdate": null,
+  "name": "Zacns - tank wagon to transport peroxyd",
+  "altName": "wagon citerne transport de peroxyde pour les parties modifiées telles que décrites dans le dossier technique de Sécurité réf. 4A77959C",
+  "category": "Freight Wagons",
+  "subcategory": "Freight wagon",
+  "manufacturer": null,
+  "platform": "Zacns",
+  "previous": null,
+  "configurations": [
+   "1435mm"
+  ],
+  "tsi": [
+   {
+    "config": "1435mm",
+    "tsi": [
+     "CR WAG (Dec 2006/861/EC amended by Dec 2009/107/EC)"
+    ],
+    "notComplied": [
+     "4.3.8. Conventional Rail Noise TSI"
+    ]
+   }
+  ],
+  "authorisations": [
+   {
+    "title": "France",
+    "areaOfUse": [],
+    "restrictions": [],
+    "nonCoded": [],
+    "status": "Active",
+    "issued": "2011-02-11",
+    "ein": "FR5920113007"
+   }
+  ],
+  "maxDesignSpeed": 100.0,
+  "minHorizontalRadius": 35.0,
+  "coverage": 0.703,
+  "unmapped": 11,
+  "url": "https://eratv.era.europa.eu/Eratv/Home/View/51-004-0003-4-001"
+ },
+ "unmapped": [
+  {
+   "code": "4.1.2.2",
+   "name": "Maximum speed when empty",
+   "config": null,
+   "value": "120",
+   "why": "no ontology property"
+  },
+  {
+   "code": "4.1.7",
+   "name": "Letter marking",
+   "config": null,
+   "value": "Zacns",
+   "why": "no ontology property"
+  },
+  {
+   "code": "4.1.8",
+   "name": "Type meets the requirements necessary for validity of the vehicle authorisation granted by one Member State in other MSs",
+   "config": null,
+   "value": "Clause 7.6.4 of CR WAG TSI (Dec 2006/861/EC as amended by Dec 2009/107/EC)",
+   "why": "no ontology property"
+  },
+  {
+   "code": "4.1.10",
+   "name": "Structural category",
+   "config": null,
+   "value": "F-I of EN12663:2000",
+   "why": "no ontology property"
+  },
+  {
+   "code": "4.3.1",
+   "name": "Temperature range",
+   "config": null,
+   "value": "T(RIV)",
+   "why": "value does not fit temperatureRange"
+  },
+  {
+   "code": "4.5.1",
+   "name": "Permissible payload for different line categories TC",
+   "config": "1435mm",
+   "value": "A (62.5)",
+   "why": "permissible payload table not converted yet"
+  },
+  {
+   "code": "4.5.1",
+   "name": "Permissible payload for different line categories TC",
+   "config": "1435mm",
+   "value": "B (72)",
+   "why": "permissible payload table not converted yet"
+  },
+  {
+   "code": "4.5.1",
+   "name": "Permissible payload for different line categories TC",
+   "config": "1435mm",
+   "value": "C (80)",
+   "why": "permissible payload table not converted yet"
+  },
+  {
+   "code": "4.5.1",
+   "name": "Permissible payload for different line categories TC",
+   "config": "1435mm",
+   "value": "D (90)",
+   "why": "permissible payload table not converted yet"
+  },
+  {
+   "code": "4.7.3.2",
+   "name": "Parking brake type (if the vehicle is fitted with it)",
+   "config": null,
+   "value": "Manual operated from the vehicle",
+   "why": "no ontology property"
+  },
+  {
+   "code": "4.14.2.16",
+   "name": "Maximum impedance between opposite wheels of a wheelset",
+   "config": null,
+   "value": "0.01",
+   "why": "no ontology property"
+  }
+ ],
+ "coverage": 0.7027027027027027,
+ "ttl": "@prefix era-vtap: <http://data.europa.eu/949/vehicleTypes/authorisations/applications/> .\n@prefix era-vtres: <http://data.europa.eu/949/vehicleTypes/authorisations/restrictions/> .\n@prefix era-vtacs: <http://data.europa.eu/949/vehicleTypes/authorisations/cases/> .\n@prefix era-end-coupling-type-eratv: <http://data.europa.eu/949/concepts/end-coupling-type/eratv/> .\n@prefix era-vtcps: <http://data.europa.eu/949/vehicleTypes/configParameterSets/> .\n@prefix era-thermal-capacity-eratv: <http://data.europa.eu/949/concepts/thermal-capacity/eratv/> .\n@prefix country: <http://publications.europa.eu/resource/authority/country/> .\n@prefix era-axle-monitoring-eratv: <http://data.europa.eu/949/concepts/axle-monitoring/eratv/> .\n@prefix era-nominal-track-gauges: <http://data.europa.eu/949/concepts/nominal-track-gauges/> .\n@prefix era-vta: <http://data.europa.eu/949/vehicleTypes/authorisations/> .\n@prefix era-vtconfig: <http://data.europa.eu/949/vehicleTypes/configurations/> .\n@prefix era-train-detection: <http://data.europa.eu/949/concepts/train-detection/> .\n@prefix era-gaugings-eratv: <http://data.europa.eu/949/concepts/gaugings/eratv/> .\n@prefix era-vehicle-types: <http://data.europa.eu/949/concepts/vehicle-types/> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix eratv: <http://data.europa.eu/949/vehicleTypes/> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix atlas: <https://rinf-atlas.matdata.eu/ns#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix era: <http://data.europa.eu/949/> .\n@prefix dcterms: <http://purl.org/dc/terms/> .\n@prefix vpa: <https://w3id.org/vpa#> .\neratv:51-004-0003-4-001 a era:VehicleType ;\n\tdcterms:identifier \"51-004-0003-4-001\" ;\n\tera:vehicleTypeNumber \"51-004-0003-4\" ;\n\tera:includedVersionsVariant \"001\" ;\n\trdfs:seeAlso <https://eratv.era.europa.eu/Eratv/Home/View/51-004-0003-4-001> ;\n\tdcterms:source <https://eratv.era.europa.eu/> ;\n\tatlas:eratvState \"PUBLISHED\" ;\n\tera:vehicleTypePlatform \"Zacns\" ;\n\tatlas:exceptionalMode \"New authorisation after upgrade or renewal\" ;\n\trdfs:label \"Zacns - tank wagon to transport peroxyd\" ;\n\tera:alternativeTypeName \"wagon citerne transport de peroxyde pour les parties modifiées telles que décrites dans le dossier technique de Sécurité réf. 4A77959C\"@en ;\n\tera:drivingCabs 0 ;\n\tera:vehicleCategory era-vehicle-types:5X ;\n\tera:vehicleSubCategory era-vehicle-types:FreightWagon ;\n\tera:wheelSetGauge era-nominal-track-gauges:30 .\nera-vtcps:cps-51-004-0003-4-001-1435mm a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"51-004-0003-4-001: 1435mm\" .\nera-vtconfig:cfg-1435mm a era:VehicleTypeConfiguration ;\n\trdfs:label \"1435mm\" ;\n\tera:forWheelSetGauge era-nominal-track-gauges:30 .\nera-vtcps:cps-51-004-0003-4-001-1435mm era:hasVehicleTypeConfiguration era-vtconfig:cfg-1435mm .\neratv:51-004-0003-4-001 era:configDependentParameter era-vtcps:cps-51-004-0003-4-001-1435mm .\nera-vtcps:cps-51-004-0003-4-001-1435mm era:maximumDesignSpeed \"100\"^^xsd:decimal .\neratv:51-004-0003-4-001 era:dangerousGoodsTankCode \"L4DH\" ;\n\tera:gaugingProfile era-gaugings-eratv:uic-505-1 ;\n\tera:staticAxleLoadNormalPayload \"22500\"^^xsd:decimal ;\n\tera:hasCantDeficiencyCompensation false ;\n\tera:thermalCapacityTSIReference era-thermal-capacity-eratv:Reference_case_of_80_km_h_21_mm_m_46_km ;\n\tera:hasMandatoryParkingBrake true ;\n\tera:parkingBrakeMaximumGradient \"44\"^^xsd:decimal ;\n\tera:lengthOfVehicle 12.5 ;\n\tera:hasShuntingRestrictions false ;\n\tera:minimumHorizontalRadius \"35\" ;\n\tera:isTransportableOnFerry true ;\n\tera:endCouplingType era-end-coupling-type-eratv:Manual_UIC_85_100_t ;\n\tera:axleBearingConditionMonitoring era-axle-monitoring-eratv:Trackside ;\n\tera:isPassByNoiseMeasuredUnderReferenceConditions false ;\n\tera:trainDetectionSystemType era-train-detection:10 ;\n\tera:maxDistConsecutiveAxle 5660 ;\n\tera:minDistConsecutiveAxle 1800 ;\n\tera:minDistFirstLastAxle 9250 ;\n\tera:maxLengthVehicleNose 2520 ;\n\tera:minAxleLoad 22.5 ;\n\tera:hasFerromagneticWheelMaterial true .\nera-vtcps:cps-51-004-0003-4-001-1435mm atlas:conformsToTSI \"CR WAG (Dec 2006/861/EC amended by Dec 2009/107/EC)\" .\nera-vtap:vtapp-51-004-0003-4-001-france a era:VehicleTypeAuthorisationApplication ;\n\tvpa:constitutedBy era-vtacs:vtac-51-004-0003-4-001-france ;\n\tvpa:requestFor era-vta:auth-51-004-0003-4-001-france .\nera-vtacs:vtac-51-004-0003-4-001-france a era:VehicleTypeAuthorisationCase ;\n\tvpa:concerns eratv:51-004-0003-4-001 .\nera-vta:auth-51-004-0003-4-001-france a era:VehicleTypeAuthorisation ;\n\trdfs:label \"Authorisation of 51-004-0003-4-001 (France)\"@en .\nera-vtacs:vtac-51-004-0003-4-001-france atlas:authorisationStatus \"Active\" .\nera-vta:auth-51-004-0003-4-001-france dcterms:issued \"2011-02-11\"^^xsd:date ;\n\tdcterms:identifier \"FR5920113007\" .\n",
+ "fetchedAt": "2026-12-25T18:04:26.950525+00:00",
+ "convertedAt": "2026-12-25T18:04:26.950525+00:00",
+ "source": "eratv",
+ "url": "https://eratv.era.europa.eu/Eratv/Home/View/51-004-0003-4-001"
+}
