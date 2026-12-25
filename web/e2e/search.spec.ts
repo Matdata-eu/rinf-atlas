@@ -322,3 +322,25 @@ test('tiles still loading when the search changes are asked again with the new s
     return [...old].filter((t) => !again.has(t));
   }, { timeout: 20_000 }).toEqual([]);
 });
+
+test('a search that finds nothing says what it covers', async ({ page, errors: _ }) => {
+  await openApp(page, 'q=Channel%20Tunnel&side=results');
+  const none = page.getByRole('status').filter({ hasText: 'Nothing matches' });
+  await expect(none).toContainText('Nothing matches “Channel Tunnel”.');
+  await expect(none).toContainText('in the local language, such as “Bruxelles-Midi”');
+  await expect(none.getByRole('button', { name: /Remove the filters/ })).toHaveCount(0);
+  await expect(none.getByRole('button', { name: 'Also look at what is not valid today' })).toBeVisible();
+});
+
+test('filters that leave nothing go in one click, and the search text stays', async ({ page, errors: _ }) => {
+  await openApp(page, 'q=Luxembourg&side=results');
+  const all = await resultCount(page);
+  expect(all).toBeGreaterThan(0);
+  await page.goto('about:blank');
+  await openApp(page, 'c=kilometric-post&q=Luxembourg&v=1&map=12/40/-3&side=results');
+  await expect(page.locator('#result-count')).toHaveText('0');
+  await page.getByRole('button', { name: 'Remove the filters and keep the search' }).click();
+  await expect.poll(() => resultCount(page)).toBe(all);
+  await expect(page.locator('#q')).toHaveValue('Luxembourg');
+  await expect(page.locator('#results-none')).toBeEmpty();
+});
