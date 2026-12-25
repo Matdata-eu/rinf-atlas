@@ -38,6 +38,9 @@ TT_TOKEN = os.environ.get("ATLAS_TRIPLETRAIL_TOKEN", "").strip()
 # shacl-report's HTML viewers of the validation reports, written by the worker (a shared volume).
 REPORT_DIR = Path(os.environ.get("ATLAS_REPORTS", "/data/reports"))
 SHACL_REPORT_URL = os.environ.get("ATLAS_SHACL_REPORT_URL", "https://shacl-report.matdata.eu/").strip() or None
+# The release (2.3.0), or main-<commit> for a build of main: the image's build argument, as in the
+# web app's About dialog. "dev" when run from a checkout.
+VERSION = os.environ.get("APP_VERSION", "").strip() or "dev"
 # "Full describe" links: by default TripleTrail's own describe page of the IRI (through the web app's /tt/).
 # Where browsers reach TripleTrail's read-only map API (the web's nginx proxies /tt/ to it).
 TT_PUBLIC = os.environ.get("ATLAS_TRIPLETRAIL_PUBLIC_URL", "/tt").rstrip("/")
@@ -66,6 +69,11 @@ REPORT_GRAPHS = "urn:atlas:quality"
 # Nor what the worker derives from the data (urn:atlas:validity).
 OWN_GRAPHS = "urn:atlas:"
 NOT_REPORTS = f'FILTER(!STRSTARTS(STR(?g), "{OWN_GRAPHS}"))'
+
+# /api/meta waits this long (seconds) for the class counts, and asks again after COUNTS_RETRY without them.
+COUNTS_TIMEOUT = 3
+COUNTS_RETRY = 10
+_last_counts: dict[str, tuple[list[str], dict[str, int]]] = {}  # environment -> its classes and their last known counts
 
 log = logging.getLogger("atlas.api2")
 _envs: dict[str, dict] = {}
@@ -96,7 +104,7 @@ async def lifespan(app: FastAPI):
     _http.close()
 
 
-app = FastAPI(title="RINF Atlas API", version="2.0.0-dev", lifespan=lifespan,
+app = FastAPI(title="RINF Atlas API", version=VERSION, lifespan=lifespan,
               docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
@@ -250,9 +258,10 @@ def _env(key: str) -> dict:
     return _envs[key]
 
 
-def cached(key, seconds: float, fn):
+def cached(key, seconds: float, fn, none_seconds: float | None = None):
+    """fn()'s answer, kept for `seconds`; None ("not known now") for `none_seconds` when given."""
     hit = _cache.get(key)
-    if hit and time.time() - hit[0] < seconds:
+    if hit and time.time() - hit[0] < (none_seconds if hit[1] is None and none_seconds is not None else seconds):
         return hit[1]
     v = fn()
     if len(_cache) > 2000:
@@ -343,32 +352,39 @@ def envs():
             for k, e in _envs.items()]
 
 
-def class_counts(env: str, classes: list[str]) -> dict[str, int]:
+def class_counts(env: str, classes: list[str]) -> dict[str, int] | None:
     """Features per class, located or not and of any validity, from TripleTrail's unfiltered facets
-    (precomputed there)."""
+    (precomputed there). When it does not answer in COUNTS_TIMEOUT: the last known counts, as while
+    the worker writes a dataset, or None without any: after a start with other shapes it makes its
+    indexes first, which can take minutes (#328)."""
     if not classes:
         return {}
     try:
-        r = _http.get(f"{tt(env)}/tiles/facets", params=[("collection", c) for c in classes])
+        r = _http.get(f"{tt(env)}/tiles/facets", params=[("collection", c) for c in classes],
+                      timeout=COUNTS_TIMEOUT)
         r.raise_for_status()
     except httpx.HTTPError as e:  # e.g. shapes not installed yet: the classes, without counts
-        log.warning("%s class counts from TripleTrail: %s", env, e)
-        return {}
-    return {c["collection"]: (c.get("features") or 0) + (c.get("unlocated") or 0)
-            for c in r.json().get("collections", [])}
+        log.warning("%s class counts from TripleTrail: %s", env, e or type(e).__name__)
+        known, last = _last_counts.get(env, (None, None))
+        return last if known == classes else None
+    counts = {c["collection"]: (c.get("features") or 0) + (c.get("unlocated") or 0)
+              for c in r.json().get("collections", [])}
+    _last_counts[env] = (classes, counts)
+    return counts
 
 
 @app.get("/api/meta")
 def meta(env: str):
     _env(env)
     d = defs(env)
-    counts = cached(("counts", env), 60, lambda: class_counts(env, [c["class"] for c in d["classes"]]))
+    counts = cached(("counts", env), 60, lambda: class_counts(env, [c["class"] for c in d["classes"]]),
+                    none_seconds=COUNTS_RETRY)
     ds = [r for r in datasets_of(env) if r["kind"] == "provider" and r["status"] != "removed"]
     loaded = [r for r in ds if r["status"] == "loaded"]
     return {
         "classes": [{"class": c["class"], "class_iri": c["class_iri"], "label": c["label"], "color": c["color"],
                      "geometry": c["geometry"], "min_zoom": c["min_zoom"], "draw_order": c.get("draw_order"),
-                     "count": counts.get(c["class"], 0)} for c in d["classes"]],
+                     "count": None if counts is None else counts.get(c["class"], 0)} for c in d["classes"]],
         "facets": [{"key": f["key"], "class": f["class"], "label": f["label"], "kind": f["kind"],
                     "datatype": f["datatype"], "unit": f["unit"], "position": f["position"],
                     "color_by": f.get("color_by")}

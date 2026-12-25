@@ -7,7 +7,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 
 maplibregl.setWorkerUrl(workerUrl);
 import { api, type ClassMeta } from './api';
-import { changed, debounce, queryState, store, type AppState, type MapView } from './state';
+import { changed, debounce, preparing, queryState, store, type AppState, type MapView } from './state';
 import { hasPrivacy, PRIVACY_URL } from './privacy';
 import { isDark, onThemeChange } from './theme';
 import { isApplyingUrl } from './url';
@@ -381,6 +381,7 @@ export function initMap(container: HTMLElement) {
     if (changed(s, prev, 'qa')) for (const id of QA_LAYERS) setLayout(id, 'visibility', s.qa ? 'visible' : 'none');
     // `meta` too: the tile URL lists the environment's classes, known only once its meta is in
     // (after a switch of environment the tiles otherwise kept asking without them).
+    if (s.env === prev.env && preparing(prev) && !preparing(s)) tilesUrlNow = ''; // its tiles can have failed: ask again
     if (changed(s, prev, 'env', 'meta', 'classes', 'filters', 'validity', 'graphs', 'colorBy', 'allZoom')) refreshData();
     else if (changed(s, prev, 'q')) refreshDataSoon();
     if (changed(s, prev, 'q') && !isApplyingUrl()) void zoomToSearch(s); // a link or Back keeps its own view

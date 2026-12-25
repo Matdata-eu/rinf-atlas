@@ -90,6 +90,11 @@ export function toggleAllZoom(...classes: string[]) {
 /** Did any of the given keys change between prev and next? */
 export const changed = (s: AppState, prev: AppState, ...keys: (keyof AppState)[]) => keys.some((k) => s[k] !== prev[k]);
 
+/** Whether the class counts are not there yet: TripleTrail is making its indexes after a start, and
+ *  the map, results and filters can fail until it is done. main.ts asks again and then reloads them. */
+export const preparing = (s: AppState = store.get()) => !!s.meta?.classes.some((c) => c.count === null);
+export const PREPARING_TEXT = 'The data is still being prepared. It appears by itself, which can take a few minutes.';
+
 /** Whether the system asks for less motion, now: the setting can change while the app is open. */
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 

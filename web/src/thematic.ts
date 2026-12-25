@@ -375,7 +375,7 @@ interface Option { key: string | null; label: string; group: string; hint: strin
 
 function options(s: AppState): Option[] {
   const classes = s.meta?.classes ?? [];
-  const present = new Set(classes.filter((c) => c.count > 0).map((c) => c.class));
+  const present = new Set(classes.filter((c) => c.count !== 0).map((c) => c.class));
   const order = new Map(classes.map((c, i) => [c.class, i]));
   const facets = (s.meta?.facets ?? []).filter((f) => f.class === '*' || present.has(f.class));
   const cl = (c: string) => (c === '*' ? 'Every class' : classLabel(c));

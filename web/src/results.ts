@@ -4,7 +4,7 @@ import { ZOOM_ICON, zoomToFeature } from './detail';
 import { openExport, setResultTotal } from './export';
 import { openGis } from './gis';
 import { flyTo } from './map';
-import { changed, debounce, fmt, h, queryState, store } from './state';
+import { changed, debounce, fmt, h, PREPARING_TEXT, preparing, queryState, store } from './state';
 
 const PAGE = 50;
 const list = document.getElementById('results') as HTMLOListElement;
@@ -31,7 +31,7 @@ async function load(reset: boolean) {
     unlocated = r.unlocated ?? 0;
     render(reset);
   } catch (e) {
-    if (!isAbort(e)) { console.error(e); list.replaceChildren(h('li', { class: 'error' }, `Search failed: ${(e as Error).message}`)); }
+    if (!isAbort(e)) { console.error(e); list.replaceChildren(preparing() ? h('li', { class: 'muted empty' }, PREPARING_TEXT) : h('li', { class: 'error' }, `Search failed: ${(e as Error).message}`)); }
   } finally {
     more.disabled = false;
   }
