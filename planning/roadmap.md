@@ -39,9 +39,9 @@ changes to its scope or order. An issue's release is its milestone.
 | | Issues |
 |---|---|
 | Links and pages that open empty or broken | #271, #287, #288 |
-| Requirement views that count wrongly or can't be read | #273, #274, #275 |
+| Requirement views that count wrongly or can't be read | #273 (needs TripleTrail), #274, #275, #315 |
 | Vehicle check and vehicle profiles | #278, #301, #302, #303 |
-| Things that are not where, or what, the map says | #276, #285 (needs TripleTrail) |
+| Things that are not where, or what, the map says | #276, #285 (needs TripleTrail), #316 |
 
 **Exit criteria**
 
@@ -52,7 +52,8 @@ changes to its scope or order. An issue's release is its milestone.
   asks for no train protection refuses no vehicle for it.
 - Showing only what is valid today (#272, already on `main`) works in every view.
 
-If #285 or #278 is still waiting on another project when the rest is done, 2.5.0 ships without it.
+If one of #273, #278, #285 or #287's Explore button still waits on another project when the rest is
+done, 2.5.0 ships without it.
 
 ## Next: 2.6.0, clear for a first visit and for reuse
 
