@@ -1,0 +1,406 @@
+# Reads and sets fields of this repository's items on the organisation's RINF apps project
+# (https://github.com/orgs/Matdata-eu/projects/4) for anyone who can run a workflow here, so
+# that tools without access to GitHub Projects (such as the REST API) can still claim, triage
+# and look up items. The board also holds other apps; this workflow leaves their items alone,
+# and never shows them (this repository's logs are public).
+#
+# Inputs:
+#   item     An issue or pull request number of this repository (42, #42 or rinf-atlas#42).
+#            Empty lists every open item of this repository; "all" lists closed items too.
+#   set      Fields to set, separated by ";", e.g. "Worker=Builder 1; Status=In progress".
+#            Field and option names are matched without regard to case, and dashes may stand
+#            for spaces (in-progress). An empty value clears the field. Leave it empty to only
+#            read the item. The item is added to the board first when it is not on it yet.
+#            Priority and Effort are issue fields: they are shown here, but set on the issue
+#            (planning/agents/01-pm.md).
+#   request  Any text; it is shown in the run's name so that a script can find the run it
+#            started. .github/board.sh fills it in.
+#
+# The result is printed in the job log between the lines "----- board result -----" and
+# "----- end -----" (a tab-separated table), and in the run's summary. .github/board.sh starts
+# a run, waits for it and prints that result.
+#
+# Input that the board cannot use (an item that does not exist, an unknown field or option) does
+# not fail the run, since a failed run emails the token's owner: it is a warning plus a line
+# "board rejected: <why>" in the log, and board.sh exits non-zero on it.
+#
+# Needs the repository secret PROJECT_TOKEN, the same token as the Project workflow (project.yml).
+name: Board
+run-name: Board ${{ inputs.item || 'list' }} ${{ inputs.set }} [${{ inputs.request }}]
+
+on:
+  workflow_dispatch:
+    inputs:
+      item:
+        description: Issue or pull request number; empty lists open items, "all" lists every item
+        required: false
+        default: ''
+      set:
+        description: 'Fields to set, e.g. "Worker=Builder 1; Status=In progress" (an empty value clears); empty only reads'
+        required: false
+        default: ''
+      request:
+        description: Free text shown in the run name, so a script can find its run
+        required: false
+        default: ''
+
+permissions: {}
+
+env:
+  PROJECT_OWNER: Matdata-eu
+  PROJECT_NUMBER: 4
+
+jobs:
+  board:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # To start Board hygiene when GitHub dropped its scheduled runs.
+    permissions:
+      actions: write
+    env:
+      PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+    steps:
+      - if: env.PROJECT_TOKEN == ''
+        run: |
+          echo "::error::PROJECT_TOKEN is not set in this repository"
+          exit 1
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ITEM: ${{ inputs.item }}
+          SET: ${{ inputs.set }}
+        with:
+          github-token: ${{ env.PROJECT_TOKEN }}
+          # Retries a call that GitHub answers with a 5xx or an HTML error page, so that one
+          # transient error does not fail the run.
+          retries: 3
+          script: |
+            const VALUES = `
+              fieldValues(first: 50) {
+                nodes {
+                  __typename
+                  ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } }
+                  ... on ProjectV2ItemFieldTextValue { text field { ... on ProjectV2FieldCommon { name } } }
+                  ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { name } } }
+                  ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { name } } }
+                  ... on ProjectV2ItemFieldIterationValue { title field { ... on ProjectV2FieldCommon { name } } }
+                }
+              }`;
+            const ISSUE = `
+              __typename
+              ... on Issue { id number title state url repository { name isPrivate } }
+              ... on PullRequest { id number title state url repository { name isPrivate } }`;
+            const CONTENT = `${ISSUE}
+              ... on DraftIssue { title }`;
+
+            // The token's hourly limits (reading them costs none): a run that fails on them emails
+            // the token's owner, so with few requests left it stops first, as refused input does.
+            {
+              const { data } = await github.rest.rateLimit.get();
+              const low = ['core', 'graphql']
+                .map((k) => [k, data.resources[k]])
+                .filter(([, r]) => r && r.remaining < 300);
+              if (low.length) {
+                const why = low
+                  .map(([k, r]) => `${k}: ${r.remaining} of ${r.limit} left until ${new Date(r.reset * 1000).toISOString().slice(11, 16)} UTC`)
+                  .join('; ');
+                core.warning(`The board token is near its API limit (${why}); nothing was read or set.`);
+                console.log(`board rejected: the board token is near its API limit (${why})`);
+                return;
+              }
+            }
+
+            const project = (await github.graphql(
+              `query($login: String!, $number: Int!) {
+                 organization(login: $login) {
+                   projectV2(number: $number) {
+                     id
+                     fields(first: 50) {
+                       nodes {
+                         ... on ProjectV2FieldCommon { id name dataType }
+                         ... on ProjectV2SingleSelectField { options { id name } }
+                       }
+                     }
+                   }
+                 }
+               }`,
+              { login: process.env.PROJECT_OWNER, number: Number(process.env.PROJECT_NUMBER) }
+            )).organization.projectV2;
+
+            // The fields a value can be read from or written to, in board order.
+            const SETTABLE = ['SINGLE_SELECT', 'TEXT', 'NUMBER', 'DATE', 'ITERATION'];
+            const fields = project.fields.nodes.filter((f) => SETTABLE.includes(f.dataType) && f.name !== 'Title');
+            const norm = (s) => s.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+
+            const valuesOf = (item) => {
+              const out = {};
+              for (const v of item.fieldValues.nodes) {
+                if (!v.field || !v.field.name) continue;
+                const value = v.name ?? v.text ?? v.number ?? v.date ?? v.title;
+                if (value !== undefined && value !== null) out[v.field.name] = String(value);
+              }
+              return out;
+            };
+            // Priority, Effort, Estimate, Start date and Target date are the organisation's issue
+            // fields: the board shows them, but an item's GraphQL field values leave them out, so
+            // they are read from the issue itself (REST issue_field_values).
+            const addIssueFields = (values, out) => {
+              for (const v of values || []) {
+                const value = v.single_select_option ? v.single_select_option.name : v.value;
+                if (!(v.issue_field_name in out) && value !== undefined && value !== null) out[v.issue_field_name] = String(value);
+              }
+              return out;
+            };
+            const withIssueFields = async (content, out) => {
+              if (!content || content.__typename !== 'Issue' || !content.repository) return out;
+              const { data } = await github.rest.issues.get({
+                owner: process.env.PROJECT_OWNER, repo: content.repository.name, issue_number: content.number,
+              });
+              return addIssueFields(data.issue_field_values, out);
+            };
+            const label = (c) => c.repository ? `${c.repository.name}#${c.number}` : '(draft)';
+            const clean = (s) => String(s ?? '').replace(/[\t\r\n]+/g, ' ');
+
+            // The board is shared with other apps, some of them private: only this repository's items.
+            const here = context.repo.repo.toLowerCase();
+            const hidden = (c) => !c.repository || c.repository.name.toLowerCase() !== here;
+
+            const lines = [];
+            const summary = [];
+            const table = (rows) => {
+              const header = ['item', 'state', ...fields.map((f) => f.name), 'title'];
+              lines.push(header.join('\t'));
+              summary.push(`| ${header.join(' | ')} |`, `|${header.map(() => ' --- ').join('|')}|`);
+              for (const r of rows) {
+                const cells = [label(r.content), r.content.state || '', ...fields.map((f) => r.values[f.name] || ''), r.content.title]
+                  .map(clean);
+                lines.push(cells.join('\t'));
+                summary.push(`| ${cells.map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`);
+              }
+            };
+            const finish = async () => {
+              console.log('----- board result -----');
+              for (const l of lines) console.log(l);
+              console.log('----- end -----');
+              await core.summary.addRaw(summary.join('\n') + '\n').write();
+            };
+
+            // Input the board cannot use (an unknown item, field or option) is not a failure of the
+            // run: a failed run emails the token's owner. It is reported as a warning and on a
+            // "board rejected:" line, which makes .github/board.sh exit non-zero.
+            const reject = (message) => {
+              core.warning(message);
+              console.log(`board rejected: ${message}`);
+            };
+
+            const itemInput = (process.env.ITEM || '').trim();
+            if (itemInput === '' || itemInput.toLowerCase() === 'all') {
+              if (process.env.SET.trim()) {
+                reject('set needs an item');
+                return;
+              }
+              const rows = [];
+              let after = null;
+              do {
+                const page = (await github.graphql(
+                  `query($id: ID!, $after: String) {
+                     node(id: $id) {
+                       ... on ProjectV2 {
+                         items(first: 100, after: $after) {
+                           pageInfo { hasNextPage endCursor }
+                           nodes { isArchived content { ${CONTENT} } ${VALUES} }
+                         }
+                       }
+                     }
+                   }`,
+                  { id: project.id, after }
+                )).node.items;
+                for (const n of page.nodes) {
+                  if (n.isArchived || !n.content || hidden(n.content)) continue;
+                  if (itemInput === '' && n.content.state && n.content.state !== 'OPEN') continue;
+                  rows.push({ content: n.content, values: valuesOf(n) });
+                }
+                after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+              } while (after);
+              // The issues' fields from each repository's issue list, 100 a request, rather than a
+              // request per issue: a list of the 158 open items took 158 of the token's 5,000 an
+              // hour, and agents list the board often.
+              const repos = [...new Set(rows
+                .filter((r) => r.content.__typename === 'Issue' && r.content.repository)
+                .map((r) => r.content.repository.name))];
+              const fieldsOf = new Map();
+              for (const repo of repos) {
+                const issues = await github.paginate(github.rest.issues.listForRepo, {
+                  owner: process.env.PROJECT_OWNER, repo, state: itemInput === '' ? 'open' : 'all', per_page: 100,
+                });
+                for (const i of issues) fieldsOf.set(`${repo}#${i.number}`, i.issue_field_values);
+              }
+              for (const r of rows) {
+                if (r.content.__typename !== 'Issue' || !r.content.repository) continue;
+                const key = `${r.content.repository.name}#${r.content.number}`;
+                // An issue the list leaves out (closed since the board read it): read on its own.
+                r.values = fieldsOf.has(key)
+                  ? addIssueFields(fieldsOf.get(key), r.values)
+                  : await withIssueFields(r.content, r.values);
+              }
+              rows.sort((a, b) => label(a.content).localeCompare(label(b.content), 'en', { numeric: true }));
+              table(rows);
+              core.notice(`${rows.length} items listed`);
+              await finish();
+              return;
+            }
+
+            // 42, #42, rinf-atlas#42 or Matdata-eu/rinf-atlas#42.
+            const m = itemInput.match(/^(?:(?:([\w.-]+)\/)?([\w.-]+)#)?#?(\d+)$/);
+            if (!m) {
+              reject(`item must be a number or ${context.repo.repo}#number, not "${itemInput}"`);
+              return;
+            }
+            if ((m[1] && m[1].toLowerCase() !== process.env.PROJECT_OWNER.toLowerCase())
+                || (m[2] && m[2].toLowerCase() !== here)) {
+              reject(`${itemInput} is not in ${process.env.PROJECT_OWNER}/${context.repo.repo}: this workflow only handles this repository's items`);
+              return;
+            }
+            const repo = context.repo.repo;
+            const number = Number(m[3]);
+            // A number that does not exist is a GraphQL NOT_FOUND error, not an empty answer.
+            const notFound = (e) => e.errors && e.errors.some((x) => x.type === 'NOT_FOUND');
+            const found = await github.graphql(
+              `query($owner: String!, $repo: String!, $number: Int!) {
+                 repository(owner: $owner, name: $repo) {
+                   issueOrPullRequest(number: $number) {
+                     ${ISSUE}
+                     ... on Issue { projectItems(first: 20, includeArchived: true) { nodes { id project { id } ${VALUES} } } }
+                     ... on PullRequest { projectItems(first: 20, includeArchived: true) { nodes { id project { id } ${VALUES} } } }
+                   }
+                 }
+               }`,
+              { owner: process.env.PROJECT_OWNER, repo, number }
+            ).then((d) => d.repository && d.repository.issueOrPullRequest, (e) => {
+              if (notFound(e)) return null;
+              throw e;
+            });
+            if (!found || hidden(found)) {
+              reject(`${repo}#${number} does not exist`);
+              return;
+            }
+
+            const getItem = async () => (await github.graphql(
+              `query($id: ID!) { node(id: $id) { ... on ProjectV2Item { id ${VALUES} } } }`,
+              { id: itemId }
+            )).node;
+            let item = found.projectItems.nodes.find((n) => n.project.id === project.id);
+            let itemId = item && item.id;
+
+            const changes = (process.env.SET || '').split(';').map((s) => s.trim()).filter(Boolean);
+            if (changes.length && !itemId) {
+              itemId = (await github.graphql(
+                `mutation($project: ID!, $content: ID!) {
+                   addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } }
+                 }`,
+                { project: project.id, content: found.id }
+              )).addProjectV2ItemById.item.id;
+              core.info(`added ${label(found)} to the board`);
+            }
+
+            let failed = 0;
+            const bad = (message) => {
+              core.warning(message);
+              failed += 1;
+            };
+            for (const change of changes) {
+              const eq = change.indexOf('=');
+              if (eq < 0) {
+                bad(`"${change}" is not Field=Value`);
+                continue;
+              }
+              const name = change.slice(0, eq);
+              const raw = change.slice(eq + 1).trim();
+              const f = fields.find((x) => norm(x.name) === norm(name));
+              if (!f) {
+                bad(`the board has no field "${name.trim()}" (fields: ${fields.map((x) => x.name).join(', ')})`);
+                continue;
+              }
+              // An organisation issue field (Priority, Effort, ...) shows on the board as a field with
+              // no options of its own; the board cannot write it, the issue can.
+              if (f.dataType === 'SINGLE_SELECT' && f.options.length === 0) {
+                bad(`${f.name} is an issue field, not a board field: set it on the issue (planning/agents/01-pm.md, or the issue's sidebar)`);
+                continue;
+              }
+              const ids = { project: project.id, item: itemId, field: f.id };
+              if (raw === '') {
+                await github.graphql(
+                  `mutation($project: ID!, $item: ID!, $field: ID!) {
+                     clearProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field }) { clientMutationId }
+                   }`,
+                  ids
+                );
+                core.notice(`${label(found)}: ${f.name} cleared`);
+                continue;
+              }
+              let value;
+              let shown = raw;
+              if (f.dataType === 'SINGLE_SELECT') {
+                const option = f.options.find((o) => norm(o.name) === norm(raw));
+                if (!option) {
+                  bad(`${f.name} has no option "${raw}" (options: ${f.options.map((o) => o.name).join(', ')})`);
+                  continue;
+                }
+                value = { singleSelectOptionId: option.id };
+                shown = option.name;
+              } else if (f.dataType === 'TEXT') {
+                value = { text: raw };
+              } else if (f.dataType === 'NUMBER') {
+                if (Number.isNaN(Number(raw))) {
+                  bad(`${f.name} needs a number, not "${raw}"`);
+                  continue;
+                }
+                value = { number: Number(raw) };
+              } else if (f.dataType === 'DATE') {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+                  bad(`${f.name} needs a date as YYYY-MM-DD, not "${raw}"`);
+                  continue;
+                }
+                value = { date: raw };
+              } else {
+                bad(`${f.name} is an iteration field; set it on the board`);
+                continue;
+              }
+              await github.graphql(
+                `mutation($project: ID!, $item: ID!, $field: ID!, $value: ProjectV2FieldValue!) {
+                   updateProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field, value: $value }) { clientMutationId }
+                 }`,
+                { ...ids, value }
+              );
+              core.notice(`${label(found)}: ${f.name} set to ${shown}`);
+            }
+
+            if (changes.length) item = await getItem();
+            if (!itemId) core.notice(`${label(found)} is not on the board`);
+            table([{ content: found, values: await withIssueFields(found, item ? valuesOf(item) : {}) }]);
+            await finish();
+            if (failed) reject(`${failed} of ${changes.length} changes were not made`);
+      # GitHub drops scheduled runs under load: every Board run starts Board hygiene when its last
+      # real run is more than 60 minutes old and none is waiting, and warns (board.sh shows it)
+      # when it is more than two hours old.
+      - name: Start Board hygiene when it is late
+        if: always()
+        continue-on-error: true
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const runs = (await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: 'board-hygiene.yml', per_page: 30,
+            })).data.workflow_runs.filter((r) => !r.display_title.endsWith('(dry run)'));
+            if (runs.some((r) => r.status !== 'completed')) return;
+            const last = runs.find((r) => r.conclusion === 'success');
+            const minutes = last ? (Date.now() - Date.parse(last.run_started_at || last.created_at)) / 60000 : Infinity;
+            const said = last ? `${Math.round(minutes)} min ago` : 'not in its last 30 runs';
+            if (minutes > 120) core.warning(`Board hygiene last ran ${said}`);
+            if (minutes > 60) {
+              const ref = (await github.rest.repos.get({ owner, repo })).data.default_branch;
+              await github.rest.actions.createWorkflowDispatch({
+                owner, repo, workflow_id: 'board-hygiene.yml', ref, inputs: { dry_run: 'false' },
+              });
+              core.notice(`Board hygiene last ran ${said}: started a run`);
+            }

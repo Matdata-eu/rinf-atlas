@@ -1,0 +1,314 @@
+# Keeps this repository's items on the RINF apps board
+# (https://github.com/orgs/Matdata-eu/projects/4) honest without an agent, so that claims by
+# builders that were stopped do not hold work forever. Items of other repositories on the same
+# board are left alone.
+#
+# Every hour:
+#   1. Expired claims. An open issue in "In progress" whose Worker is a builder is released
+#      (Worker cleared, Status Ready, a comment, and the label "handoff" when a draft PR exists) when
+#        - it has no open pull request that closes it and nothing happened for CLAIM_NO_PR_HOURS, or
+#        - nothing happened on the issue or its pull request for CLAIM_LEASE_HOURS
+#          (LONG_RUNNING_LEASE_HOURS with the label "long-running").
+#      "Something happened" is the latest updatedAt of the issue (comments, labels, the claim
+#      comment) and of its open pull requests (pushes, comments).
+#      An issue's pull requests are the open ones that close it (GitHub's closing references) plus
+#      the open ones whose body names it with Closes/Fixes/Resolves or Refs/Part of/Part 2 of,
+#      as `pr-issue-link.yml` accepts (bare #n means the pull request's own repository).
+#   2. Parked claims. An item in Backlog, Inbox or Blocked that still has a builder as Worker
+#      after PARKED_CLAIM_HOURS without activity gets its Worker cleared.
+#   3. "In review" without a pull request. An open issue in In review with no open pull request
+#      (as above), and quiet for CLAIM_LEASE_HOURS, goes back to Ready with a comment.
+#   4. Closed but not Done. A closed issue or a closed or merged pull request that is not in
+#      Done is set to Done (the project's built-in workflows should catch most of these).
+#
+# Run it by hand with dry_run (the default for manual runs) to see what it would do in the
+# run's summary without changing anything. A dry run's name ends in "(dry run)".
+#
+# GitHub drops scheduled runs under load, so the schedule asks twice an hour; every run that
+# starts does the whole job, which changes nothing the second time. The Board workflow also
+# starts a real run when the last one is more than 60 minutes old, and warns (board.sh shows it)
+# when it is more than two hours old.
+#
+# Needs PROJECT_TOKEN (see project.yml) for the board. Comments and labels use GITHUB_TOKEN.
+name: Board hygiene
+run-name: Board hygiene${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && ' (dry run)' || '' }}
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+    - cron: '47 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only report what would change
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: board-hygiene
+  cancel-in-progress: false
+
+env:
+  PROJECT_OWNER: Matdata-eu
+  PROJECT_NUMBER: 4
+  CLAIM_NO_PR_HOURS: 8
+  CLAIM_LEASE_HOURS: 6
+  LONG_RUNNING_LEASE_HOURS: 36
+  PARKED_CLAIM_HOURS: 24
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      issues: write
+      pull-requests: write
+    env:
+      PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+    steps:
+      - if: env.PROJECT_TOKEN == ''
+        run: |
+          echo "::error::PROJECT_TOKEN is not set in this repository"
+          exit 1
+      # The last real run (not a dry run) before this one, for the summary.
+      - id: last
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const runs = (await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner, repo: context.repo.repo,
+              workflow_id: 'board-hygiene.yml', per_page: 30,
+            })).data.workflow_runs;
+            const last = runs.find((r) => r.id !== context.runId && !r.display_title.endsWith('(dry run)')
+              && r.status === 'completed' && r.conclusion === 'success');
+            const minutes = last ? Math.round((Date.now() - Date.parse(last.run_started_at || last.created_at)) / 60000) : null;
+            const said = last ? `${last.run_started_at || last.created_at} (${minutes} min ago)` : 'none in the last 30 runs';
+            core.setOutput('said', said);
+            if (minutes === null || minutes > 120) core.warning(`Board hygiene: the last real run before this one was ${said}`);
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          LAST_RUN: ${{ steps.last.outputs.said }}
+          REPO_TOKEN: ${{ github.token }}
+        with:
+          github-token: ${{ env.PROJECT_TOKEN }}
+          script: |
+            const dry = process.env.DRY_RUN === 'true';
+            const HOUR = 3600 * 1000;
+            const now = Date.now();
+            const env = (k) => Number(process.env[k]);
+            const repos = new Set([context.repo.repo]);
+            // Comments and labels: the board's token may only read issues.
+            const onRepo = getOctokit(process.env.REPO_TOKEN);
+
+            const project = (await github.graphql(
+              `query($login: String!, $number: Int!) {
+                 organization(login: $login) {
+                   projectV2(number: $number) {
+                     id
+                     fields(first: 50) {
+                       nodes {
+                         ... on ProjectV2FieldCommon { id name }
+                         ... on ProjectV2SingleSelectField { options { id name } }
+                       }
+                     }
+                   }
+                 }
+               }`,
+              { login: process.env.PROJECT_OWNER, number: Number(process.env.PROJECT_NUMBER) }
+            )).organization.projectV2;
+            const field = (name) => {
+              const f = project.fields.nodes.find((x) => x.name === name);
+              if (!f) throw new Error(`the board has no field ${name}`);
+              return f;
+            };
+            const STATUS = field('Status');
+            const WORKER = field('Worker');
+            const option = (f, name) => {
+              const o = f.options.find((x) => x.name.toLowerCase() === name.toLowerCase());
+              if (!o) throw new Error(`${f.name} has no option ${name}`);
+              return o.id;
+            };
+
+            // Every non-archived item with Status, Worker and what is needed to judge activity.
+            const items = [];
+            let after = null;
+            do {
+              const page = (await github.graphql(
+                `query($id: ID!, $after: String) {
+                   node(id: $id) {
+                     ... on ProjectV2 {
+                       items(first: 100, after: $after) {
+                         pageInfo { hasNextPage endCursor }
+                         nodes {
+                           id
+                           isArchived
+                           status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+                           worker: fieldValueByName(name: "Worker") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+                           content {
+                             __typename
+                             ... on Issue {
+                               number title state updatedAt url
+                               repository { name }
+                               labels(first: 30) { nodes { name } }
+                               closedByPullRequestsReferences(first: 10, includeClosedPrs: false) {
+                                 nodes { number url updatedAt state isDraft }
+                               }
+                             }
+                             ... on PullRequest { number title state updatedAt url repository { name } }
+                           }
+                         }
+                       }
+                     }
+                   }
+                 }`,
+                { id: project.id, after }
+              )).node.items;
+              for (const n of page.nodes) {
+                if (!n.isArchived && n.content && n.content.repository && repos.has(n.content.repository.name)) items.push(n);
+              }
+              after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+            } while (after);
+
+            // Open pull requests that name an issue in their body (Closes ... or Part of / Refs ...),
+            // keyed "repo#n". GitHub's closing references miss the "Part of" and "Refs" forms.
+            const named = new Map();
+            const ref = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?|references|part(?: \d+)? of)\b\s*:?\s+(?:Matdata-eu\/)?([\w.-]+)?#(\d+)/gi;
+            for (const repo of repos) {
+              let cursor = null;
+              do {
+                const page = (await github.graphql(
+                  `query($owner: String!, $name: String!, $after: String) {
+                     repository(owner: $owner, name: $name) {
+                       pullRequests(states: OPEN, first: 100, after: $after) {
+                         pageInfo { hasNextPage endCursor }
+                         nodes { number url updatedAt state isDraft body }
+                       }
+                     }
+                   }`,
+                  { owner: process.env.PROJECT_OWNER, name: repo, after: cursor }
+                )).repository.pullRequests;
+                for (const pr of page.nodes) {
+                  for (const m of (pr.body || '').matchAll(ref)) {
+                    const key = `${m[1] || repo}#${m[2]}`;
+                    if (!named.has(key)) named.set(key, []);
+                    named.get(key).push(pr);
+                  }
+                }
+                cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+              } while (cursor);
+            }
+            const openPrs = (c) => {
+              const all = [
+                ...c.closedByPullRequestsReferences.nodes.filter((p) => p.state === 'OPEN'),
+                ...(named.get(`${c.repository.name}#${c.number}`) || []),
+              ];
+              return all.filter((p, i) => all.findIndex((q) => q.url === p.url) === i);
+            };
+
+            const actions = [];
+            const log = (item, what) => actions.push([`${item.content.repository.name}#${item.content.number}`, item.status?.name || '', item.worker?.name || '', what]);
+
+            const setStatus = async (item, name) => {
+              if (dry) return;
+              await github.graphql(
+                `mutation($p: ID!, $i: ID!, $f: ID!, $o: String!) {
+                   updateProjectV2ItemFieldValue(input: { projectId: $p, itemId: $i, fieldId: $f, value: { singleSelectOptionId: $o } }) { clientMutationId }
+                 }`,
+                { p: project.id, i: item.id, f: STATUS.id, o: option(STATUS, name) }
+              );
+            };
+            const clearWorker = async (item) => {
+              if (dry) return;
+              await github.graphql(
+                `mutation($p: ID!, $i: ID!, $f: ID!) {
+                   clearProjectV2ItemFieldValue(input: { projectId: $p, itemId: $i, fieldId: $f }) { clientMutationId }
+                 }`,
+                { p: project.id, i: item.id, f: WORKER.id }
+              );
+            };
+            const comment = async (item, body) => {
+              if (dry) return;
+              await onRepo.rest.issues.createComment({
+                owner: process.env.PROJECT_OWNER, repo: item.content.repository.name,
+                issue_number: item.content.number, body,
+              });
+            };
+            const addLabel = async (item, label) => {
+              if (dry) return;
+              await onRepo.rest.issues.addLabels({
+                owner: process.env.PROJECT_OWNER, repo: item.content.repository.name,
+                issue_number: item.content.number, labels: [label],
+              });
+            };
+            const hoursSince = (iso) => (now - Date.parse(iso)) / HOUR;
+            const isBuilder = (item) => /^builder\b/i.test(item.worker?.name || '');
+
+            for (const item of items) {
+              const c = item.content;
+              const status = item.status?.name || '';
+              try {
+                // 4. Closed but not Done.
+                if (c.state !== 'OPEN' && status !== 'Done') {
+                  await setStatus(item, 'Done');
+                  if (item.worker) await clearWorker(item);
+                  log(item, 'closed -> Done');
+                  continue;
+                }
+                if (c.__typename !== 'Issue' || c.state !== 'OPEN') continue;
+
+                const prs = openPrs(c);
+                const last = Math.min(...[c.updatedAt, ...prs.map((p) => p.updatedAt)].map(hoursSince));
+                const labels = c.labels.nodes.map((l) => l.name);
+                const quiet = `${last.toFixed(1)} h without activity`;
+
+                // 1. Expired claims.
+                if (status === 'In progress' && isBuilder(item)) {
+                  const lease = labels.includes('long-running') ? env('LONG_RUNNING_LEASE_HOURS')
+                    : prs.length ? env('CLAIM_LEASE_HOURS') : env('CLAIM_NO_PR_HOURS');
+                  if (last < lease) continue;
+                  const why = prs.length ? `${quiet} (lease ${lease} h)` : `no open pull request that names it after ${quiet}`;
+                  await clearWorker(item);
+                  await setStatus(item, 'Ready');
+                  if (prs.length) await addLabel(item, 'handoff');
+                  await comment(item, [
+                    `Claim by ${item.worker.name} expired: ${why}.`,
+                    prs.length
+                      ? `Back in Ready with \`handoff\`. Continue ${prs.map((p) => p.url).join(', ')} rather than starting over.`
+                      : 'Back in Ready.',
+                    '_Board hygiene workflow_',
+                  ].join('\n\n'));
+                  log(item, `claim released: ${why}`);
+                  continue;
+                }
+
+                // 2. Parked claims.
+                if (['Backlog', 'Inbox', 'Blocked'].includes(status) && isBuilder(item) && last >= env('PARKED_CLAIM_HOURS')) {
+                  await clearWorker(item);
+                  log(item, `Worker cleared on a ${status} item (${quiet})`);
+                  continue;
+                }
+
+                // 3. In review without a pull request.
+                if (status === 'In review' && prs.length === 0 && last >= env('CLAIM_LEASE_HOURS')) {
+                  if (item.worker) await clearWorker(item);
+                  await setStatus(item, 'Ready');
+                  await comment(item, `In review, but no open pull request names this issue (${quiet}). Back in Ready. A pull request for it must say \`Closes Matdata-eu/${c.repository.name}#${c.number}\` or \`Part of Matdata-eu/${c.repository.name}#${c.number}\`.\n\n_Board hygiene workflow_`);
+                  log(item, 'In review without a PR -> Ready');
+                }
+              } catch (error) {
+                log(item, `ERROR ${error.message}`);
+                core.warning(`${c.repository.name}#${c.number}: ${error.message}`);
+              }
+            }
+
+            const header = ['item', 'status', 'worker', dry ? 'would do' : 'done'];
+            await core.summary
+              .addHeading(`Board hygiene${dry ? ' (dry run)' : ''}: ${actions.length} change(s)`, 3)
+              .addRaw(`The last real run before this one: ${process.env.LAST_RUN}.`, true)
+              .addTable([header.map((h) => ({ data: h, header: true })), ...actions])
+              .write();
+            core.notice(`${actions.length} change(s)${dry ? ' (dry run)' : ''} on ${items.length} items`);

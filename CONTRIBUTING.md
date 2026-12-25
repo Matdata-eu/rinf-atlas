@@ -13,6 +13,7 @@ Thanks for helping improve RINF Atlas. Issues and pull requests are welcome.
 | `config/` | environments, data quality settings, example extra map layers |
 | `tests/` | `smoke.sh` and its sample data |
 | `docs/` | `api.md` (HTTP contract), `urls.md` (link scheme), `datasets.md` (update cycle, data quality), `architecture.md`, `DESIGN.md` (design notes), `layers.md`, `privacy.md` |
+| `planning/` | `agents/`: how the work is organised and the roles in it; `decisions/`: decision records |
 
 ## Running locally
 
@@ -52,7 +53,8 @@ bash tests/smoke.sh
 
 The worker and api tests that run TripleTrail need its `tripletrail` binary on
 the `PATH` (CI copies it from `ghcr.io/matdata-eu/tripletrail:0.7.0`); without
-it they are skipped.
+it they are skipped. `scripts/tripletrail-binary.sh` fetches it from that image without
+Docker.
 
 The browser tests live in `web/e2e/`. A change to what the UI shows or does
 should keep them passing, and a new feature gets a test there. They read the
