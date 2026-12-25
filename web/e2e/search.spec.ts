@@ -325,7 +325,7 @@ test('tiles still loading when the search changes are asked again with the new s
 
 test('a search that finds nothing says what it covers', async ({ page, errors: _ }) => {
   await openApp(page, 'q=Channel%20Tunnel&side=results');
-  const none = page.getByRole('status').filter({ hasText: 'Nothing matches' });
+  const none = page.locator('#results-none');
   await expect(none).toContainText('Nothing matches “Channel Tunnel”.');
   await expect(none).toContainText('in the local language, such as “Bruxelles-Midi”');
   await expect(none.getByRole('button', { name: /Remove the filters/ })).toHaveCount(0);

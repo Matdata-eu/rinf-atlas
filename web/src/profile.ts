@@ -80,7 +80,7 @@ const toInput = h('input', { type: 'search', list: 'profile-ops', class: 'profil
   'aria-label': 'To operational point', autocomplete: 'off' });
 const form = h('div', { class: 'profile-form' });
 const summary = h('div', { class: 'profile-summary', 'aria-live': 'polite' });
-const body = h('div', { class: 'profile-body' });
+const body = h('div', { class: 'profile-body', role: 'group', 'aria-label': 'Line profile strip', tabindex: '0' });
 const tip = h('div', { class: 'profile-tip', role: 'tooltip', hidden: true });
 const modeSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Profile of' });
 
@@ -391,7 +391,8 @@ const lum = (hex: string) => {
   const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
-const textOn = (hex: string) => (lum(hex) > 0.35 ? '#111' : '#fff');
+/** Black or white, whichever is easier to read on the colour. */
+const textOn = (hex: string) => ((lum(hex) + 0.05) / 0.056 > 1.05 / (lum(hex) + 0.05) ? '#111' : '#fff');
 
 function ramp(t: number): string {
   const x = Math.max(0, Math.min(1, t)) * (RAMP.length - 1);
@@ -457,6 +458,7 @@ function renderStrip() {
   hideTip();
   if (!data || !data.sections.length) {
     const msg = error ? '' : data ? (store.get().validity === 'today' ? 'No sections found that are valid today.' : 'No sections found.') : emptyText();
+    body.setAttribute('aria-label', 'Line profile strip');
     body.replaceChildren(h('p', { class: 'muted profile-empty' }, msg));
     return;
   }
@@ -588,6 +590,7 @@ function renderStrip() {
     }
   }
   if (!d.params.length) rows.push(h('p', { class: 'muted small profile-empty' }, 'No parameter rows: choose some with the rows button.'));
+  body.setAttribute('aria-label', `Strip of ${title(d)}: ${d.sections.length} section${d.sections.length === 1 ? '' : 's'} over ${km1.format(d.length_km)} km, with a row for each of ${d.params.length} parameters. “Download the strip as CSV” gives every value as a table.`);
   const strip = h('div', { class: 'strip', style: `width:${labelW + width + 8}px` }, ...rows);
   strip.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; });
   strip.addEventListener('pointermove', (e) => {

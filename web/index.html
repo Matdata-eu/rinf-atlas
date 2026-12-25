@@ -31,7 +31,6 @@
     </script>
   </head>
   <body>
-    <h1 class="sr-only">RINF Atlas: map search over the EU Register of Railway Infrastructure</h1>
     <noscript>
       <div class="noscript">
         <p><b>RINF Atlas needs JavaScript</b> to show its map.</p>
@@ -46,6 +45,7 @@
       </div>
     </noscript>
     <header class="topbar">
+      <h1 class="sr-only">RINF Atlas: map search over the EU Register of Railway Infrastructure</h1>
       <div class="brand"><span class="logo" aria-hidden="true"></span><span><b>RINF</b> Atlas</span></div>
       <label class="env">
         <span class="sr-only">Environment</span>
@@ -69,13 +69,14 @@
       <aside id="side" class="side" aria-label="Filters and results">
         <div class="side-head">
           <button id="sheet-toggle" class="sheet-handle" aria-label="Expand panel"><span></span></button>
-          <div class="tabs" role="tablist">
-            <button role="tab" class="tab" data-tab="filters" aria-selected="true">Filters</button>
-            <button role="tab" class="tab" data-tab="results" aria-selected="false">Results <span id="result-count" class="badge"></span></button>
+          <div class="tabs" role="tablist" aria-label="Side panel">
+            <button id="tab-filters" role="tab" class="tab" data-tab="filters" aria-selected="true" aria-controls="pane-filters">Filters</button>
+            <button id="tab-results" role="tab" class="tab" data-tab="results" aria-selected="false" tabindex="-1" aria-controls="pane-results">Results <span id="result-count" class="badge"></span></button>
           </div>
         </div>
+        <p id="results-said" class="sr-only" role="status"></p>
         <div class="side-body">
-          <section id="pane-filters" class="pane">
+          <section id="pane-filters" class="pane" role="tabpanel" aria-labelledby="tab-filters">
             <div id="view-bar" class="view-bar" hidden></div>
             <div id="chips" class="chips"></div>
             <label class="toggle"><input id="limit-view" type="checkbox" /> Limit to map view</label>
@@ -97,14 +98,14 @@
               <div id="facets"></div>
             </div>
           </section>
-          <section id="pane-results" class="pane" hidden>
+          <section id="pane-results" class="pane" role="tabpanel" aria-labelledby="tab-results" hidden>
             <div class="export-bar">
               <span class="muted">Export results</span>
               <button id="export-open" class="btn btn-small" type="button" title="Download every matching element: quick CSV/Excel of the facet columns, or a full export with every RINF property as RDF, table or GIS file">Export…</button>
               <button id="export-gis" class="btn btn-small" type="button" title="Copy the OGC API URL of these results, to load them as layers in QGIS or ArcGIS">Open in GIS</button>
             </div>
             <p id="results-unlocated" class="export-msg" hidden></p>
-            <div id="results-none" class="results-none" role="status"></div>
+            <div id="results-none" class="results-none"></div>
             <ol id="results" class="results"></ol>
             <button id="results-more" class="btn btn-block" hidden>Load more</button>
           </section>
