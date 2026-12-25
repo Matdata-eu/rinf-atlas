@@ -26,7 +26,8 @@ work.
 gh api repos/Matdata-eu/rinf-atlas/issues/<n>/comments -f body="Claimed by Builder <N>."
 .github/board.sh <n>
 ```
-If another Worker got it first, clear nothing of theirs and pick again.
+If another Worker got it first, clear nothing of theirs and pick again. When you continue a
+`handoff` item, remove that label from the issue once the claim is yours.
 
 ### 3. Open a draft pull request early
 Branch `b<N>/<n>-<slug>` from an up to date `main`, unless your session prescribes a branch name:
