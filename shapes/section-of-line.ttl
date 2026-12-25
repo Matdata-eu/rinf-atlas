@@ -61,6 +61,13 @@ shape:section-of-line
         atlas:kind "terms" ;
         sh:order 10 ;
     ] ;
+    sh:property [  # the same value for the search: typing a line number finds its sections (#283)
+        sh:path ( era:nationalLine era:lineId ) ;
+        atlas:facet "nationalLine.lineId.search" ;
+        rdfs:label "Line identifier (search)" ;
+        atlas:kind "text" ;
+        sh:order 11 ;
+    ] ;
     sh:property [  # RINF 1.1.0.0.0.5, 64464 instances in data
         sh:path era:lengthOfSectionOfLine ;
         atlas:facet "lengthOfSectionOfLine" ;

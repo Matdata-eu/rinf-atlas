@@ -33,7 +33,10 @@ def defs(shapes: ShapeSet, quality: bool = True) -> dict:
                        "color_classes": color_classes or None, "fields": fields or None})
 
     for c in shapes.classes:
+        shown = {f.path for f in c.facets if f.kind != "text"}
         for f in c.facets:
+            if f.kind == "text" and f.path in shown:
+                continue  # only makes that other facet searchable: not a value of its own (#283)
             add(f.key, c.key, f.label, f.kind, f.datatype, f.order, f.path, f.unit, f.color_by, f.color_classes,
                 f.fields if f.kind == "record" else None)
     for f in shapes.shared:

@@ -42,7 +42,9 @@
 #   rdfs:label / sh:name  facet label
 #   atlas:kind          "terms" (default) | "range" | "boolean" | "text" | "link" |
 #                       "record"
-#                       text = only added to full-text search, no facet
+#                       text = only added to full-text search, no facet. A text facet on
+#                       the path of another facet of its class makes that one searchable
+#                       too, and is left out of the details and the exports
 #                       link = IRIs of other indexed features (start/end
 #                       operational point of a section); stored and shown in
 #                       the detail panel and exports, not offered as a
