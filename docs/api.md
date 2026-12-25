@@ -230,6 +230,11 @@ tiles are faster.
 classes you want, and `/tt/{env}/tiles/style.json` as the style. **Open in GIS**
 gives a tile URL that keeps the classes, filters, search and datasets.
 
+**From a web page on another site**: GET on `/tt/{env}/tiles…` and `/tt/{env}/ogc…` answers with
+`Access-Control-Allow-Origin: *`, for example
+`fetch('https://rinf-atlas.matdata.eu/tt/rinf-prod/ogc/collections/tunnel/items?limit=10')`.
+Nothing else does (`/api/`, the describe pages), and credentials are not allowed.
+
 Links are absolute and built from `ATLAS_PUBLIC_URL` when set (e.g.
 `https://rinf-atlas.matdata.eu`), otherwise from `X-Forwarded-Proto` and
 `X-Forwarded-Host` (nginx forwards those of a proxy in front of it, or its own
