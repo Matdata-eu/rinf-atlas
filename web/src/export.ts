@@ -35,6 +35,14 @@ let gzip = false;
 const custom = new Map<string, Set<string>>();
 
 export function setResultTotal(n: number) { total = n; }
+/** Matching elements per class, from the counts beside the classes. */
+let perClass: Record<string, number> = {};
+export function setResultClasses(n: Record<string, number>) { perClass = n; }
+/** How many classes have matches; null while the counts and the results are not of the same filters. */
+function classesWithMatches(): number | null {
+  const n = classesInSelection().map((c) => perClass[c] ?? 0);
+  return n.reduce((a, b) => a + b, 0) === total ? n.filter(Boolean).length : null;
+}
 
 function recent(): Recent[] {
   try { return (JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as Recent[]).slice(0, MAX_RECENT); } catch { return []; }
@@ -105,7 +113,7 @@ function render() {
   const prof = p.profiles[0];
   const max = p.limits.max_entities;
   const over = max != null && total > max;
-  const n = classesInSelection().length;
+  const n = classesWithMatches();
 
   const fmtSel = h('select', { class: 'export-select', 'aria-label': 'Format',
     onchange: (e: Event) => { format = (e.target as HTMLSelectElement).value; render(); } });
@@ -162,7 +170,7 @@ function render() {
   body.replaceChildren(
     h('p', { class: 'export-sum' },
       h('b', {}, `${fmt.format(total)} ${total === 1 ? 'element' : 'elements'}`),
-      ` in ${n} ${n === 1 ? 'class' : 'classes'} match the current filters${s.limitToView ? ' and map view' : ''}.`),
+      `${n ? ` in ${n} ${n === 1 ? 'class' : 'classes'}` : ''} ${total === 1 ? 'matches' : 'match'} the current filters${s.limitToView ? ' and map view' : ''}.`),
     h('section', { class: 'export-sec' },
       h('h3', {}, 'Quick export'),
       h('p', { class: 'muted small' }, 'The columns you see as facets, straight from the index. Downloads at once. Geometries come with the full export.'),

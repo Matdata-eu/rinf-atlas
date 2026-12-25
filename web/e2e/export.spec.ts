@@ -30,6 +30,15 @@ test('quick CSV export downloads the current results', async ({ page, errors: _ 
   expect(rows.length - 1).toBe(n);
 });
 
+test('the export dialog counts only the classes that have matches', async ({ page, errors: _ }) => {
+  await openApp(page, 'q=Bettembourg-Voyageurs&side=results');
+  await expect.poll(() => resultCount(page)).toBeGreaterThan(0);
+  const counts = await page.locator('#class-list .count').allTextContents();
+  const n = counts.filter((c) => Number(c.replace(/\D/g, '')) > 0).length;
+  await page.locator('#export-open').click();
+  await expect(page.locator('dialog.export-dialog .export-sum')).toContainText(`in ${n} class`);
+});
+
 test('a full export is queued as a job with a recipe', async ({ page, errors: _ }) => {
   await openApp(page, 'c=tunnel&side=results');
   await expect.poll(() => resultCount(page)).toBeGreaterThan(0);

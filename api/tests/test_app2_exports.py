@@ -9,6 +9,7 @@ import csv
 import importlib
 import io
 import json
+import re
 import shutil
 import socket
 import subprocess
@@ -283,3 +284,43 @@ def test_the_quick_export_has_no_geometry_column(env, fmt):
         assert rows[0][:8] == ["IRI", "Label", "Class", "Dataset", "Provider", "Longitude", "Latitude", "Country"]
         assert not any("WKT" in h for h in rows[0])
         assert {r[0] for r in rows[1:]} == {"http://ex/S1", "http://ex/S2"}
+
+
+def _defs():
+    from atlas import defs
+    from atlas.shapes import load_shapes
+    return json.loads(defs.dumps(load_shapes(REPO / "shapes")))
+
+
+def test_the_columns_of_a_quick_export_have_their_own_names():
+    from app import export as xp
+    d = _defs()
+    classes = [c["class"] for c in d["classes"]]
+    views = [[*v["params"], *([v["summary_key"]] if v["summary_key"] else []), *(c["key"] for c in v["checks"])]
+             for v in d["views"]]
+    for only in [None, *views]:
+        for some in [classes, *([c] for c in classes)]:
+            heads = [c.header for c in xp.columns_for(some, d, only)]
+            assert len(heads) == len(set(heads)), [h for h in heads if heads.count(h) > 1]
+    heads = {c.key: c.header for c in xp.columns_for(classes, d)}
+    assert heads["corridor"] == "European transport corridor"
+    assert heads["europeanTransportCorridor"] == "European transport corridor (Running track)"
+    assert heads["electrification.electrified"] == "Electrified (Electrification)"
+    assert heads["tent.electrification"] == "Electrified (European transport corridors)"
+    assert heads["maximumPermittedSpeed"] == "Maximum permitted speed [km/h]"
+
+
+def test_units_are_written_as_on_screen():
+    from app.export import UNITS
+    ts = (REPO / "web/src/state.ts").read_text(encoding="utf-8")
+    body = re.search(r"const UNITS[^{]*\{(.*?)\};", ts, re.S)[1]
+    assert UNITS == {a or b: s for a, b, s in re.findall(r"(?:'([^']+)'|(\w+)): '([^']+)'", body)}
+    assert {f["unit"] for f in _defs()["facets"] if f["unit"]} <= set(UNITS)
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+@pytest.mark.parametrize("view", [None, "corridors", "freight-corridors", "ertms", "electrification"])
+def test_the_file_of_a_quick_export_has_unique_headers(env, fmt, view):
+    for rows in quick(env, fmt, view).values():
+        assert len(rows) > 1 and len(rows[0]) == len(set(rows[0]))
+        assert not any("KiloM" in h or "MilliM" in h for h in rows[0])

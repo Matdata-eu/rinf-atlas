@@ -190,7 +190,7 @@ def export(state: str, format: str = Query("csv", pattern="^(csv|xlsx)$"),
     order = [c["class"] for c in d["classes"]]
     classes = [c for c in order if ("collection", c) in params]
     class_labels = {c["class"]: c["label"] for c in d["classes"]}
-    cols_for = {c: xp.columns_for([c], d["facets"], only) for c in classes}
+    cols_for = {c: xp.columns_for([c], d, only) for c in classes}
     keys = {c.key for cs in cols_for.values() for c in cs if c.facet}
     computed = {f["key"] for f in d["facets"] if f["key"] in keys and not f.get("path")}
     calc, calc_labels = _computed(st.env, params, computed)
@@ -218,7 +218,7 @@ def export(state: str, format: str = Query("csv", pattern="^(csv|xlsx)$"),
     stamp = datetime.now(UTC)
     name = f"rinf-atlas-{st.env}-{stamp:%Y%m%d-%H%M}"
     if format == "csv":
-        cols = xp.columns_for(classes, d["facets"], only)
+        cols = xp.columns_for(classes, d, only)
         return StreamingResponse(xp.stream_csv(batches(), cols, vals, class_labels), media_type="text/csv; charset=utf-8",
                                  headers={"Content-Disposition": f'attachment; filename="{name}.csv"'})
     filters = {k: v.model_dump() if hasattr(v, "model_dump") else v for k, v in st.filters.items()}
@@ -233,7 +233,7 @@ def export(state: str, format: str = Query("csv", pattern="^(csv|xlsx)$"),
         info.append(("Map view [w,s,e,n]", ", ".join(f"{x:.5f}" for x in st.bbox)))
     if view:
         info.append(("View (columns)", view))
-    path = xp.write_xlsx(batches(), lambda c: cols_for.get(c) or xp.columns_for([c], d["facets"], only), vals,
+    path = xp.write_xlsx(batches(), lambda c: cols_for.get(c) or xp.columns_for([c], d, only), vals,
                          class_labels, info)
     return FileResponse(path, filename=f"{name}.xlsx", background=BackgroundTask(os.unlink, path),
                         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
