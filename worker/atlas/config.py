@@ -109,6 +109,9 @@ class Settings:
     poll_interval_minutes: float
     shapes_dir: Path
     tmp_dir: Path
+    # A provider graph that lost more than this share of its triples is held back (atlas.ingest
+    # hold_back); 0 takes every graph as ERA has it.
+    max_shrink_percent: float = 30
     quality: Quality = field(default_factory=Quality)
     shapes_cache: Path = Path("/data/shapes-cache")
     # rinf-describe's shapes (describe-shapes/), installed beside the facet shapes so TripleTrail's
@@ -209,6 +212,8 @@ def settings() -> Settings:
         envs=envs,
         provider_graph_pattern=raw.get("provider_graph_pattern", r"^http://data\.europa\.eu/949/graph/[A-Z0-9]{4}$"),
         poll_interval_minutes=float(os.environ.get("ATLAS_POLL_MINUTES", raw.get("poll_interval_minutes", 30))),
+        max_shrink_percent=float(os.environ.get("ATLAS_MAX_SHRINK_PERCENT", "").strip()
+                                 or raw.get("max_shrink_percent", 30)),
         shapes_dir=Path(os.environ.get("ATLAS_SHAPES", "/app/shapes")),
         tmp_dir=Path(os.environ.get("ATLAS_TMP", "/data/tmp")),
         quality=quality,

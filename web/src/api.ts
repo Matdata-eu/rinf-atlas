@@ -390,6 +390,8 @@ export interface Dataset {
   graph_iri: string; title: string | null; provider: string | null; country: string | null;
   modified: string | null; status: DatasetStatus; triples: number | null; ingested_at: string | null;
   error: string | null; dataset_id: string | null; file_name: string | null; features: number;
+  /** ERA's copy has far fewer triples and is not loaded: since when, and its triples. */
+  held_since: string | null; held_triples: number | null;
   quality?: DatasetQuality;
   /** Its data quality under each compared version of ERA's shapes (by tag); null: not checked yet. */
   quality_versions?: Record<string, DatasetQuality | null>;

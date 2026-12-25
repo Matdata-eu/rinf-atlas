@@ -8,7 +8,8 @@ One sync of an environment:
 1. the vocabulary graphs (ontology, SKOS, countries) and ERA's SHACL shapes graph: written again
    when their size changed;
 2. the provider graphs: written again when their fingerprint (dataset id, publication date and
-   triples) changed and the change has settled (see `settled`). A graph is downloaded to a file
+   triples) changed and the change has settled (see `settled`), unless it shrank sharply (see
+   `Ingest.hold_back`). A graph is downloaded to a file
    and written with one Graph Store `PUT`, so TripleTrail swaps it in one step;
 3. graphs that are gone from ERA, or are now excluded by the config: `DELETE`d;
 4. which elements are not valid today (atlas.validity), when the day or a graph changed; also
@@ -35,6 +36,7 @@ import shutil
 import subprocess
 import time
 import uuid
+from datetime import timedelta
 from pathlib import Path
 
 from . import codes, defs, era, orgs, quality2, quality_versions, validity
@@ -82,6 +84,30 @@ def settled(old: dict | None, fp: str) -> bool:
     if not old or old["status"] != "loaded" or not old["fingerprint"]:
         return True
     return old.get("seen") == fp
+
+
+# A graph that shrank sharply is taken once ERA has announced a newer dataset and its count has been
+# the same for this long (#251).
+HOLD = timedelta(hours=24)
+NOT_HELD = {"held_since": None, "held_triples": None, "held_at": None}
+
+
+def loaded_triples(old: dict | None) -> int | None:
+    """The triples of the copy in TripleTrail, None without one. From the fingerprint: `triples` is
+    already ERA's new count while a load runs, and after one that failed."""
+    if not old or old["status"] == "removed" or not old["fingerprint"]:
+        return None
+    n = old["fingerprint"].rsplit("|", 1)[-1]
+    return int(n) if n.isdigit() else None
+
+
+def newer_dataset(fp: str, pub: era.Published | None) -> bool:
+    """Whether the explorer shows a newer dataset than the one a fingerprint was made of."""
+    if not pub:
+        return False
+    old, new = fp.rsplit("|", 1)[0], fingerprint(pub, 0).rsplit("|", 1)[0]
+    before, after = old.rsplit("|", 1)[-1], new.rsplit("|", 1)[-1]
+    return old != new and (not before or not after or after >= before)
 
 
 def shapes_digest(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None = None) -> str:
@@ -145,6 +171,32 @@ class Ingest:
         log.info("%s sync done: %s", env.key, msg)
         return res
 
+    def hold_back(self, env: Env, graph: str, old: dict | None, size: int, fp: str,
+                  pub: era.Published | None, explorer_ok: bool) -> bool:
+        """Whether the loaded copy of a graph stays because ERA's has shrunk sharply (#251): ERA has
+        most likely loaded only a part of it. True as long as the explorer shows no newer dataset; with
+        one, until ERA's count has been the same for HOLD, as a provider may really publish less.
+        What is held back, and since when, is recorded for the Datasets dialog."""
+        have, limit = loaded_triples(old), self.cfg.max_shrink_percent
+        if have is None or limit <= 0 or size >= have * (1 - limit / 100):
+            return False
+        t = now()
+        same = old["held_triples"] == size and (not explorer_ok or old["seen"] == fp)
+        at = old["held_at"] if same and old["held_at"] else t
+        since = old["held_since"] or t
+        newer = explorer_ok and newer_dataset(old["fingerprint"], pub)
+        if newer and t - at >= HOLD:
+            log.info("%s %s: taking the smaller copy (%d triples, %d loaded): it is a newer dataset, and unchanged "
+                     "since %s", env.key, graph, size, have, at.isoformat(timespec="minutes"))
+            return False
+        log.warning("%s %s held back since %s: ERA has %d triples, %d are loaded; %s", env.key, graph,
+                    since.isoformat(timespec="minutes"), size, have,
+                    f"taken when the count is the same for {HOLD.total_seconds() / 3600:.0f} hours" if newer
+                    else "no newer dataset is published")
+        self.state.set_dataset(env.key, graph, status="loaded", error=None, triples=have, held_since=since,
+                               held_triples=size, held_at=at, seen=old["seen"] if same else fp)
+        return True
+
     def _sync(self, tt: TripleTrail, env: Env, force: bool, should_stop) -> dict:
         # A new day changes what is valid, also when ERA is down or the downloads take long.
         self._refresh_validity(env, tt)
@@ -200,16 +252,18 @@ class Ingest:
                                 country=pub.country if pub else None, modified=pub.published if pub else None,
                                 dataset_id=pub.dataset_id if pub else None, file_name=pub.file_name if pub else None)
                 if not force and old and old["fingerprint"] == fp and old["status"] == "loaded":
-                    self.state.set_dataset(env.key, g, seen=None, **meta)
+                    self.state.set_dataset(env.key, g, seen=None, **NOT_HELD, **meta)
+                    continue
+                if not force and self.hold_back(env, g, old, size, fp, pub, explorer_ok):
                     continue
                 if not force and not settled(old, fp):
                     log.info("%s %s changed (%s), loading it once ERA's copy stops changing", env.key, g, fp)
-                    self.state.set_dataset(env.key, g, seen=fp)
+                    self.state.set_dataset(env.key, g, seen=fp, **NOT_HELD)
                     continue
                 self.state.set_dataset(env.key, g, kind="provider", status="loading", **meta)
                 self._write(tt, env, g)
                 self.state.set_dataset(env.key, g, fingerprint=fp, seen=None, status="loaded", error=None,
-                                       ingested_at=now())
+                                       ingested_at=now(), **NOT_HELD)
                 if old is None or old["status"] == "removed" or not old["fingerprint"]:
                     new += 1
                 else:
@@ -226,7 +280,7 @@ class Ingest:
                     try:
                         tt.delete_graph(g)
                         quality2.remove(tt, g, self.cfg, env.key)
-                        self.state.set_dataset(env.key, g, status="removed", error=None)
+                        self.state.set_dataset(env.key, g, status="removed", error=None, **NOT_HELD)
                         removed += 1
                         log.info("%s %s removed", env.key, g)
                     except Exception as e:

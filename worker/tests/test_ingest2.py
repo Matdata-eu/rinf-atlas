@@ -8,7 +8,7 @@ import socket
 import subprocess
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -144,6 +144,7 @@ class Cfg:
     report_dir: Path | None = None
     org_register_url: str | None = None
     org_register_cache: Path | None = None
+    max_shrink_percent: float = 30
 
     def __post_init__(self):
         if self.report_dir is None:
@@ -159,6 +160,7 @@ class Era:
     def __init__(self):
         self.graphs = {ONT: 1, G1: 2, G2: 3}
         self.explorer_down = False
+        self.published_on = {}  # graph -> publication date, when not 1 November
         self.downloads = []
 
     def install(self, monkeypatch):
@@ -172,7 +174,7 @@ class Era:
         if self.explorer_down:
             raise httpx.ConnectError("down")
         return {g.rsplit("/", 1)[-1]: era.Published(f"id-{g[-4:]}", g[-4:], f"IM {g[-4:]}", "LU", f"{g[-4:]}.ttl",
-                                                    datetime(2026, 11, 1, tzinfo=timezone.utc), "", "")
+                                                    self.published_on.get(g, datetime(2026, 11, 1, tzinfo=timezone.utc)), "", "")
                 for g in self.graphs if "/graph/0" in g}
 
     def download(self, env, g, dest):
@@ -262,6 +264,101 @@ def test_a_graph_still_growing_at_era_is_loaded_once_it_settles(server, st, tmp_
     fake.downloads.clear()
     ing.sync(Env(), force=True)  # a forced sync does not wait
     assert G2 in fake.downloads and _count(server, G2) == 11
+
+
+@pytest.fixture
+def shrinking(server, st, tmp_path, monkeypatch):
+    """A loaded graph G2 of 10 triples, and a clock to move."""
+    TripleTrail(server, "prod").update("DROP ALL")
+    fake = Era()
+    fake.graphs[G2] = 10
+    fake.install(monkeypatch)
+    fake.clock = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(ingest, "now", lambda: fake.clock)
+    fake.cfg = Cfg(tmp_dir=tmp_path)
+    ing = ingest.Ingest(fake.cfg, st, client_for=lambda env: TripleTrail(server, env.key))
+
+    def poll(hours=0.5, **kw):
+        fake.clock += timedelta(hours=hours)
+        fake.downloads.clear()
+        res = ing.sync(Env(), **kw)
+        assert res["failed"] == 0
+        return _count(server, G2), st.datasets("prod")[G2]
+    fake.poll = poll
+    assert poll()[0] == 10  # a first load is never held back
+    return fake
+
+
+@needs_tt
+def test_a_graph_that_shrinks_without_a_newer_dataset_is_held_back(shrinking, caplog):
+    shrinking.graphs[G2] = 6
+    n, rec = shrinking.poll()
+    since = shrinking.clock
+    assert (n, rec["status"], rec["triples"], rec["held_triples"], rec["held_since"]) == (10, "loaded", 10, 6, since)
+    assert f"{G2} held back since 2026-12-01T01:00+00:00: ERA has 6 triples, 10 are loaded" in caplog.text
+    shrinking.graphs[G2] = 5
+    n, rec = shrinking.poll(48)  # another count, still the same hold
+    assert (n, rec["held_triples"], rec["held_since"]) == (10, 5, since)
+    assert shrinking.poll(48)[0] == 10 and shrinking.downloads == []  # however long it takes
+    shrinking.explorer_down = True
+    assert shrinking.poll(48)[0] == 10
+    shrinking.explorer_down = False
+
+    shrinking.graphs[G2] = 10  # ERA has the whole graph again
+    n, rec = shrinking.poll()
+    assert (n, rec["held_since"], rec["held_triples"], rec["seen"], shrinking.downloads) == (10, None, None, None, [])
+
+
+@needs_tt
+def test_a_held_back_graph_that_recovers_with_more_triples_settles_first(shrinking):
+    shrinking.graphs[G2] = 6
+    shrinking.poll()
+    shrinking.graphs[G2] = 12
+    n, rec = shrinking.poll()
+    assert (n, rec["held_since"]) == (10, None)
+    assert shrinking.poll()[0] == 12
+
+
+@needs_tt
+def test_a_smaller_newer_dataset_is_taken_after_a_day_with_the_same_count(shrinking):
+    shrinking.graphs[G2] = 5
+    shrinking.poll()
+    shrinking.poll(30)
+    shrinking.published_on[G2] = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    assert shrinking.poll()[0] == 10  # the day counts from the new dataset
+    shrinking.graphs[G2] = 6
+    assert shrinking.poll(23)[0] == 10  # and again from another count
+    assert shrinking.poll(23)[0] == 10
+    shrinking.explorer_down = True  # an outage of the explorer does not start it again
+    assert shrinking.poll(0.5)[0] == 10
+    shrinking.explorer_down = False
+    n, rec = shrinking.poll(0.5)
+    assert (n, rec["triples"], rec["held_since"], rec["held_triples"]) == (6, 6, None, None)
+    assert rec["modified"] == datetime(2026, 12, 2, tzinfo=timezone.utc)
+
+
+@needs_tt
+def test_a_small_loss_a_forced_sync_and_no_threshold_are_not_held_back(shrinking):
+    shrinking.graphs[G2] = 7  # 30 % less, not more than 30 %
+    shrinking.poll()
+    assert shrinking.poll()[0] == 7
+    shrinking.graphs[G2] = 4
+    assert shrinking.poll()[1]["held_triples"] == 4
+    n, rec = shrinking.poll(force=True)
+    assert (n, rec["held_since"]) == (4, None)
+    shrinking.cfg.max_shrink_percent = 0
+    shrinking.graphs[G2] = 1
+    shrinking.poll()
+    assert shrinking.poll()[0] == 1
+
+
+def test_newer_dataset():
+    pub = era.Published("d2", "0082", "CFL", "LU", "f.ttl", datetime(2026, 12, 1, tzinfo=timezone.utc), "", "")
+    assert ingest.newer_dataset("d1|2026-11-01T00:00:00+00:00|10", pub)
+    assert ingest.newer_dataset("||10", pub)  # loaded while the explorer was down
+    assert not ingest.newer_dataset("d2|2026-12-01T00:00:00+00:00|10", pub)
+    assert not ingest.newer_dataset("d3|2026-12-05T00:00:00+00:00|10", pub)
+    assert not ingest.newer_dataset("d1|2026-11-01T00:00:00+00:00|10", None)
 
 
 def test_settled():
