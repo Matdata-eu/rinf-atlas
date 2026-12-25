@@ -1,5 +1,6 @@
 // RINF Atlas 2.0: the vehicle check, evaluated by the api over values read from TripleTrail.
-import type { Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import type { Locator, Page } from '@playwright/test';
 import { classes, expect, test } from './fixtures';
 
 async function openApp(page: Page, hash = '') {
@@ -89,6 +90,57 @@ test('a type from ERATV is looked up by the worker', async ({ page, errors: _ })
   expect(body.status).toBe('queued');
   expect(body.id).toMatch(/^[0-9a-f]{32}$/);
   await expect(panel.locator('.eratv [role=status]')).toContainText('11-999-0000-0-001-001');
+});
+
+// ETR 160 as the api answers it: three supply systems, each with ETCS only, PZB 90 or SCMT + RSC.
+const ETR = JSON.parse(readFileSync(new URL('./data/eratv-etr160.json', import.meta.url), 'utf8')) as { typeId: string; ttl: string };
+
+/** Loads the type through the ERATV block and adds a profile per configuration. */
+async function addType(page: Page, type: typeof ETR) {
+  await page.route(`**/api/eratv/types/${type.typeId}/fetch`, (r) => r.fulfill({ json: { id: null, typeId: type.typeId, status: 'done' } }));
+  await page.route(`**/api/eratv/types/${type.typeId}`, (r) => r.fulfill({ json: type }));
+  await openApp(page);
+  const panel = await openCheck(page);
+  await panel.getByLabel('ERATV Type ID or the link to the type’s page').fill(type.typeId);
+  await panel.getByRole('button', { name: 'Load', exact: true }).click();
+  const gaps = panel.locator('.eratv').getByRole('note');
+  await expect(gaps).toContainText('ETCS level on board not converted. ERATV says “Implementing Regulation (EU) 2023/1695');
+  await expect(gaps).toContainText('Fill it in on the profile yourself');
+  await panel.getByRole('button', { name: 'Add 9 profiles' }).click();
+  return panel;
+}
+
+/** The class B systems of the added profiles, by what the configuration names last. */
+async function classB(page: Page, panel: Locator) {
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('atlas-vehicle-profiles')!).profiles) as
+    { name: string; note: string; values: Record<string, string[]> }[];
+  const added = saved.filter((p) => p.name.includes('1435mm /'));
+  expect(added.length).toBe(9);
+  const out: Record<string, string[]> = {};
+  for (const p of added) {
+    expect(p.values.etcsLevel).toBeUndefined();
+    expect(p.note).toContain('Fill in ETCS level on board yourself: ERATV\'s value could not be converted');
+    const systems = (p.values.protectionLegacySystem ?? []).map((x) => x.split('/').pop()!).sort();
+    const kind = p.name.split(' / ').pop()!;
+    expect(out[kind] ?? systems).toEqual(systems); // the same for each of the three supply systems
+    out[kind] = systems;
+  }
+  // the first one is open: its ETCS level reads as not checked, not as none
+  await expect(panel.locator('[data-rule="etcsLevel"] .compat-filled')).toHaveText('not checked');
+  return out;
+}
+const ETCS_ONLY = 'Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3';
+
+test('an ERATV configuration with ETCS only gets no class B system of the others', async ({ page, errors: _ }) => {
+  const panel = await addType(page, ETR);
+  expect(await classB(page, panel)).toEqual({ [ETCS_ONLY]: [], 'PZB 90': ['56'], 'SCMT + RSC': ['57'] });
+});
+
+test('an ERATV type whose configurations name no class B system keeps its list on each', async ({ page, errors: _ }) => {
+  const ttl = ETR.ttl.replace(/^\tera:forOnBoardClassB .*;\n/gm, '');
+  expect(ttl.length).toBeLessThan(ETR.ttl.length);
+  const panel = await addType(page, { ...ETR, ttl });
+  expect(await classB(page, panel)).toEqual({ [ETCS_ONLY]: ['56', '57'], 'PZB 90': ['56', '57'], 'SCMT + RSC': ['56', '57'] });
 });
 
 test('an ERA vehicle type with a magnetic track brake imports as emergency brake only', async ({ page, errors: _ }) => {

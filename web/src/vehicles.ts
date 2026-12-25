@@ -548,9 +548,29 @@ export function importProfiles(text: string, rules: CompatRule[]): Imported {
 // ---------- ERATV vehicle types (converted by the worker, docs/eratv.md) ----------
 export interface EratvConfiguration { label: string; profile: VehicleProfile }
 
+/** ERATV parameters of train protection and the rule each fills in. */
+const ERATV_PROTECTION: Record<string, string> = {
+  '4.13.1.1': 'etcsLevel', '4.13.1.5': 'protectionLegacySystem', '4.13.1.8': 'etcsSystemCompatibility',
+};
+export interface EratvGap { label: string; value: string; config: string | null }
+
+/** Train protection that ERATV gives for the type but that did not convert: left empty, it would
+ * read as a vehicle without it, so the user is told to fill it in. */
+export function eratvProtectionGaps(t: EratvType, rules: CompatRule[]): EratvGap[] {
+  const seen = new Set<string>();
+  return t.unmapped.flatMap((u) => {
+    const rule = rules.find((r) => r.key === ERATV_PROTECTION[u.code]);
+    const id = JSON.stringify([u.code, u.value, u.config]);
+    if (!rule || seen.has(id)) return [];
+    seen.add(id);
+    return [{ label: rule.label, value: u.value, config: u.config }];
+  });
+}
+
 /** One profile per configuration of an ERATV vehicle type. A configuration (gauge, energy
  * supply system, class B system) takes its own parameter set and, where it names them, its
- * own gauge, energy supply system and class B system instead of the type's full list. */
+ * own gauge, energy supply system and class B system instead of the type's full list. Once one
+ * configuration names a class B system, one that names none (ETCS only) has none (#301). */
 export function eratvProfiles(t: EratvType, rules: CompatRule[]): EratvConfiguration[] {
   const triples = parseTurtle(t.ttl);
   const base = indexTriples(triples);
@@ -570,6 +590,8 @@ export function eratvProfiles(t: EratvType, rules: CompatRule[]): EratvConfigura
   const within = (a: Set<string>, b: Set<string>) => [...a].every((x) => b.has(x));
   const full = sets2.filter((x) => x.parts.size && !sets2.some((y) => y !== x && y.parts.size > x.parts.size && within(x.parts, y.parts)));
   const all: (typeof sets2[number] | null)[] = full.length ? full : [null];
+  const splitClassB = sets2.some((y) => y.cfg && base(y.cfg, `${ERA}forOnBoardClassB`).length);
+  const gaps = eratvProtectionGaps(t, rules);
   return all.map((one) => {
     const cfg = one?.cfg;
     const mine = one ? sets2.filter((y) => !y.parts.size || within(y.parts, one.parts)).map((y) => y.cps) : sets;
@@ -578,7 +600,7 @@ export function eratvProfiles(t: EratvType, rules: CompatRule[]): EratvConfigura
       for (const [from, to] of [['forWheelSetGauge', 'wheelSetGauge'], ['forEnergySupplySystem', 'energySupplySystem'],
         ['forOnBoardClassB', 'protectionLegacySystem']]) {
         const v = sets2.filter((y) => y.cfg && within(y.parts, one.parts)).flatMap((y) => base(y.cfg!, `${ERA}${from}`));
-        if (v.length) override[`${ERA}${to}`] = [...new Map(v.map((x) => [x.v, x])).values()];
+        if (v.length || (from === 'forOnBoardClassB' && splitClassB)) override[`${ERA}${to}`] = [...new Map(v.map((x) => [x.v, x])).values()];
       }
     }
     const objs: Objects = (s, p) => {
@@ -602,6 +624,8 @@ export function eratvProfiles(t: EratvType, rules: CompatRule[]): EratvConfigura
     const cfgLabel = one?.label ?? (cfg ? (label(cfg) ?? '') : '');
     const note = [
       `ERATV ${t.typeId}${cfgLabel ? `, configuration ${cfgLabel}` : ''}, loaded ${date}: ${t.url}`,
+      ...gaps.filter((g) => !g.config || !one || within(new Set(g.config.split(' / ').map((x) => x.trim())), one.parts))
+        .map((g) => `Fill in ${g.label} yourself: ERATV's value could not be converted (${g.value}).`),
       'Values converted from ERATV with the ERA ontology; check them before relying on the result.',
       'Authorisations and areas of use are shown for information only.',
     ].join('\n');
