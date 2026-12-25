@@ -58,6 +58,17 @@ test('search finds an operational point by its code (uopid)', async ({ page, err
   await expect(page.locator('#results .result-row').first()).toContainText('Bettembourg-Voyageurs');
 });
 
+test('search finds the sections of a line by its line identifier', async ({ page, errors: _ }) => {
+  // the sample's lines have names for numbers: "Bettembourg - Dudelange-Usines (Volmerange)"
+  await openApp(page, 'c=section-of-line&side=results');
+  await page.locator('#q').fill('Volmerange');
+  await expect.poll(() => resultCount(page)).toBe(2);
+  await expect(page.locator('#results')).toContainText('Bettembourg-Voyageurs <-> Dudelange-Burange');
+  // what makes it searchable is not offered as a second filter
+  const { facets } = await (await page.request.get('/api/meta?env=prod')).json() as { facets: { key: string; class: string }[] };
+  expect(facets.filter((f) => f.class === 'section-of-line' && f.key.startsWith('nationalLine.lineId')).map((f) => f.key)).toEqual(['nationalLine.lineId']);
+});
+
 test('the details show a number with its unit', async ({ page, errors: _ }) => {
   const list = async (cls: string) => (await (await page.request.get(`/tt/prod/tiles/features?collection=${cls}&limit=1`)).json()).features[0].iri as string;
   const cell = (label: string) => page.locator('#detail table.kv tr').filter({ has: page.locator('th').getByText(label, { exact: true }) }).locator('td > div');

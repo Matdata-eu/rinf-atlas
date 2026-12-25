@@ -14,6 +14,7 @@ from pathlib import Path
 import httpx
 import pytest
 import yaml
+from atlas.defs import defs
 from atlas.shapes import load_shapes
 from atlas.tt_store import TripleTrail, atlas_pack
 
@@ -70,6 +71,14 @@ INSERT DATA {{ GRAPH <{ERA}graph/0076> {{
   <http://ex/tunnel/1> a era:Tunnel ; rdfs:label "Tunnel" ; era:tunnelIdentification "TUN-0042" ;
      gsp:hasGeometry <http://ex/geo/t1> .
   <http://ex/geo/t1> gsp:asWKT "LINESTRING(12.0 60.1, 12.1 60.2)"^^gsp:wktLiteral .
+  <http://ex/sol/1> a era:SectionOfLine ; rdfs:label "Aa <-> Bb" ; era:nationalLine <http://ex/line/0360> ;
+     gsp:hasGeometry <http://ex/geo/s1> .
+  <http://ex/sol/2> a era:SectionOfLine ; rdfs:label "Bb <-> Cc" ; era:nationalLine <http://ex/line/0361> ;
+     gsp:hasGeometry <http://ex/geo/s2> .
+  <http://ex/line/0360> era:lineId "0360" .
+  <http://ex/line/0361> era:lineId "0361" .
+  <http://ex/geo/s1> gsp:asWKT "LINESTRING(4.0 50.1, 4.1 50.2)"^^gsp:wktLiteral .
+  <http://ex/geo/s2> gsp:asWKT "LINESTRING(4.1 50.2, 4.2 50.3)"^^gsp:wktLiteral .
 }} }}""")
     yield base
     p.terminate()
@@ -78,7 +87,8 @@ INSERT DATA {{ GRAPH <{ERA}graph/0076> {{
 
 def hits(base: str, q: str) -> list[str]:
     r = httpx.get(f"{base}/prod/tiles/features",
-                  params=[("collection", "operational-point"), ("collection", "tunnel"), ("q", q), ("limit", "10")])
+                  params=[("collection", "operational-point"), ("collection", "tunnel"),
+                          ("collection", "section-of-line"), ("q", q), ("limit", "10")])
     r.raise_for_status()
     return [f["iri"] for f in r.json()["features"]]
 
@@ -99,3 +109,18 @@ def test_search_finds_other_identifier_codes(tt):
 def test_search_finds_a_code_on_a_longer_path(tt):
     # operational-point referenceBorderPoint.borderPointId: era:referenceBorderPoint/era:borderPointId
     assert hits(tt, "EU00063") == ["http://ex/op/border"]
+
+
+def test_search_finds_the_sections_of_a_line_by_its_number(tt):
+    assert hits(tt, "0360") == ["http://ex/sol/1"]
+    # the filter on the same path still works
+    r = httpx.get(f"{tt}/prod/tiles/features", params={"collection": "section-of-line", "nationalLine.lineId": "0361"})
+    assert [f["iri"] for f in r.raise_for_status().json()["features"]] == ["http://ex/sol/2"]
+
+
+def test_a_facet_that_is_only_for_the_search_is_not_shown():
+    d = defs(load_shapes(REPO / "shapes"))
+    keys = [f["key"] for f in d["facets"] if f["class"] == "section-of-line"]
+    assert "nationalLine.lineId" in keys and "nationalLine.lineId.search" not in keys
+    # a text facet with a path of its own is listed as before
+    assert any(f["class"] == "operational-point" and f["key"] == "uopid" for f in d["facets"])
