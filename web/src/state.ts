@@ -90,6 +90,9 @@ export function toggleAllZoom(...classes: string[]) {
 /** Did any of the given keys change between prev and next? */
 export const changed = (s: AppState, prev: AppState, ...keys: (keyof AppState)[]) => keys.some((k) => s[k] !== prev[k]);
 
+/** Whether the system asks for less motion, now: the setting can change while the app is open. */
+export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 /** The API query state derived from the app state. */
 export function queryState(s: AppState = store.get(), withBbox = true): QueryState {
   const qs: QueryState = { env: s.env, classes: s.classes, filters: s.filters, validity: s.validity };

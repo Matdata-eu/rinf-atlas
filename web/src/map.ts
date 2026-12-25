@@ -782,9 +782,11 @@ export function jumpToView(v: MapView) {
   map.jumpTo({ center: [v.lng, v.lat], zoom: v.zoom });
 }
 
+/** Flies to a place. Without MapLibre's `essential`, so that it (and fitBounds) jumps for who asked
+ *  their system for less motion. */
 export function flyTo(lon: number, lat: number, minZoom = 12) {
   map.resize(); // pick up layout changes (e.g. detail panel just opened) before animating
-  map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), minZoom), essential: true });
+  map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), minZoom) });
 }
 
 export function fitGeometry(g: GeoJSON.Geometry) {
@@ -802,5 +804,5 @@ export function fitGeometry(g: GeoJSON.Geometry) {
 export function fitBbox(b: [number, number, number, number], maxZoom = 14) {
   if (b[0] === b[2] && b[1] === b[3]) { flyTo(b[0], b[1], Math.min(maxZoom, 13)); return; }
   map.resize();
-  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40, maxZoom, essential: true });
+  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40, maxZoom });
 }

@@ -1303,3 +1303,10 @@ body.profile-open .compat-legend { bottom: calc(var(--profile-h) + 32px); }
 .sc-notes { margin-top: 12px; font-size: 13px; }
 .sc-notes summary { cursor: pointer; color: var(--accent); }
 .sc-notes li { margin: 4px 0; }
+
+/* Less motion, when the system asks for it: panels open and close at once. The spinner turns slowly
+   (above), as it is what says that something is going on. */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition: none !important; }
+  .loading-text { animation: none; }
+}

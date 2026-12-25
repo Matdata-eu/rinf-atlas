@@ -5,6 +5,7 @@
 import { DataSet, Network, type Edge, type Node, type Options } from 'vis-network/standalone';
 import type { DescribeResponse, RdfTerm } from './api';
 import { prefixed, shortIri } from './rdf';
+import { reducedMotion } from './state';
 import { offThemeChange, onThemeChange } from './theme';
 
 export interface GraphHandle {
@@ -89,7 +90,16 @@ export function mountGraph(
   const focus = (iri: string) => {
     if (!nodes.get(iri)) return;
     network.selectNodes([iri]);
-    network.focus(iri, { scale: network.getScale(), animation: { duration: 300, easingFunction: 'easeInOutQuad' } });
+    network.focus(iri, { scale: network.getScale(), animation: reducedMotion() ? false : { duration: 300, easingFunction: 'easeInOutQuad' } });
+  };
+
+  /** Lays the graph out again after a change. It moves into place on its own; with reduced motion the
+   *  layout is worked out unseen and then stands still. */
+  const settle = () => {
+    network.setOptions({ physics: { enabled: true } });
+    if (!reducedMotion()) return;
+    network.once('stabilizationIterationsDone', () => network.setOptions({ physics: { enabled: false } }));
+    network.stabilize(150);
   };
 
   const expand = async (iri: string, record = true) => {
@@ -99,6 +109,7 @@ export function mountGraph(
     nodes.update({ id: iri, color: { ...URI_COLOR, border: LOADING_BORDER }, borderWidth: 3 });
     try {
       merge(await describe(iri, 'out'));
+      if (record) settle(); // the first layout: below
       nodes.update({ id: iri, expanded: true });
       if (record) {
         past.push({ iri, nodes: nodes.get(addedNodes), edges: edges.get(addedEdges) });
@@ -120,6 +131,7 @@ export function mountGraph(
     nodes.remove(step.nodes.map((n) => n.id!));
     nodes.update({ id: step.iri, expanded: false });
     future.push(step);
+    settle();
     network.unselectAll();
     focus(past.length ? past[past.length - 1].iri : rootIri);
     notify();
@@ -133,6 +145,7 @@ export function mountGraph(
     edges.add(step.edges);
     nodes.update({ id: step.iri, expanded: true });
     past.push(step);
+    settle();
     focus(step.iri);
     notify();
   };
@@ -148,7 +161,10 @@ export function mountGraph(
 
   uriNode(rootIri, {});
   expand(rootIri, false).then(() => {
-    network.once('stabilizationIterationsDone', () => network.fit({ animation: false }));
+    network.once('stabilizationIterationsDone', () => {
+      if (reducedMotion()) network.setOptions({ physics: { enabled: false } });
+      network.fit({ animation: false });
+    });
     network.stabilize(150);
   });
 
