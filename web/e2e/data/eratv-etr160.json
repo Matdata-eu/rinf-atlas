@@ -1,0 +1,336 @@
+{
+ "typeId": "13-142-0008-8-001-001",
+ "fetchedAt": "2026-11-10T12:00:00+00:00",
+ "source": "eratv",
+ "url": "https://eratv.era.europa.eu/Eratv/Home/View/13-142-0008-8-001-001",
+ "coverage": 0.9320388349514563,
+ "summary": {
+  "typeId": "13-142-0008-8-001-001",
+  "typeNumber": "13-142-0008-8",
+  "state": "PUBLISHED",
+  "lastUpdate": null,
+  "name": "ETR 160",
+  "altName": "Coradia Stream STA",
+  "category": "Traction vehicles",
+  "subcategory": "Self-propelled passenger trainset",
+  "manufacturer": "Alstom Ferroviaria S.p.a",
+  "platform": "Coradia Stream",
+  "previous": null,
+  "configurations": [
+   "1435mm / AC 15kV-16.7Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3",
+   "1435mm / AC 15kV-16.7Hz / PZB 90",
+   "1435mm / AC 15kV-16.7Hz / SCMT + RSC",
+   "1435mm / AC 25kV-50Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3",
+   "1435mm / AC 25kV-50Hz / PZB 90",
+   "1435mm / AC 25kV-50Hz / SCMT + RSC",
+   "1435mm / DC 3kV / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3",
+   "1435mm / DC 3kV / PZB 90",
+   "1435mm / DC 3kV / SCMT + RSC",
+   "1435mm"
+  ],
+  "tsi": [
+   {
+    "config": "1435mm / AC 15kV-16.7Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3",
+    "tsi": [
+     "CCS (Reg (EU)2023/1695)",
+     "LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)",
+     "PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)",
+     "Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)",
+     "SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)"
+    ],
+    "notComplied": []
+   },
+   {
+    "config": "1435mm / AC 15kV-16.7Hz / PZB 90",
+    "tsi": [
+     "CCS (Reg (EU)2023/1695)",
+     "LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)",
+     "Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)",
+     "PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)",
+     "SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)"
+    ],
+    "notComplied": []
+   },
+   {
+    "config": "1435mm / AC 15kV-16.7Hz / SCMT + RSC",
+    "tsi": [
+     "CCS (Reg (EU)2023/1695)",
+     "LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)",
+     "Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)",
+     "PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)",
+     "SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)"
+    ],
+    "notComplied": []
+   },
+   {
+    "config": "1435mm / AC 25kV-50Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3",
+    "tsi": [
+     "CCS (Reg (EU)2023/1695)",
+     "LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)",
+     "Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)",
+     "PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)",
+     "SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)"
+    ],
+    "notComplied": []
+   },
+   {
+    "config": "1435mm / AC 25kV-50Hz / PZB 90",
+    "tsi": [
+     "CCS (Reg (EU)2023/1695)",
+     "LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)",
+     "PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)",
+     "Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)",
+     "SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)"
+    ],
+    "notComplied": []
+   },
+   {
+    "config": "1435mm / AC 25kV-50Hz / SCMT + RSC",
+    "tsi": [
+     "CCS (Reg (EU)2023/1695)",
+     "LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)",
+     "Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)",
+     "PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)",
+     "SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912)"
+    ],
+    "notComplied": []
+   },
+   {
+    "config": "1435mm / DC 3kV / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3",
+    "tsi": [
+     "CCS (Reg (EU)2023/1695)",
+     "LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)",
+     "Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)",
+     "SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)",
+     "PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)"
+    ],
+    "notComplied": []
+   },
+   {
+    "config": "1435mm / DC 3kV / PZB 90",
+    "tsi": [
+     "CCS (Reg (EU)2023/1695)",
+     "LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)",
+     "Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)",
+     "PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)",
+     "SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)"
+    ],
+    "notComplied": []
+   },
+   {
+    "config": "1435mm / DC 3kV / SCMT + RSC",
+    "tsi": [
+     "CCS (Reg (EU)2023/1695)",
+     "LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)",
+     "PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)",
+     "SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)",
+     "Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)"
+    ],
+    "notComplied": []
+   }
+  ],
+  "authorisations": [
+   {
+    "title": "European Union",
+    "areaOfUse": [
+     "AT(Austria), IT(Italy)"
+    ],
+    "restrictions": [
+     {
+      "code": "1.1",
+      "label": "Minimum curve radius in meters",
+      "value": "100 m in depot / 150 m for revenue service",
+      "config": "1435mm / AC 15kV-16.7Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3",
+      "minimumCurveRadius": 150.0
+     },
+     {
+      "code": "5.1",
+      "label": "Recording device",
+      "value": "5.1.03 TELOC",
+      "config": "1435mm / AC 15kV-16.7Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3"
+     },
+     {
+      "code": "1.1",
+      "label": "Minimum curve radius in meters",
+      "value": "100 m in depot / 150 m for revenue service",
+      "config": "1435mm / AC 15kV-16.7Hz / PZB 90",
+      "minimumCurveRadius": 150.0
+     },
+     {
+      "code": "5.1",
+      "label": "Recording device",
+      "value": "5.1.03 TELOC",
+      "config": "1435mm / AC 15kV-16.7Hz / PZB 90"
+     },
+     {
+      "code": "1.1",
+      "label": "Minimum curve radius in meters",
+      "value": "100 m in depot / 150 m for revenue service",
+      "config": "1435mm / AC 15kV-16.7Hz / SCMT + RSC",
+      "minimumCurveRadius": 150.0
+     },
+     {
+      "code": "5.1",
+      "label": "Recording device",
+      "value": "5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008",
+      "config": "1435mm / AC 15kV-16.7Hz / SCMT + RSC"
+     },
+     {
+      "code": "1.1",
+      "label": "Minimum curve radius in meters",
+      "value": "100 m in depot / 150 m for revenue service",
+      "config": "1435mm / AC 25kV-50Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3",
+      "minimumCurveRadius": 150.0
+     },
+     {
+      "code": "5.1",
+      "label": "Recording device",
+      "value": "5.1.03 TELOC",
+      "config": "1435mm / AC 25kV-50Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3"
+     },
+     {
+      "code": "1.1",
+      "label": "Minimum curve radius in meters",
+      "value": "100 m in depot / 150 m for revenue service",
+      "config": "1435mm / AC 25kV-50Hz / PZB 90",
+      "minimumCurveRadius": 150.0
+     },
+     {
+      "code": "5.1",
+      "label": "Recording device",
+      "value": "5.1.03 TELOC",
+      "config": "1435mm / AC 25kV-50Hz / PZB 90"
+     },
+     {
+      "code": "1.1",
+      "label": "Minimum curve radius in meters",
+      "value": "100 m in depot / 150 m for revenue service",
+      "config": "1435mm / AC 25kV-50Hz / SCMT + RSC",
+      "minimumCurveRadius": 150.0
+     },
+     {
+      "code": "5.1",
+      "label": "Recording device",
+      "value": "5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008",
+      "config": "1435mm / AC 25kV-50Hz / SCMT + RSC"
+     },
+     {
+      "code": "1.1",
+      "label": "Minimum curve radius in meters",
+      "value": "100 m in depot / 150 m for revenue service",
+      "config": "1435mm / DC 3kV / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3",
+      "minimumCurveRadius": 150.0
+     },
+     {
+      "code": "5.1",
+      "label": "Recording device",
+      "value": "5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008",
+      "config": "1435mm / DC 3kV / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3"
+     },
+     {
+      "code": "1.1",
+      "label": "Minimum curve radius in meters",
+      "value": "100 m in depot / 150 m for revenue service",
+      "config": "1435mm / DC 3kV / PZB 90",
+      "minimumCurveRadius": 150.0
+     },
+     {
+      "code": "5.1",
+      "label": "Recording device",
+      "value": "5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008",
+      "config": "1435mm / DC 3kV / PZB 90"
+     },
+     {
+      "code": "1.1",
+      "label": "Minimum curve radius in meters",
+      "value": "100 m in depot / 150 m for revenue service",
+      "config": "1435mm / DC 3kV / SCMT + RSC",
+      "minimumCurveRadius": 150.0
+     },
+     {
+      "code": "5.1",
+      "label": "Recording device",
+      "value": "5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008",
+      "config": "1435mm / DC 3kV / SCMT + RSC"
+     }
+    ],
+    "nonCoded": [
+     "For the entire area of use:",
+     "- Single unit operation /Funzionamento in configurazione singola",
+     "- Under the operating conditions shown below, relating to circulation with 2 pantographs in contact with the overhead line, operation is limited to the following maximum speeds: •De-icing Mode (3kV DC Only): catenary type A: Vmax = 80km/h - catenary type B / C: Vmax = 120 km/h Nelle condizioni operative riportate di seguito, relative alla circolazione con 2 pantografi a contatto con la linea aerea, il funzionamento è limitato alle seguenti velocità massime: •Modalità di sbrinamento (solo 3 kV CC): catenaria di tipo A: Vmax = 80 km/h - catenaria di tipo B / C: Vmax = 120 km/h",
+     "- The pantograph integration checks for 3kV DC and 25kV AC power supplies were carried out only for the \"low\" catenary type, as defined by TSI Loc&Pas in §6.2.3.20 (contact wire heights between 5.0 and 5.3 m). / Le verifiche di integrazione del pantografo per le alimentazioni a 3 kV CC e 25 kV CA sono state effettuate solo per il tipo di catenaria bassa, come definito dalla TSI Loc&Pas al §6.2.3.20 (altezze del filo di contatto comprese tra 5,0 e 5,3 m).",
+     "- The train will be able to operate on ERTMS/ETCS L1 lines equipped with Radio Infill only after the completion of the necessary ground/onboard integration activities / Il treno potrà circolare sulle linee ERTMS/ETCS L1 dotate di Radio Infill solo dopo il completamento delle necessarie attività di integrazione a terra e a bordo.",
+     "- The project does not utilize the Non-Leading and Passive Shunting operating modes; therefore, the corresponding interfaces with the train have not been implemented / Il progetto non utilizza le modalità operative «Non-Leading» e «Passive Shunting»; pertanto, le relative interfacce con il treno non sono state implementate",
+     "- During data-entry the driver shall not select one of the following labels (corresponding to degraded braking capacity) if the mission profile foresees section of the lines with -4% gradient: •S-1B-1C-0M •S-1B-1C-1M •S-1B-1C-3M •S-2B-1C-3M •M-2B-1C-6M in such cases, the driver shall consider the onboard CCS not working and apply the concerned regulations in force Durante l’inserimento dei dati, il macchinista non deve selezionare una delle seguenti etichette (corrispondenti a una capacità di frenata ridotta) se il profilo di missione prevede tratti di linea con pendenza del -4%: •S-1B-1C-0M •S-1B-1C-1M •S-1B-1C-3M •S-2B-1C-3M •M-2B-1C-6M In tali casi, il macchinista dovrà considerare il sistema CCS di bordo non funzionante e applicare le norme vigenti in materia.",
+     "For operation in Austria only:",
+     "- The specific case 'P' Austria set out in §7.3.2.6 of the TSI PRM (rolling stock intended to stop, under normal operating conditions, at platforms with a height of less than 550 mm) is fully satisfied for platform heights from 550 mm to 515 mm above rail level. Note: For docks with a height of 515mm to 281 mm from the rail surface, only the requirement δν+ =310 mm (distance between platform and quay) is met. / Il caso specifico P Austria di cui al §7.3.2.6 della TSI PRM (materiale rotabile destinato a fermarsi, in condizioni operative normali, su marciapiedi con un’altezza inferiore a 550 mm) è pienamente soddisfatto per altezze dei marciapiedi comprese tra 550 mm e 515 mm sopra il livello delle rotaie. Nota: Per le banchine con un’altezza compresa tra 515 mm e 281 mm dalla superficie del binario, è soddisfatto solo il requisito δν+ = 310 mm (distanza tra la banchina e il molo).",
+     "For operation in Italy only:",
+     "- L’Impresa Ferroviaria deve considerare che qualora il tetto VMC impostato dal AdC in una m.o. non protetta sia differente dal valore di default, il SSB non lo gestisce e mantiene il tetto VMC a 30km/h",
+     "Refer to CfUs described in \"1435mm / AC 15kV-16.7Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3\""
+    ],
+    "memberState": "Austria(AT), Italy(IT)",
+    "status": "Valid",
+    "issued": "2026-11-05",
+    "holder": "Alstom Ferroviaria S.p.A (AF)",
+    "ein": "EU8020260350"
+   }
+  ],
+  "maxDesignSpeed": 160.0,
+  "minHorizontalRadius": 100.0,
+  "coverage": 0.932,
+  "unmapped": 7,
+  "url": "https://eratv.era.europa.eu/Eratv/Home/View/13-142-0008-8-001-001"
+ },
+ "unmapped": [
+  {
+   "code": "4.13.1.1",
+   "name": "ETCS equipment on-board and the set of specifications from CCS TSI Appendix A",
+   "config": null,
+   "value": "Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3",
+   "why": "value does not fit etcsEquipmentOnBoardLevel"
+  },
+  {
+   "code": "4.13.1.11",
+   "name": "Envelope of legally operated ETCS system versions TC",
+   "config": null,
+   "value": "ETCS system versions from 1.0 up to 2.1 inclusive according to CCS TSI 2016/919 Set #3 B3R2",
+   "why": "value does not fit etcsOnboardSystemVersions"
+  },
+  {
+   "code": "4.13.2.1",
+   "name": "GSM-R Radio voice on board and its Baseline",
+   "config": null,
+   "value": "Implementing Regulation (EU) 2020/387 Set_3",
+   "why": "value does not fit gsmRVersion"
+  },
+  {
+   "code": "4.13.2.7",
+   "name": "GSM-R Radio Data communication on board and its Baseline",
+   "config": null,
+   "value": "Implementing Regulation (EU) 2020/387 Set_3",
+   "why": "value does not fit gsmRRadioDataCommunication"
+  },
+  {
+   "code": "4.10.6",
+   "name": "Pantograph head geometry (to be indicated for each energy supply system the vehicle is equipped for) TC",
+   "config": "AC 15kV-16.7Hz",
+   "value": "1950 sc DE and AT",
+   "why": "value does not fit vehiclePantographHead"
+  },
+  {
+   "code": "4.10.6",
+   "name": "Pantograph head geometry (to be indicated for each energy supply system the vehicle is equipped for) TC",
+   "config": "AC 25kV-50Hz",
+   "value": "1950 sc DE and AT",
+   "why": "value does not fit vehiclePantographHead"
+  },
+  {
+   "code": "4.5.1.1",
+   "name": "EN line category(ies) TC",
+   "config": null,
+   "value": "No assessed in he issued Type Auhorisaion",
+   "why": "value does not fit compatibleWithLineCategory"
+  }
+ ],
+ "ttl": "@prefix eratv-maximumspeedandcantdeficiencies: <http://data.europa.eu/949/vehicleTypes/maximumSpeedAndCantDeficiencies/> .\n@prefix era-radio-system-compatibilities-voice: <http://data.europa.eu/949/concepts/radio-system-compatibilities-voice/> .\n@prefix era-radio-system-compatibilities-data: <http://data.europa.eu/949/concepts/radio-system-compatibilities-data/> .\n@prefix era-train-protection-legacy-systems: <http://data.europa.eu/949/concepts/train-protection-legacy-systems/> .\n@prefix era-vtap: <http://data.europa.eu/949/vehicleTypes/authorisations/applications/> .\n@prefix era-vtres: <http://data.europa.eu/949/vehicleTypes/authorisations/restrictions/> .\n@prefix era-etcs-system-compatibilities: <http://data.europa.eu/949/concepts/etcs-system-compatibilities/> .\n@prefix era-vehicle-type-configurations: <http://data.europa.eu/949/concepts/vehicle-type-configurations/> .\n@prefix era-rolling-stock-fire-eratv: <http://data.europa.eu/949/concepts/rolling-stock-fire/eratv/> .\n@prefix era-vtacs: <http://data.europa.eu/949/vehicleTypes/authorisations/cases/> .\n@prefix era-contact-strip-materials: <http://data.europa.eu/949/concepts/contact-strip-materials/> .\n@prefix era-end-coupling-type-eratv: <http://data.europa.eu/949/concepts/end-coupling-type/eratv/> .\n@prefix era-vtcps: <http://data.europa.eu/949/vehicleTypes/configParameterSets/> .\n@prefix era-thermal-capacity-eratv: <http://data.europa.eu/949/concepts/thermal-capacity/eratv/> .\n@prefix era-other-pantograph-heads: <http://data.europa.eu/949/concepts/other-pantograph-heads/> .\n@prefix country: <http://publications.europa.eu/resource/authority/country/> .\n@prefix era-energy-supply-systems: <http://data.europa.eu/949/concepts/energy-supply-systems/> .\n@prefix era-train-detection-eratv: <http://data.europa.eu/949/concepts/train-detection/eratv/> .\n@prefix era-axle-monitoring-eratv: <http://data.europa.eu/949/concepts/axle-monitoring/eratv/> .\n@prefix era-nominal-track-gauges: <http://data.europa.eu/949/concepts/nominal-track-gauges/> .\n@prefix eratv-brakingprofiles: <http://data.europa.eu/949/vehicleTypes/brakingProfiles/> .\n@prefix era-temperature-ranges: <http://data.europa.eu/949/concepts/temperature-ranges/> .\n@prefix era-vta: <http://data.europa.eu/949/vehicleTypes/authorisations/> .\n@prefix era-vtconfig: <http://data.europa.eu/949/vehicleTypes/configurations/> .\n@prefix era-rail-inclinations: <http://data.europa.eu/949/concepts/rail-inclinations/> .\n@prefix eratv-axlespacings: <http://data.europa.eu/949/vehicleTypes/axleSpacings/> .\n@prefix era-platform-heights: <http://data.europa.eu/949/concepts/platform-heights/> .\n@prefix era-train-detection: <http://data.europa.eu/949/concepts/train-detection/> .\n@prefix era-gaugings-eratv: <http://data.europa.eu/949/concepts/gaugings/eratv/> .\n@prefix era-ice-conditions: <http://data.europa.eu/949/concepts/ice-conditions/> .\n@prefix era-vehicle-types: <http://data.europa.eu/949/concepts/vehicle-types/> .\n@prefix era-gsmr-networks: <http://data.europa.eu/949/concepts/gsmr-networks/> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix eratv: <http://data.europa.eu/949/vehicleTypes/> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix atlas: <https://rinf-atlas.matdata.eu/ns#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix era: <http://data.europa.eu/949/> .\n@prefix dcterms: <http://purl.org/dc/terms/> .\n@prefix vpa: <https://w3id.org/vpa#> .\neratv:13-142-0008-8-001-001 a era:VehicleType ;\n\tdcterms:identifier \"13-142-0008-8-001-001\" ;\n\tera:vehicleTypeNumber \"13-142-0008-8\" ;\n\tera:includedVersionsVariant \"001-001\" ;\n\trdfs:seeAlso <https://eratv.era.europa.eu/Eratv/Home/View/13-142-0008-8-001-001> ;\n\tdcterms:source <https://eratv.era.europa.eu/> ;\n\tatlas:eratvState \"PUBLISHED\" ;\n\tera:vehicleTypePlatform \"Coradia Stream\" ;\n\tatlas:manufacturerName \"Alstom Ferroviaria S.p.a\" ;\n\trdfs:label \"ETR 160\" ;\n\tera:alternativeTypeName \"Coradia Stream STA\"@en ;\n\tera:drivingCabs 2 ;\n\tera:vehicleCategory era-vehicle-types:1X ;\n\tera:vehicleSubCategory era-vehicle-types:PassengerTrainset ;\n\tera:wheelSetGauge era-nominal-track-gauges:30 ;\n\tera:vehiclesComposingFixedFormation 6 ;\n\tera:protectionLegacySystem era-train-protection-legacy-systems:56 , era-train-protection-legacy-systems:57 ;\n\tera:etcsOnBoardImplementation \"Baseline 1.5.0 - SSB IVC 2.1 – ETCS: 7.7.0 – STM-SCMT: 10.1.0\" ;\n\tera:etcsSystemCompatibility era-etcs-system-compatibilities:290 , era-etcs-system-compatibilities:252 ;\n\tera:hasTrainIntegrityConfirmation true ;\n\tera:voiceRadioCompatible era-radio-system-compatibilities-voice:100 ;\n\tera:voiceOperationalCommImpl \"MESA 26 BL02.01.32\" ;\n\tera:dataRadioCompatible era-radio-system-compatibilities-data:90 ;\n\tera:etcsDataCommApp \"ARBE C4 Baseline 2.2.0\" ;\n\tera:voiceGSMRNetwork era-gsmr-networks:10 ;\n\tera:dataGSMRNetwork era-gsmr-networks:10 ;\n\tera:usesGroup555 true ;\n\tera:atoOnBoardImplementation \"None\" ;\n\tera:energySupplySystem era-energy-supply-systems:AC10 , era-energy-supply-systems:AC20 , era-energy-supply-systems:DC30 .\nera-vtcps:cps-13-142-0008-8-001-001-dc-3kv a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"13-142-0008-8-001-001: DC 3kV\" .\nera-vtconfig:cfg-dc-3kv a era:VehicleTypeConfiguration ;\n\trdfs:label \"DC 3kV\" ;\n\tera:forEnergySupplySystem era-energy-supply-systems:DC30 .\nera-vtcps:cps-13-142-0008-8-001-001-dc-3kv era:hasVehicleTypeConfiguration era-vtconfig:cfg-dc-3kv .\neratv:13-142-0008-8-001-001 era:configDependentParameter era-vtcps:cps-13-142-0008-8-001-001-dc-3kv .\nera-vtcps:cps-13-142-0008-8-001-001-dc-3kv era:maxCurrentStandstillPantograph \"182\" .\nera-vtcps:cps-13-142-0008-8-001-001-ac-15kv-16-7hz a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"13-142-0008-8-001-001: AC 15kV-16.7Hz\" .\nera-vtconfig:cfg-ac-15kv-16-7hz a era:VehicleTypeConfiguration ;\n\trdfs:label \"AC 15kV-16.7Hz\" ;\n\tera:forEnergySupplySystem era-energy-supply-systems:AC20 .\nera-vtcps:cps-13-142-0008-8-001-001-ac-15kv-16-7hz era:hasVehicleTypeConfiguration era-vtconfig:cfg-ac-15kv-16-7hz .\neratv:13-142-0008-8-001-001 era:configDependentParameter era-vtcps:cps-13-142-0008-8-001-001-ac-15kv-16-7hz .\nera-vtcps:cps-13-142-0008-8-001-001-ac-15kv-16-7hz era:minimumContactWireHeight \"4.7\"^^xsd:double ;\n\tera:maximumContactWireHeight \"6.2\"^^xsd:double .\nera-vtcps:cps-13-142-0008-8-001-001-ac-25kv-50hz a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"13-142-0008-8-001-001: AC 25kV-50Hz\" .\nera-vtconfig:cfg-ac-25kv-50hz a era:VehicleTypeConfiguration ;\n\trdfs:label \"AC 25kV-50Hz\" ;\n\tera:forEnergySupplySystem era-energy-supply-systems:AC10 .\nera-vtcps:cps-13-142-0008-8-001-001-ac-25kv-50hz era:hasVehicleTypeConfiguration era-vtconfig:cfg-ac-25kv-50hz .\neratv:13-142-0008-8-001-001 era:configDependentParameter era-vtcps:cps-13-142-0008-8-001-001-ac-25kv-50hz .\nera-vtcps:cps-13-142-0008-8-001-001-ac-25kv-50hz era:minimumContactWireHeight \"4.7\"^^xsd:double ;\n\tera:maximumContactWireHeight \"6.2\"^^xsd:double .\nera-vtcps:cps-13-142-0008-8-001-001-dc-3kv era:minimumContactWireHeight \"4.45\"^^xsd:double ;\n\tera:maximumContactWireHeight \"6.7\"^^xsd:double ;\n\tera:vehiclePantographHead era-other-pantograph-heads:70 .\nera-vtcps:cps-13-142-0008-8-001-001-ac-15kv-16-7hz era:numberOfPantographsInContactWithOCL 1 .\nera-vtcps:cps-13-142-0008-8-001-001-ac-25kv-50hz era:numberOfPantographsInContactWithOCL 1 .\nera-vtcps:cps-13-142-0008-8-001-001-dc-3kv era:numberOfPantographsInContactWithOCL 1 .\nera-vtcps:cps-13-142-0008-8-001-001-ac-15kv-16-7hz era:contactStripMaterial era-contact-strip-materials:20 .\nera-vtcps:cps-13-142-0008-8-001-001-ac-25kv-50hz era:contactStripMaterial era-contact-strip-materials:20 .\nera-vtcps:cps-13-142-0008-8-001-001-dc-3kv era:contactStripMaterial era-contact-strip-materials:20 .\nera-vtcps:cps-13-142-0008-8-001-001-ac-15kv-16-7hz era:hasAutomaticDroppingDevice true .\nera-vtcps:cps-13-142-0008-8-001-001-ac-25kv-50hz era:hasAutomaticDroppingDevice true .\nera-vtcps:cps-13-142-0008-8-001-001-dc-3kv era:hasAutomaticDroppingDevice false .\nera-vtcps:cps-13-142-0008-8-001-001-ac-15kv-16-7hz era:hasCurrentLimitation true .\nera-vtcps:cps-13-142-0008-8-001-001-ac-25kv-50hz era:hasCurrentLimitation true .\nera-vtcps:cps-13-142-0008-8-001-001-dc-3kv era:hasCurrentLimitation true .\nera-vtcps:cps-13-142-0008-8-001-001-ac-15kv-16-7hz era:vehicleContactForce \"70\"^^xsd:decimal .\nera-vtcps:cps-13-142-0008-8-001-001-ac-25kv-50hz era:vehicleContactForce \"70\"^^xsd:decimal .\nera-vtcps:cps-13-142-0008-8-001-001-dc-3kv era:vehicleContactForce \"70\"^^xsd:decimal .\nera-vtcps:cps-13-142-0008-8-001-001-ac-15kv-16-7hz era:hasOCLChargeableTractionStorage false .\nera-vtcps:cps-13-142-0008-8-001-001-ac-25kv-50hz era:hasOCLChargeableTractionStorage false .\nera-vtcps:cps-13-142-0008-8-001-001-dc-3kv era:hasOCLChargeableTractionStorage false .\neratv:13-142-0008-8-001-001 era:maximumDesignSpeed \"160\"^^xsd:decimal ;\n\tera:maximumLocomotivesCoupled 1 ;\n\tera:gaugingProfile era-gaugings-eratv:g1-gi2 ;\n\tera:temperatureRange era-temperature-ranges:30 ;\n\tera:snowIceHailConditions era-ice-conditions:Severe ;\n\tera:fireSafetyCategory era-rolling-stock-fire-eratv:20 ;\n\tera:designMassWorkingOrder 232434 ;\n\tera:designMassNormalPayload 284953 ;\n\tera:designMassExceptionalPayload 292413 ;\n\tera:operationalMassWorkingOrder 229966 ;\n\tera:operationalMassNormalPayload 271982 ;\n\tera:staticAxleLoadWorkingOrder \"17497\"^^xsd:decimal ;\n\tera:staticAxleLoadNormalPayload \"19586\"^^xsd:decimal ;\n\tera:staticAxleLoadExceptionalPayload \"19804\"^^xsd:decimal .\neratv-axlespacings:13-142-0008-8-001-001-all era:axleSpacingDistanceA 15.8 ;\n\tera:axleSpacingDistanceB 119.5 ;\n\tera:axleSpacingDistanceC 2.7 ;\n\ta era:AxleSpacing ;\n\tera:axleSpacingExplanation \"a: max distance between two consecutive axles of different bogie b: max distance between the first and the last axle of the vehicle c: max distance between axles of same bogie\" .\neratv:13-142-0008-8-001-001 era:axleSpacingDistance eratv-axlespacings:13-142-0008-8-001-001-all ;\n\tera:totalVehicleMass 232434 ;\n\tera:massPerWheel \"8785\"^^xsd:decimal .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"13-142-0008-8-001-001: 1435mm\" .\nera-vtconfig:cfg-1435mm a era:VehicleTypeConfiguration ;\n\trdfs:label \"1435mm\" ;\n\tera:forWheelSetGauge era-nominal-track-gauges:30 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm era:hasVehicleTypeConfiguration era-vtconfig:cfg-1435mm .\neratv:13-142-0008-8-001-001 era:configDependentParameter era-vtcps:cps-13-142-0008-8-001-001-1435mm .\neratv-maximumspeedandcantdeficiencies:13-142-0008-8-001-001-1435mm-0 a era:MaximumSpeedAndCantDeficiency ;\n\tera:vehicleTypeMaximumSpeed 160 ;\n\tera:vehicleTypeMaximumCantDeficiency 153 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm era:vehicleTypeMaximumSpeedAndCantDeficiency eratv-maximumspeedandcantdeficiencies:13-142-0008-8-001-001-1435mm-0 .\neratv:13-142-0008-8-001-001 era:railInclination era-rail-inclinations:20 , era-rail-inclinations:40 ;\n\tera:maximumAverageDeceleration 1.34 ;\n\tera:thermalCapacityTSIReference era-thermal-capacity-eratv:Reference_case_of_80_km_h_21_mm_m_46_km ;\n\tera:maximumBrakeThermalEnergyCapacity \"2451000\"^^xsd:decimal ;\n\tera:parkingBrakeMaximumGradient \"26\"^^xsd:decimal ;\n\tera:hasEddyCurrentBrake false ;\n\tera:hasMagneticBrake true ;\n\tera:hasMagneticBrakePrevention true ;\n\tera:hasRegenerativeBrake true ;\n\tera:hasRegenerativeBrakePrevention true .\neratv-brakingprofiles:13-142-0008-8-001-001-emergencybrakeprofile-a a era:BrakingProfile ;\n\tera:profileDeceleration 1.03 ;\n\tera:profileStoppingDistance 956 ;\n\trdfs:label \"load condition a\" .\neratv:13-142-0008-8-001-001 era:emergencyBrakeProfile eratv-brakingprofiles:13-142-0008-8-001-001-emergencybrakeprofile-a .\neratv-brakingprofiles:13-142-0008-8-001-001-emergencybrakeprofile-b a era:BrakingProfile ;\n\tera:profileDeceleration 1.05 ;\n\tera:profileStoppingDistance 937 ;\n\trdfs:label \"load condition b\" .\neratv:13-142-0008-8-001-001 era:emergencyBrakeProfile eratv-brakingprofiles:13-142-0008-8-001-001-emergencybrakeprofile-b .\neratv-brakingprofiles:13-142-0008-8-001-001-emergencybrakeprofile-c a era:BrakingProfile ;\n\tera:profileDeceleration 1.06 ;\n\tera:profileStoppingDistance 935 ;\n\trdfs:label \"load condition c\" .\neratv:13-142-0008-8-001-001 era:emergencyBrakeProfile eratv-brakingprofiles:13-142-0008-8-001-001-emergencybrakeprofile-c ;\n\tera:brakeWeightPercentage \"148,00\" .\neratv-brakingprofiles:13-142-0008-8-001-001-servicebrakingprofile-0 a era:BrakingProfile ;\n\tera:profileDeceleration 1.13 ;\n\tera:profileStoppingDistance 1048 .\neratv:13-142-0008-8-001-001 era:serviceBrakingProfile eratv-brakingprofiles:13-142-0008-8-001-001-servicebrakingprofile-0 ;\n\tera:hasWheelSlideProtectionSystem true ;\n\tera:lengthOfVehicle 127.9 ;\n\tera:minInServiceWheelDiameter 780 ;\n\tera:minimumHorizontalRadius \"100\" ;\n\tera:minimumConvexVerticalRadius \"500\"^^xsd:decimal ;\n\tera:minimumConcaveVerticalRadius \"500\"^^xsd:decimal ;\n\tera:endCouplingType era-end-coupling-type-eratv:Automatic_Type_10_Scharfenberg ;\n\tera:axleBearingConditionMonitoring era-axle-monitoring-eratv:Trackside ;\n\tera:hasFlangeLubrication true ;\n\tera:hasLubricationDevicePrevention true ;\n\tera:supportedPlatformHeight era-platform-heights:10 , era-platform-heights:380 , era-platform-heights:30 ;\n\tera:trainDetectionSystemType era-train-detection:10 , era-train-detection-eratv:axle-counters ;\n\tera:hasOnboardDerailmentFunction false ;\n\tera:hasSignalProcessingDerailmentFunction false .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-15kv-16-7hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-2e8b6332 a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"13-142-0008-8-001-001: 1435mm / AC 15kV-16.7Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3\" .\nera-vtconfig:cfg-1435mm-ac-15kv-16-7hz-implementing-regulation-eu-2023-1695-a-1a60d1cd a era:VehicleTypeConfiguration ;\n\trdfs:label \"1435mm / AC 15kV-16.7Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3\" ;\n\tera:forWheelSetGauge era-nominal-track-gauges:30 ;\n\tera:forEnergySupplySystem era-energy-supply-systems:AC20 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-15kv-16-7hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-2e8b6332 era:hasVehicleTypeConfiguration era-vtconfig:cfg-1435mm-ac-15kv-16-7hz-implementing-regulation-eu-2023-1695-a-1a60d1cd .\neratv:13-142-0008-8-001-001 era:configDependentParameter era-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-15kv-16-7hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-2e8b6332 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-15kv-16-7hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-2e8b6332 atlas:conformsToTSI \"CCS (Reg (EU)2023/1695)\" , \"LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)\" , \"PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)\" , \"Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)\" , \"SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)\" .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-15kv-16-7hz-pzb-90 a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"13-142-0008-8-001-001: 1435mm / AC 15kV-16.7Hz / PZB 90\" .\nera-vtconfig:cfg-1435mm-ac-15kv-16-7hz-pzb-90 a era:VehicleTypeConfiguration ;\n\trdfs:label \"1435mm / AC 15kV-16.7Hz / PZB 90\" ;\n\tera:forWheelSetGauge era-nominal-track-gauges:30 ;\n\tera:forEnergySupplySystem era-energy-supply-systems:AC20 ;\n\tera:forOnBoardClassB era-train-protection-legacy-systems:56 ;\n\trdfs:seeAlso era-vehicle-type-configurations:c15493 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-15kv-16-7hz-pzb-90 era:hasVehicleTypeConfiguration era-vtconfig:cfg-1435mm-ac-15kv-16-7hz-pzb-90 .\neratv:13-142-0008-8-001-001 era:configDependentParameter era-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-15kv-16-7hz-pzb-90 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-15kv-16-7hz-pzb-90 atlas:conformsToTSI \"CCS (Reg (EU)2023/1695)\" , \"LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)\" , \"Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)\" , \"PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)\" , \"SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)\" .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-15kv-16-7hz-scmt-rsc a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"13-142-0008-8-001-001: 1435mm / AC 15kV-16.7Hz / SCMT + RSC\" .\nera-vtconfig:cfg-1435mm-ac-15kv-16-7hz-scmt-rsc a era:VehicleTypeConfiguration ;\n\trdfs:label \"1435mm / AC 15kV-16.7Hz / SCMT + RSC\" ;\n\tera:forWheelSetGauge era-nominal-track-gauges:30 ;\n\tera:forEnergySupplySystem era-energy-supply-systems:AC20 ;\n\tera:forOnBoardClassB era-train-protection-legacy-systems:57 ;\n\trdfs:seeAlso era-vehicle-type-configurations:c15494 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-15kv-16-7hz-scmt-rsc era:hasVehicleTypeConfiguration era-vtconfig:cfg-1435mm-ac-15kv-16-7hz-scmt-rsc .\neratv:13-142-0008-8-001-001 era:configDependentParameter era-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-15kv-16-7hz-scmt-rsc .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-15kv-16-7hz-scmt-rsc atlas:conformsToTSI \"CCS (Reg (EU)2023/1695)\" , \"LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)\" , \"Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)\" , \"PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)\" , \"SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)\" .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-25kv-50hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3 a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"13-142-0008-8-001-001: 1435mm / AC 25kV-50Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3\" .\nera-vtconfig:cfg-1435mm-ac-25kv-50hz-implementing-regulation-eu-2023-1695-app-b7f180b2 a era:VehicleTypeConfiguration ;\n\trdfs:label \"1435mm / AC 25kV-50Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3\" ;\n\tera:forWheelSetGauge era-nominal-track-gauges:30 ;\n\tera:forEnergySupplySystem era-energy-supply-systems:AC10 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-25kv-50hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3 era:hasVehicleTypeConfiguration era-vtconfig:cfg-1435mm-ac-25kv-50hz-implementing-regulation-eu-2023-1695-app-b7f180b2 .\neratv:13-142-0008-8-001-001 era:configDependentParameter era-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-25kv-50hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-25kv-50hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3 atlas:conformsToTSI \"CCS (Reg (EU)2023/1695)\" , \"LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)\" , \"Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)\" , \"PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)\" , \"SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)\" .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-25kv-50hz-pzb-90 a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"13-142-0008-8-001-001: 1435mm / AC 25kV-50Hz / PZB 90\" .\nera-vtconfig:cfg-1435mm-ac-25kv-50hz-pzb-90 a era:VehicleTypeConfiguration ;\n\trdfs:label \"1435mm / AC 25kV-50Hz / PZB 90\" ;\n\tera:forWheelSetGauge era-nominal-track-gauges:30 ;\n\tera:forEnergySupplySystem era-energy-supply-systems:AC10 ;\n\tera:forOnBoardClassB era-train-protection-legacy-systems:56 ;\n\trdfs:seeAlso era-vehicle-type-configurations:c15446 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-25kv-50hz-pzb-90 era:hasVehicleTypeConfiguration era-vtconfig:cfg-1435mm-ac-25kv-50hz-pzb-90 .\neratv:13-142-0008-8-001-001 era:configDependentParameter era-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-25kv-50hz-pzb-90 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-25kv-50hz-pzb-90 atlas:conformsToTSI \"CCS (Reg (EU)2023/1695)\" , \"LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)\" , \"PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)\" , \"Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)\" , \"SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)\" .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-25kv-50hz-scmt-rsc a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"13-142-0008-8-001-001: 1435mm / AC 25kV-50Hz / SCMT + RSC\" .\nera-vtconfig:cfg-1435mm-ac-25kv-50hz-scmt-rsc a era:VehicleTypeConfiguration ;\n\trdfs:label \"1435mm / AC 25kV-50Hz / SCMT + RSC\" ;\n\tera:forWheelSetGauge era-nominal-track-gauges:30 ;\n\tera:forEnergySupplySystem era-energy-supply-systems:AC10 ;\n\tera:forOnBoardClassB era-train-protection-legacy-systems:57 ;\n\trdfs:seeAlso era-vehicle-type-configurations:c15447 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-25kv-50hz-scmt-rsc era:hasVehicleTypeConfiguration era-vtconfig:cfg-1435mm-ac-25kv-50hz-scmt-rsc .\neratv:13-142-0008-8-001-001 era:configDependentParameter era-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-25kv-50hz-scmt-rsc .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-ac-25kv-50hz-scmt-rsc atlas:conformsToTSI \"CCS (Reg (EU)2023/1695)\" , \"LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)\" , \"Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)\" , \"PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)\" , \"SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912)\" .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-dc-3kv-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3 a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"13-142-0008-8-001-001: 1435mm / DC 3kV / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3\" .\nera-vtconfig:cfg-1435mm-dc-3kv-implementing-regulation-eu-2023-1695-appendix-e2ce9520 a era:VehicleTypeConfiguration ;\n\trdfs:label \"1435mm / DC 3kV / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3\" ;\n\tera:forWheelSetGauge era-nominal-track-gauges:30 ;\n\tera:forEnergySupplySystem era-energy-supply-systems:DC30 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-dc-3kv-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3 era:hasVehicleTypeConfiguration era-vtconfig:cfg-1435mm-dc-3kv-implementing-regulation-eu-2023-1695-appendix-e2ce9520 .\neratv:13-142-0008-8-001-001 era:configDependentParameter era-vtcps:cps-13-142-0008-8-001-001-1435mm-dc-3kv-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-dc-3kv-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3 atlas:conformsToTSI \"CCS (Reg (EU)2023/1695)\" , \"LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)\" , \"Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)\" , \"SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)\" , \"PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)\" .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-dc-3kv-pzb-90 a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"13-142-0008-8-001-001: 1435mm / DC 3kV / PZB 90\" .\nera-vtconfig:cfg-1435mm-dc-3kv-pzb-90 a era:VehicleTypeConfiguration ;\n\trdfs:label \"1435mm / DC 3kV / PZB 90\" ;\n\tera:forWheelSetGauge era-nominal-track-gauges:30 ;\n\tera:forEnergySupplySystem era-energy-supply-systems:DC30 ;\n\tera:forOnBoardClassB era-train-protection-legacy-systems:56 ;\n\trdfs:seeAlso era-vehicle-type-configurations:c15681 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-dc-3kv-pzb-90 era:hasVehicleTypeConfiguration era-vtconfig:cfg-1435mm-dc-3kv-pzb-90 .\neratv:13-142-0008-8-001-001 era:configDependentParameter era-vtcps:cps-13-142-0008-8-001-001-1435mm-dc-3kv-pzb-90 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-dc-3kv-pzb-90 atlas:conformsToTSI \"CCS (Reg (EU)2023/1695)\" , \"LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)\" , \"Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)\" , \"PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)\" , \"SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)\" .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-dc-3kv-scmt-rsc a era:VehicleTypeConfigParameterSet ;\n\trdfs:label \"13-142-0008-8-001-001: 1435mm / DC 3kV / SCMT + RSC\" .\nera-vtconfig:cfg-1435mm-dc-3kv-scmt-rsc a era:VehicleTypeConfiguration ;\n\trdfs:label \"1435mm / DC 3kV / SCMT + RSC\" ;\n\tera:forWheelSetGauge era-nominal-track-gauges:30 ;\n\tera:forEnergySupplySystem era-energy-supply-systems:DC30 ;\n\tera:forOnBoardClassB era-train-protection-legacy-systems:57 ;\n\trdfs:seeAlso era-vehicle-type-configurations:c15682 .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-dc-3kv-scmt-rsc era:hasVehicleTypeConfiguration era-vtconfig:cfg-1435mm-dc-3kv-scmt-rsc .\neratv:13-142-0008-8-001-001 era:configDependentParameter era-vtcps:cps-13-142-0008-8-001-001-1435mm-dc-3kv-scmt-rsc .\nera-vtcps:cps-13-142-0008-8-001-001-1435mm-dc-3kv-scmt-rsc atlas:conformsToTSI \"CCS (Reg (EU)2023/1695)\" , \"LOC&PAS (Reg (EU)1302/2014 amended by Reg (EU)2016/919, 2018/868, 2019/776, 2020/387 and 2023/1694)\" , \"PRM (Reg (EU)1300/2014 amended by Reg (EU)2019/772)\" , \"SRT (Reg (EU)1303/2014 amended by Reg (EU)2016/912 and (EU)2019/776)\" , \"Noise (Reg (EU)1304/2014 amended by Reg (EU)2019/774)\" .\nera-vtap:vtapp-13-142-0008-8-001-001-european-union a era:VehicleTypeAuthorisationApplication ;\n\tvpa:constitutedBy era-vtacs:vtac-13-142-0008-8-001-001-european-union ;\n\tvpa:requestFor era-vta:auth-13-142-0008-8-001-001-european-union .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union a era:VehicleTypeAuthorisationCase ;\n\tvpa:concerns eratv:13-142-0008-8-001-001 .\nera-vta:auth-13-142-0008-8-001-001-european-union a era:VehicleTypeAuthorisation ;\n\trdfs:label \"Authorisation of 13-142-0008-8-001-001 (European Union)\"@en .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union era:areaOfUse country:AUT , country:ITA ;\n\tatlas:authorisationStatus \"Valid\" .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-6b2c5e76 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"1.1 Minimum curve radius in meters: 100 m in depot / 150 m for revenue service\" ;\n\tatlas:restrictionCode \"1.1\" ;\n\tatlas:restrictionValue \"100 m in depot / 150 m for revenue service\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-ac-15kv-16-7hz-implementing-regulation-eu-2023-1695-a-1a60d1cd .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-6b2c5e76 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-6b2c5e76 atlas:minimumCurveRadius \"150\"^^xsd:decimal .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-7e08868b a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"5.1 Recording device: 5.1.03 TELOC\" ;\n\tatlas:restrictionCode \"5.1\" ;\n\tatlas:restrictionValue \"5.1.03 TELOC\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-ac-15kv-16-7hz-implementing-regulation-eu-2023-1695-a-1a60d1cd .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-7e08868b .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-pzb-90-1 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"1.1 Minimum curve radius in meters: 100 m in depot / 150 m for revenue service\" ;\n\tatlas:restrictionCode \"1.1\" ;\n\tatlas:restrictionValue \"100 m in depot / 150 m for revenue service\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-ac-15kv-16-7hz-pzb-90 .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-pzb-90-1 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-pzb-90-1 atlas:minimumCurveRadius \"150\"^^xsd:decimal .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-pzb-90-3 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"5.1 Recording device: 5.1.03 TELOC\" ;\n\tatlas:restrictionCode \"5.1\" ;\n\tatlas:restrictionValue \"5.1.03 TELOC\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-ac-15kv-16-7hz-pzb-90 .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-pzb-90-3 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-scmt-rsc-1 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"1.1 Minimum curve radius in meters: 100 m in depot / 150 m for revenue service\" ;\n\tatlas:restrictionCode \"1.1\" ;\n\tatlas:restrictionValue \"100 m in depot / 150 m for revenue service\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-ac-15kv-16-7hz-scmt-rsc .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-scmt-rsc-1 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-scmt-rsc-1 atlas:minimumCurveRadius \"150\"^^xsd:decimal .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-scmt-rsc-3 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"5.1 Recording device: 5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008\" ;\n\tatlas:restrictionCode \"5.1\" ;\n\tatlas:restrictionValue \"5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-ac-15kv-16-7hz-scmt-rsc .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-15kv-16-7hz-scmt-rsc-3 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3-913b6cbe a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"1.1 Minimum curve radius in meters: 100 m in depot / 150 m for revenue service\" ;\n\tatlas:restrictionCode \"1.1\" ;\n\tatlas:restrictionValue \"100 m in depot / 150 m for revenue service\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-ac-25kv-50hz-implementing-regulation-eu-2023-1695-app-b7f180b2 .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3-913b6cbe .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3-913b6cbe atlas:minimumCurveRadius \"150\"^^xsd:decimal .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3-a2bdf439 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"5.1 Recording device: 5.1.03 TELOC\" ;\n\tatlas:restrictionCode \"5.1\" ;\n\tatlas:restrictionValue \"5.1.03 TELOC\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-ac-25kv-50hz-implementing-regulation-eu-2023-1695-app-b7f180b2 .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3-a2bdf439 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-pzb-90-1 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"1.1 Minimum curve radius in meters: 100 m in depot / 150 m for revenue service\" ;\n\tatlas:restrictionCode \"1.1\" ;\n\tatlas:restrictionValue \"100 m in depot / 150 m for revenue service\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-ac-25kv-50hz-pzb-90 .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-pzb-90-1 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-pzb-90-1 atlas:minimumCurveRadius \"150\"^^xsd:decimal .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-pzb-90-3 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"5.1 Recording device: 5.1.03 TELOC\" ;\n\tatlas:restrictionCode \"5.1\" ;\n\tatlas:restrictionValue \"5.1.03 TELOC\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-ac-25kv-50hz-pzb-90 .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-pzb-90-3 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-scmt-rsc-1 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"1.1 Minimum curve radius in meters: 100 m in depot / 150 m for revenue service\" ;\n\tatlas:restrictionCode \"1.1\" ;\n\tatlas:restrictionValue \"100 m in depot / 150 m for revenue service\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-ac-25kv-50hz-scmt-rsc .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-scmt-rsc-1 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-scmt-rsc-1 atlas:minimumCurveRadius \"150\"^^xsd:decimal .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-scmt-rsc-3 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"5.1 Recording device: 5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008\" ;\n\tatlas:restrictionCode \"5.1\" ;\n\tatlas:restrictionValue \"5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-ac-25kv-50hz-scmt-rsc .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-ac-25kv-50hz-scmt-rsc-3 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3-1 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"1.1 Minimum curve radius in meters: 100 m in depot / 150 m for revenue service\" ;\n\tatlas:restrictionCode \"1.1\" ;\n\tatlas:restrictionValue \"100 m in depot / 150 m for revenue service\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-dc-3kv-implementing-regulation-eu-2023-1695-appendix-e2ce9520 .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3-1 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3-1 atlas:minimumCurveRadius \"150\"^^xsd:decimal .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3-3 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"5.1 Recording device: 5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008\" ;\n\tatlas:restrictionCode \"5.1\" ;\n\tatlas:restrictionValue \"5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-dc-3kv-implementing-regulation-eu-2023-1695-appendix-e2ce9520 .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-implementing-regulation-eu-2023-1695-appendix-b-transition-regime-former-set-3-3 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-pzb-90-1 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"1.1 Minimum curve radius in meters: 100 m in depot / 150 m for revenue service\" ;\n\tatlas:restrictionCode \"1.1\" ;\n\tatlas:restrictionValue \"100 m in depot / 150 m for revenue service\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-dc-3kv-pzb-90 .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-pzb-90-1 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-pzb-90-1 atlas:minimumCurveRadius \"150\"^^xsd:decimal .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-pzb-90-3 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"5.1 Recording device: 5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008\" ;\n\tatlas:restrictionCode \"5.1\" ;\n\tatlas:restrictionValue \"5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-dc-3kv-pzb-90 .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-pzb-90-3 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-scmt-rsc-1 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"1.1 Minimum curve radius in meters: 100 m in depot / 150 m for revenue service\" ;\n\tatlas:restrictionCode \"1.1\" ;\n\tatlas:restrictionValue \"100 m in depot / 150 m for revenue service\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-dc-3kv-scmt-rsc .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-scmt-rsc-1 .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-scmt-rsc-1 atlas:minimumCurveRadius \"150\"^^xsd:decimal .\nera-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-scmt-rsc-3 a era:VehicleTypeAuthorisationRestriction ;\n\trdfs:label \"5.1 Recording device: 5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008\" ;\n\tatlas:restrictionCode \"5.1\" ;\n\tatlas:restrictionValue \"5.1.01 “Registratore cronologico d’eventi computerizzato” (RCEC) according to specification RFI/DTC/CSI/SR/OR/10/002/B of 11/02/2008\" ;\n\tera:forConfiguration era-vtconfig:cfg-1435mm-dc-3kv-scmt-rsc .\nera-vtacs:vtac-13-142-0008-8-001-001-european-union atlas:restriction era-vtres:res-vtac-13-142-0008-8-001-001-european-union-1435mm-dc-3kv-scmt-rsc-3 ;\n\tera:nonCodedRestrictions \"For the entire area of use:\" , \"- Single unit operation /Funzionamento in configurazione singola\" , \"- Under the operating conditions shown below, relating to circulation with 2 pantographs in contact with the overhead line, operation is limited to the following maximum speeds: •De-icing Mode (3kV DC Only): catenary type A: Vmax = 80km/h - catenary type B / C: Vmax = 120 km/h Nelle condizioni operative riportate di seguito, relative alla circolazione con 2 pantografi a contatto con la linea aerea, il funzionamento è limitato alle seguenti velocità massime: •Modalità di sbrinamento (solo 3 kV CC): catenaria di tipo A: Vmax = 80 km/h - catenaria di tipo B / C: Vmax = 120 km/h\" , \"- The pantograph integration checks for 3kV DC and 25kV AC power supplies were carried out only for the \\\"low\\\" catenary type, as defined by TSI Loc&Pas in §6.2.3.20 (contact wire heights between 5.0 and 5.3 m). / Le verifiche di integrazione del pantografo per le alimentazioni a 3 kV CC e 25 kV CA sono state effettuate solo per il tipo di catenaria bassa, come definito dalla TSI Loc&Pas al §6.2.3.20 (altezze del filo di contatto comprese tra 5,0 e 5,3 m).\" , \"- The train will be able to operate on ERTMS/ETCS L1 lines equipped with Radio Infill only after the completion of the necessary ground/onboard integration activities / Il treno potrà circolare sulle linee ERTMS/ETCS L1 dotate di Radio Infill solo dopo il completamento delle necessarie attività di integrazione a terra e a bordo.\" , \"- The project does not utilize the Non-Leading and Passive Shunting operating modes; therefore, the corresponding interfaces with the train have not been implemented / Il progetto non utilizza le modalità operative «Non-Leading» e «Passive Shunting»; pertanto, le relative interfacce con il treno non sono state implementate\" , \"- During data-entry the driver shall not select one of the following labels (corresponding to degraded braking capacity) if the mission profile foresees section of the lines with -4% gradient: •S-1B-1C-0M •S-1B-1C-1M •S-1B-1C-3M •S-2B-1C-3M •M-2B-1C-6M in such cases, the driver shall consider the onboard CCS not working and apply the concerned regulations in force Durante l’inserimento dei dati, il macchinista non deve selezionare una delle seguenti etichette (corrispondenti a una capacità di frenata ridotta) se il profilo di missione prevede tratti di linea con pendenza del -4%: •S-1B-1C-0M •S-1B-1C-1M •S-1B-1C-3M •S-2B-1C-3M •M-2B-1C-6M In tali casi, il macchinista dovrà considerare il sistema CCS di bordo non funzionante e applicare le norme vigenti in materia.\" , \"For operation in Austria only:\" , \"- The specific case 'P' Austria set out in §7.3.2.6 of the TSI PRM (rolling stock intended to stop, under normal operating conditions, at platforms with a height of less than 550 mm) is fully satisfied for platform heights from 550 mm to 515 mm above rail level. Note: For docks with a height of 515mm to 281 mm from the rail surface, only the requirement δν+ =310 mm (distance between platform and quay) is met. / Il caso specifico P Austria di cui al §7.3.2.6 della TSI PRM (materiale rotabile destinato a fermarsi, in condizioni operative normali, su marciapiedi con un’altezza inferiore a 550 mm) è pienamente soddisfatto per altezze dei marciapiedi comprese tra 550 mm e 515 mm sopra il livello delle rotaie. Nota: Per le banchine con un’altezza compresa tra 515 mm e 281 mm dalla superficie del binario, è soddisfatto solo il requisito δν+ = 310 mm (distanza tra la banchina e il molo).\" , \"For operation in Italy only:\" , \"- L’Impresa Ferroviaria deve considerare che qualora il tetto VMC impostato dal AdC in una m.o. non protetta sia differente dal valore di default, il SSB non lo gestisce e mantiene il tetto VMC a 30km/h\" , \"Refer to CfUs described in \\\"1435mm / AC 15kV-16.7Hz / Implementing Regulation (EU) 2023/1695, Appendix B transition regime former set #3\\\"\" .\nera-vta:auth-13-142-0008-8-001-001-european-union dcterms:issued \"2026-11-05\"^^xsd:date ;\n\tatlas:holderName \"Alstom Ferroviaria S.p.A (AF)\" ;\n\tatlas:holderRegistrationNumber \"07984290010\" ;\n\tdcterms:identifier \"EU8020260350\" .\n"
+}

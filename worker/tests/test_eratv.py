@@ -182,6 +182,14 @@ def test_unmapped_values_are_reported_not_guessed(vocab):
     assert any(u["code"] == "4.3.1" and u["value"] == "T(RIV)" for u in old.unmapped)
 
 
+def test_browser_test_sample_is_current(etr):
+    """web/e2e/vehicle.spec.ts loads this type as the api answers it. When the conversion changes, write
+    the new `ttl`, `summary` and `unmapped` to that file."""
+    sample = json.loads((Path(__file__).parents[2] / "web/e2e/data/eratv-etr160.json").read_text(encoding="utf-8"))
+    assert sample["ttl"] == etr.turtle()
+    assert (sample["summary"], sample["unmapped"]) == (json.loads(json.dumps(etr.summary)), etr.unmapped)
+
+
 def test_convert_needs_the_ontology():
     with pytest.raises(ValueError):
         cv.convert(rec(IORE), vb.Vocab())

@@ -16,6 +16,11 @@ each chosen configuration into a vehicle profile you can check and edit:
 - A configuration ("1435mm / AC 15kV-16.7Hz / PZB 90") takes its own gauge, energy
   supply system and class B system, the values ERATV gives for it or for one of its
   parts ("AC 15kV-16.7Hz"), and the values of the whole type.
+- When at least one configuration names a class B system, a configuration that names none
+  (ETCS only) gets none. When no configuration names one, the type's class B systems go to
+  every profile.
+- A train protection value that could not be converted (the ETCS level is often a regulation
+  instead of a level) is named in the panel and in the profile's note, to fill in by hand.
 - The maximum speed is the maximum design speed (4.1.2.1) when ERATV gives no speed per
   cant deficiency.
 - Authorisations, areas of use and restrictions are shown for information only. They

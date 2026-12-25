@@ -872,6 +872,7 @@ details.compat-disclaimer[open] summary { margin-bottom: 4px; }
 .eratv-result p { margin: 2px 0; }
 .eratv-configs { list-style: none; padding: 0; margin: 4px 0; max-height: 14em; overflow: auto; }
 .eratv-configs li { margin: 2px 0; }
+.eratv-gaps { margin: 6px 0; padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; background: color-mix(in srgb, var(--warn) 16%, transparent); }
 .eratv-auth { margin: 6px 0; }
 .eratv-auth ul { padding-left: 1.1em; margin: 4px 0; }
 .eratv-auth li { margin: 3px 0; }

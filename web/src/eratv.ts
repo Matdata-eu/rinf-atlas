@@ -118,6 +118,16 @@ function authorisations(t: EratvType): HTMLElement | null {
       'The authorisation decides where a vehicle may run.'));
 }
 
+/** Train protection ERATV gives but that could not be converted: the user has to fill it in. */
+function protectionGaps(t: EratvType): HTMLElement | null {
+  const gaps = V.eratvProtectionGaps(t, ctxRef?.rules ?? []);
+  if (!gaps.length) return null;
+  return h('div', { class: 'small eratv-gaps', role: 'note' },
+    ...gaps.map((g) => h('p', {}, h('strong', {}, `${g.label} not converted. `),
+      `ERATV says “${g.value}”${g.config ? ` (${g.config})` : ''}.`)),
+    h('p', {}, 'Fill it in on the profile yourself: until then it is not checked.'));
+}
+
 function result(): HTMLElement | null {
   if (!loaded) return null;
   const { type: t, configs, picked } = loaded;
@@ -137,6 +147,7 @@ function result(): HTMLElement | null {
       h('label', {}, h('input', { type: 'checkbox', checked: picked.has(i),
         onchange: (e: Event) => { if ((e.target as HTMLInputElement).checked) picked.add(i); else picked.delete(i); rerender(); } }),
         ` ${c.label} `, h('span', { class: 'muted' }, `(${Object.keys(c.profile.values).length})`))))) : null,
+    protectionGaps(t),
     authorisations(t),
     h('div', { class: 'compat-bar' },
       h('button', { class: 'btn btn-small btn-primary', type: 'button', disabled: !picked.size, onclick: addPicked },
