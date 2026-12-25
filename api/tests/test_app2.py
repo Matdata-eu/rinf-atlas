@@ -162,6 +162,7 @@ def test_meta_does_not_wait_for_the_class_counts(client, monkeypatch, answer):
     monkeypatch.setattr(m, "COUNTS_TIMEOUT", 0.3)
     monkeypatch.setattr(m, "COUNTS_RETRY", 0.5)
     m._cache.pop(("counts", "prod"), None)
+    m._last_counts.clear()
 
     def count():
         r = client.get("/api/meta", params={"env": "prod"})
@@ -178,9 +179,15 @@ def test_meta_does_not_wait_for_the_class_counts(client, monkeypatch, answer):
     ready.clear()
     time.sleep(0.6)
     assert count() == 3  # a good answer stays
+    m._cache.pop(("counts", "prod"), None)
+    assert count() == 3  # and is the last known one when TripleTrail is busy later on
+    m._last_counts["prod"] = (["another-class"], {"another-class": 1})
+    m._cache.pop(("counts", "prod"), None)
+    assert count() is None  # unless the classes are others by now
     server.shutdown()
     server.server_close()
     m._cache.pop(("counts", "prod"), None)
+    m._last_counts.clear()
 
 
 def test_check_results_are_named_as_in_the_worker(client):

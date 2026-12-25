@@ -70,6 +70,7 @@ NOT_REPORTS = f'FILTER(!STRSTARTS(STR(?g), "{OWN_GRAPHS}"))'
 # /api/meta waits this long (seconds) for the class counts, and asks again after COUNTS_RETRY without them.
 COUNTS_TIMEOUT = 3
 COUNTS_RETRY = 10
+_last_counts: dict[str, tuple[list[str], dict[str, int]]] = {}  # environment -> its classes and their last known counts
 
 log = logging.getLogger("atlas.api2")
 _envs: dict[str, dict] = {}
@@ -350,8 +351,9 @@ def envs():
 
 def class_counts(env: str, classes: list[str]) -> dict[str, int] | None:
     """Features per class, located or not and of any validity, from TripleTrail's unfiltered facets
-    (precomputed there). None when it does not answer in COUNTS_TIMEOUT: after a start with other
-    shapes it makes its indexes first, which can take minutes (#328)."""
+    (precomputed there). When it does not answer in COUNTS_TIMEOUT: the last known counts, as while
+    the worker writes a dataset, or None without any: after a start with other shapes it makes its
+    indexes first, which can take minutes (#328)."""
     if not classes:
         return {}
     try:
@@ -360,9 +362,12 @@ def class_counts(env: str, classes: list[str]) -> dict[str, int] | None:
         r.raise_for_status()
     except httpx.HTTPError as e:  # e.g. shapes not installed yet: the classes, without counts
         log.warning("%s class counts from TripleTrail: %s", env, e or type(e).__name__)
-        return None
-    return {c["collection"]: (c.get("features") or 0) + (c.get("unlocated") or 0)
-            for c in r.json().get("collections", [])}
+        known, last = _last_counts.get(env, (None, None))
+        return last if known == classes else None
+    counts = {c["collection"]: (c.get("features") or 0) + (c.get("unlocated") or 0)
+              for c in r.json().get("collections", [])}
+    _last_counts[env] = (classes, counts)
+    return counts
 
 
 @app.get("/api/meta")
