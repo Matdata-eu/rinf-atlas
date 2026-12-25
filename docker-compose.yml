@@ -20,7 +20,7 @@ services:
   # as a uopid (TripleTrail 0.4.0, tripletrail#820). A newer TripleTrail upgrades the datasets
   # as it opens them and keeps a restore point (README.md "Upgrading TripleTrail").
   tripletrail:
-    image: ghcr.io/matdata-eu/tripletrail:0.7.0
+    image: ghcr.io/matdata-eu/tripletrail:0.7.1
     restart: unless-stopped
     command: >
       serve --bind 0.0.0.0:7878 --location /data

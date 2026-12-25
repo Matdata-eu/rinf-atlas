@@ -1,5 +1,27 @@
 [
   {
+    "version": "2.5.0",
+    "date": "2026-12-26",
+    "new": [
+      "The map, counts, results, exports and vehicle check show only what is valid today. Under Show in the filter panel you can pick what is not valid yet, no longer valid, or everything."
+    ],
+    "improved": [
+      "The app opens in a few seconds, also right after an update. Counts that are still being worked out follow by themselves.",
+      "Search finds sections of line by their line number.",
+      "Countries and codes show ERA's own names, such as Greece instead of GRC, and codes that ERA has retired have a name too.",
+      "Numbers in the details show their unit, and the requirement filters say \"Meets the requirement\" instead of a web address.",
+      "In the quick export every column has its own name and a readable unit, such as [km/h]."
+    ],
+    "fixed": [
+      "A dataset that ERA has loaded only partly no longer replaces the complete one. The Datasets dialog tells when that happens.",
+      "The map no longer stays empty when a link opens at a position, and links with an unknown class or an impossible position open normally.",
+      "A track counts as not electrified only when RINF says so. Otherwise it shows as missing data.",
+      "A vehicle type from ERATV keeps its own maximum speed, and gets only its own train protection systems.",
+      "A vehicle profile saved as Turtle keeps its brake use and ERATV type.",
+      "The tabs, the map and the Copy, Share and download buttons work again on the Full describe pages."
+    ]
+  },
+  {
     "version": "2.4.0",
     "date": "2026-12-23",
     "new": [
