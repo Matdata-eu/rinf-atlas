@@ -57,6 +57,8 @@ RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
 SKOS_PREF = "http://www.w3.org/2004/02/skos/core#prefLabel"
 HIDDEN_KINDS = ("text", "link", "record")
 CHECK_RESULTS = {"meets": ATLAS + "Meets", "no_data": ATLAS + "NoData", "fails": ATLAS + "DoesNotMeet"}
+# How they are named in the app and the exports, as in the worker (atlas/shapes.py CHECK_LABELS).
+CHECK_LABELS = {"meets": "Meets the requirement", "no_data": "Data missing", "fails": "Does not meet the requirement"}
 SEVERITY_NAME = {SH + "Violation": "violation", SH + "Warning": "warning", SH + "Info": "info"}
 QA_PREFIX = "urn:atlas:quality:"
 # Describe reads the data, not the validation reports about it (urn:atlas:quality and urn:atlas:quality:{graph}).
@@ -372,6 +374,7 @@ def meta(env: str):
                    for f in d["facets"] if f["kind"] not in HIDDEN_KINDS and f["key"] != validity2.KEY],
         "views": d["views"],
         "check_results": CHECK_RESULTS,
+        "check_labels": CHECK_LABELS,
         "limits": {"export_max": None},
         "datasets": {"total": len(ds), "loaded": len(loaded), "failed": sum(r["status"] == "failed" for r in ds),
                      "pending": sum(r["status"] in ("pending", "loading") for r in ds),

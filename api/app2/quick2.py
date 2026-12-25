@@ -32,11 +32,10 @@ from .exports2 import selection
 router = APIRouter()
 BATCH = 500
 # Values of computed facets as 1.x stored them (TripleTrail names data quality severities), with
-# their labels (worker/atlas/shapes.py CHECK_LABELS, worker/atlas/quality.py TERM_LABELS).
+# their labels (worker/atlas/quality.py TERM_LABELS).
 QA_IN = {"violation": m.SH + "Violation", "warning": m.SH + "Warning", "info": m.SH + "Info",
          "ok": m.ATLAS + "NoIssues"}
-FIXED_LABELS = {m.CHECK_RESULTS["meets"]: "Meets the requirement", m.CHECK_RESULTS["no_data"]: "Data missing",
-                m.CHECK_RESULTS["fails"]: "Does not meet the requirement", QA_IN["violation"]: "Violation",
+FIXED_LABELS = {**{m.CHECK_RESULTS[k]: v for k, v in m.CHECK_LABELS.items()}, QA_IN["violation"]: "Violation",
                 QA_IN["warning"]: "Warning", QA_IN["info"]: "Info", QA_IN["ok"]: "No issues found"}
 FACET_KINDS = ("terms", "range", "boolean", "link", "text", "record")
 

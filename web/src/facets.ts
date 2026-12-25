@@ -3,7 +3,7 @@ import { api, isAbort, type FacetMeta, type FacetResult, type FacetsResponse, ty
 import { datasetLabel } from './datasets';
 import { changed, debounce, fmt, h, isFilterEmpty, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
 import { PALETTE_ICON, setColorBy } from './thematic';
-import { CHECK_COLOURS, checkResult, viewFacets } from './checks';
+import { CHECK_COLOURS, checkLabel, checkResult, viewFacets } from './checks';
 
 const TOP_N = 10;
 const classList = document.getElementById('class-list') as HTMLUListElement;
@@ -337,6 +337,7 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
     const orig = (filt as TermValue[]).find((x) => key(x) === sv)!;
     values.unshift({ value: orig, label: labelCache.get(fk)?.get(sv), count: 0 });
   }
+  values = values.map((v) => ({ ...v, label: checkLabel(v.value) ?? v.label }));
   const needle = b.filter?.value.trim().toLowerCase() ?? '';
   const shown = needle ? values.filter((v) => (v.label ?? key(v.value)).toLowerCase().includes(needle)) : values;
   const isExpanded = expanded.has(blockId(f));
@@ -393,7 +394,7 @@ function renderChips() {
     const label = owner ? `${owner} · ${fm!.label}` : fm?.label ?? k;
     if (Array.isArray(v)) {
       for (const x of v) {
-        const vl = typeof x === 'boolean' ? (x ? 'Yes' : 'No') : labelCache.get(k)?.get(key(x)) ?? key(x);
+        const vl = typeof x === 'boolean' ? (x ? 'Yes' : 'No') : checkLabel(x) ?? labelCache.get(k)?.get(key(x)) ?? key(x);
         chips.push(chip(`${label}: ${vl}`, `${label} = ${key(x)}`, () => toggleTerm(k, x)));
       }
     } else {

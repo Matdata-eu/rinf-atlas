@@ -67,6 +67,26 @@ test('the requirements table counts every check per corridor', async ({ page, er
   await expect(dlg).toBeHidden();
 });
 
+test('a requirement check names its results in the filters, the chips, the legend and the details', async ({ page, errors: _ }) => {
+  const names = { Meets: 'Meets the requirement', NoData: 'Data missing', DoesNotMeet: 'Does not meet the requirement' };
+  const check = 'tent.electrification';
+  const filter = (v: string) => `vw=corridors&col=${check}&f=${encodeURIComponent(JSON.stringify({ [check]: [`https://rinf-atlas.matdata.eu/ns#${v}`] }))}`;
+  await openApp(page, 'vw=corridors');
+  // every value of every check of the view has its name; none shows as an IRI
+  const labels = page.locator('#view-facets .terms .lbl:has(.swatch)');
+  await expect(labels.first()).toBeVisible();
+  for (const text of await labels.allTextContents()) expect(Object.values(names)).toContain(text);
+  // a link with a value that no element has shows its name too, checked with 0
+  for (const [value, name] of Object.entries(names)) {
+    await page.goto(`/#${filter(value)}`);
+    await page.reload();
+    await expect(page.locator('#chips')).toContainText(`: ${name}`);
+    await expect(page.locator('#view-facets .terms input:checked').first()).toBeVisible();
+    await expect(page.locator('#view-facets .terms label:has(input:checked) .lbl')).toHaveText(name);
+  }
+  for (const text of await page.locator('#legend .lg-row .lbl').allTextContents()) expect(text).not.toMatch(/ns#|^NoData$|^DoesNotMeet$|^Meets$/);
+});
+
 test('picking a corridor filters the map to it', async ({ page, errors: _ }) => {
   await openApp(page, 'vw=corridors');
   const group = page.locator('#view-group');
