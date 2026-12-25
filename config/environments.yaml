@@ -67,6 +67,11 @@ provider_graph_pattern: "^http://data\\.europa\\.eu/949/graph/[A-Z0-9]{4}$"
 # How often the worker checks for new or changed datasets.
 poll_interval_minutes: 30
 
+# Keep the loaded copy of a provider graph when ERA's has lost more than this
+# percentage of its triples (docs/datasets.md, "A dataset that shrinks").
+# 0 = off. ATLAS_MAX_SHRINK_PERCENT overrides it.
+max_shrink_percent: 30
+
 # Graphs never indexed as provider data, even if they match the pattern.
 exclude_graphs: []
 

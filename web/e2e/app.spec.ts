@@ -47,6 +47,24 @@ test('datasets dialog lists the loaded sample', async ({ page, errors: _ }) => {
   await expect(dlg).toContainText(/processed/i);
 });
 
+test('the datasets dialog says that a dataset which shrank is held back', async ({ page, errors: _ }) => {
+  await page.route('**/api/datasets?*', async (route) => {
+    const r = await route.fetch();
+    const list = await r.json();
+    Object.assign(list[0], { triples: 11915675, held_since: '2026-12-21T11:00:00Z', held_triples: 700000 });
+    await route.fulfill({ response: r, json: list });
+  });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await openApp(page);
+    await page.locator('#status button').click();
+    const scroll = page.getByRole('dialog', { name: 'Datasets' }).locator('.dlg-scroll');
+    await expect(scroll.locator('.held')).toHaveCount(1);
+    await expect(scroll.locator('.held')).toContainText(/Held back since .*2026.*: ERA has 700,000 of 11,915,675 triples/);
+    expect(await scroll.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  }
+});
+
 test('the datasets table fits the dialog without a horizontal scrollbar', async ({ page, errors: _ }) => {
   for (const width of [1440, 900]) {
     await page.setViewportSize({ width, height: 800 });

@@ -47,7 +47,8 @@ the worker runs one cycle per enabled environment:
    fingerprint matches the last successful load is skipped, so a cycle with
    no new uploads costs a few small requests. While the dataset explorer is
    down, the previous dataset id and date are kept and only the triple count
-   is compared, so an outage does not re-download every graph.
+   is compared, so an outage does not re-download every graph. A graph that
+   [lost much of its triples](#a-dataset-that-shrinks) is held back.
 4. **Download changed graphs** as one streaming N-Triples export
    (`GET {repo}/statements?context=…`), to a temporary file.
 5. **Write each one to TripleTrail** with one Graph Store `PUT`, as the named
@@ -88,6 +89,24 @@ A graph that fails (network error, unparsable data) is marked *failed* with
 the error and retried on the next cycle; the others carry on. What was written,
 each graph's fingerprint and status, and every run are kept in TripleTrail's
 `atlas` dataset.
+
+## A dataset that shrinks
+
+ERA sometimes has only a part of a dataset in its repository, for example when
+loading it stopped halfway. When a provider graph has over 30 % fewer triples
+than the copy Atlas has loaded, the loaded copy stays:
+
+- While the dataset explorer shows no newer dataset for it, the graph is looked
+  at again at every poll, and loaded when its count is back.
+- When the explorer does show a newer dataset, the smaller graph is loaded once
+  its count has been the same for 24 hours, as a provider can really publish
+  less.
+
+The Datasets dialog and the worker's log say that the graph is held back, since
+when, and both counts. `atlas sync --force` takes it at once (with every other
+graph). `max_shrink_percent` in `config/environments.yaml`, or
+`ATLAS_MAX_SHRINK_PERCENT`, sets the threshold; 0 turns this off. Vocabulary
+graphs, and graphs that disappear from the repository, are not held back.
 
 ## Shape changes
 

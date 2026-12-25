@@ -50,6 +50,11 @@ RECORDS: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {
         "triples": ("atlas:triples", "int"),
         "fingerprint": ("atlas:fingerprint", "str"),
         "seen": ("atlas:seenFingerprint", "str"),      # a changed fingerprint waiting to settle (atlas.ingest)
+        # ERA's copy shrank sharply and is not loaded (atlas.ingest hold_back): since when, its
+        # triples, and since when it has had that many
+        "held_since": ("atlas:heldSince", "dt"),
+        "held_triples": ("atlas:heldTriples", "int"),
+        "held_at": ("atlas:heldAt", "dt"),
         "status": ("atlas:status", "str"),             # loading | loaded | failed | removed
         "error": ("atlas:error", "str"),
         "ingested_at": ("atlas:ingestedAt", "dt"),
