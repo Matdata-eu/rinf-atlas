@@ -54,7 +54,7 @@ Agents share one GitHub account, so verdicts are labels plus one comment.
   instead of a fourth.
 
 Tell Mathias once per merged pull request, in your own thread: what changes for users, what the
-review found, and what he has to do, if anything.
+review found, and what is needed from Mathias, if anything.
 
 ## Don'ts
 - Don't re-prioritize. File what should change the plan in Inbox.
