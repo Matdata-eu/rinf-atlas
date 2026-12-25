@@ -88,7 +88,7 @@ A new TripleTrail rebuilds dev's map and facet indexes, which leaves the map emp
 - Update now: `sudo /opt/rinf-atlas-dev/update.sh`.
 - What runs and what happened: `tail /opt/rinf-atlas-dev/status.log`, `journalctl -u rinf-atlas-dev-update`.
 - Pause: `sudo systemctl stop rinf-atlas-dev-update.timer` (`start` to resume).
-- Keep TripleTrail on a release: `ATLAS_DEV_TRIPLETRAIL_SOURCE=ghcr.io/matdata-eu/tripletrail:0.7.0`
+- Keep TripleTrail on a release: `ATLAS_DEV_TRIPLETRAIL_SOURCE=ghcr.io/matdata-eu/tripletrail:0.7.1`
   in `.env`.
 - Load PROD too: `ATLAS_ENVS=` (empty = all) and `ATLAS_DEV_TT_MEM=24g` in `.env`, then
   `sudo /opt/rinf-atlas-dev/update.sh` after `sudo rm /opt/rinf-atlas-dev/current` (forces a
