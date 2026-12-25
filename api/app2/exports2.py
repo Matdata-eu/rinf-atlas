@@ -262,7 +262,7 @@ def recipe(eid: str):
         f"Elements:     {r['total'] if r['total'] is not None else '?'}",
         "", "Selection (RINF Atlas query state; classes, facet filters, search, datasets, map view):",
         "  " + json.dumps(req.get("state"), ensure_ascii=False),
-        "", "As TripleTrail map API parameters (GET /" + r["env"] + "/tiles/features):",
+        "", "As TripleTrail map API parameters (GET " + m.TT_PUBLIC + "/" + m.ds(r["env"]) + "/tiles/features):",
         "  " + "&".join(f"{k}={v}" for k, v in req.get("params") or []),
         "",
     ]

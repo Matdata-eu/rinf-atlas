@@ -237,19 +237,20 @@ track; and so on, resolved in chains).
 
 Atlas layers load straight into a desktop GIS from TripleTrail's OGC API –
 Features (one layer per class, with every facet as an attribute) and its vector
-tiles. On the demo:
+tiles. On the demo, where PROD is the dataset `rinf-prod` (on your own
+installation it is `/tt/prod/`, unless `ATLAS_TRIPLETRAIL_DATASETS` names another):
 
 | | URL |
 |---|---|
-| OGC API – Features | `https://rinf-atlas.matdata.eu/tt/prod/ogc` |
-| One class as GeoJSON | `https://rinf-atlas.matdata.eu/tt/prod/ogc/collections/tunnel/items?limit=1000` |
-| Vector tiles | `https://rinf-atlas.matdata.eu/tt/prod/tiles/all/{z}/{x}/{y}.mvt?collection=tunnel` |
-| Vector tile style | `https://rinf-atlas.matdata.eu/tt/prod/tiles/style.json` |
+| OGC API – Features | `https://rinf-atlas.matdata.eu/tt/rinf-prod/ogc` |
+| One class as GeoJSON | `https://rinf-atlas.matdata.eu/tt/rinf-prod/ogc/collections/tunnel/items?limit=1000` |
+| Vector tiles | `https://rinf-atlas.matdata.eu/tt/rinf-prod/tiles/all/{z}/{x}/{y}.mvt?collection=tunnel` |
+| Vector tile style | `https://rinf-atlas.matdata.eu/tt/rinf-prod/tiles/style.json` |
 
 - **Features:** Layer › Add Layer › Add WFS / OGC API – Features Layer ›
   New, paste the URL, Connect, pick the classes. QGIS fetches what is in view,
   page by page. ArcGIS Pro: Insert › Connections › Server › New OGC API
-  Server. GDAL: `ogrinfo OAPIF:https://rinf-atlas.matdata.eu/tt/prod/ogc`.
+  Server. GDAL: `ogrinfo OAPIF:https://rinf-atlas.matdata.eu/tt/rinf-prod/ogc`.
   Uncached pages take a few seconds each for now (tripletrail#732), so the
   vector tiles are the faster way to look at a whole country.
 - **Filtered:** in the app, choose one class and filters, open Results and

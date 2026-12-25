@@ -2,6 +2,7 @@
 Skipped when the `tripletrail` command is not installed (CI installs it from the release image)."""
 import importlib
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -92,6 +93,14 @@ def test_health_and_envs(client):
     env = client.get("/api/envs").json()[0]
     assert (env["key"], env["describe_url"], env["tripletrail"]) == ("prod", "/tt/{env}/describe?iri={iri}", "/tt/prod")
     assert env["routing_url"] is None  # no "Open in RINF Routing" link until ATLAS_ROUTING_URL is set
+
+
+@pytest.mark.parametrize("built, shown", [("2.3.0", "2.3.0"), ("main-1a2b3c4", "main-1a2b3c4"), ("", "dev")])
+def test_the_api_reports_the_version_of_its_image(built, shown):
+    code = "import app2.main as m; print(m.app.openapi()['info']['version'])"
+    out = subprocess.run([sys.executable, "-c", code], cwd=REPO / "api", env={**os.environ, "APP_VERSION": built},
+                         capture_output=True, text=True, check=True).stdout
+    assert out.strip() == shown
 
 
 def test_routing_url(monkeypatch):
