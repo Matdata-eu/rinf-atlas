@@ -337,7 +337,8 @@ export function initMap(container: HTMLElement) {
   map.addControl({ onAdd: () => zoomLevel, onRemove: () => zoomLevel.remove() }, 'bottom-left');
   // Raster basemap failures (offline, blocked hosts) are not fatal; keep the console clean.
   map.on('error', (e) => {
-    const src = (e as { sourceId?: string }).sourceId;
+    const { sourceId: src, tile } = e as { sourceId?: string; tile?: maplibregl.Tile };
+    if (src === SRC && tile) { const { z, x, y } = tile.tileID.canonical; failedTiles.set(`${z}/${x}/${y}`, { z, x, y }); }
     if (src === 'osm' || src === 'orm' || src?.startsWith('x-')) return; // x-: deployer layers (extra-layers.ts)
     console.warn('map:', e.error?.message ?? e);
   });
@@ -390,6 +391,8 @@ export function initMap(container: HTMLElement) {
 }
 
 let tilesUrlNow = '';
+/** Tiles that ended in an error since the last tile URL. */
+const failedTiles = new Map<string, { z: number; x: number; y: number }>();
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Point the data source at the current query state. */
@@ -412,6 +415,11 @@ function refreshData() {
   if (!tilesUrlNow && !map.isSourceLoaded(SRC)) return;
   tilesUrlNow = url;
   src.setTiles([queuedTiles(url)]);
+  // MapLibre never asks a failed tile again after setTiles (it marks the tile as loading and then
+  // waits for a load that nobody started), so its place on the map stayed empty.
+  const failed = [...failedTiles.values()];
+  failedTiles.clear();
+  if (failed.length) map.refreshTiles(SRC, failed);
 }
 
 let searchZoom: AbortController | undefined;
