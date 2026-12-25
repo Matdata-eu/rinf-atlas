@@ -24,7 +24,8 @@ PREFIXES = {
     "skos": "http://www.w3.org/2004/02/skos/core#",
 }
 
-# Tried in this order: the net reference's geometry wins over the feature's own.
+# For a shape without atlas:geometryPath, tried in this order: the net reference's geometry
+# wins over the feature's own.
 DEFAULT_GEOMETRY_PATHS = [
     "(<http://data.europa.eu/949/netReference>/<http://www.opengis.net/ont/geosparql#hasGeometry>"
     "/<http://www.opengis.net/ont/geosparql#asWKT>)",

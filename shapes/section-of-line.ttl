@@ -22,7 +22,9 @@ shape:section-of-line
     atlas:minZoom 0 ;
     atlas:drawOrder 10 ;
     atlas:labelPath rdfs:label ;
-    atlas:geometryPath [ sh:alternativePath ( ( era:netReference gsp:hasGeometry gsp:asWKT ) ( gsp:hasGeometry gsp:asWKT ) ) ] ;
+    # The section's own line first: era:netReference can name net elements that reach far past
+    # the section (Austria: about 5 times its length, #316).
+    atlas:geometryPath [ sh:alternativePath ( ( gsp:hasGeometry gsp:asWKT ) ( era:netReference gsp:hasGeometry gsp:asWKT ) ) ] ;
     atlas:lineBetween ( era:opStart era:opEnd ) ;
     # RINF gives these on the tracks of a section of line; the section takes its tracks'
     # values so that a filter on them (and a view on TEN-T corridors) selects sections too.

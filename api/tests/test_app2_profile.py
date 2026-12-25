@@ -34,7 +34,7 @@ def _facet(key, cls, kind, path, label=None):
             "position": 1, "color_by": None, "path": path}
 
 
-DEFS = {"classes": [_cls("operational-point", "OperationalPoint"), _cls("section-of-line", "SectionOfLine"),
+DEFS = {"classes": [_cls("operational-point", "OperationalPoint"), _cls("section-of-line", "SectionOfLine", geometry_path=POS["geometry_path"][::-1]),
                     _cls("running-track", "RunningTrack", geometry_from=["era:isPartOf|^era:hasPart"])],
         "facets": [_facet("opStart", "section-of-line", "link", f"<{ERA}opStart>"),
                    _facet("opEnd", "section-of-line", "link", f"<{ERA}opEnd>"),
@@ -86,6 +86,7 @@ def client(tmp_path_factory):
     _update(base, "prod", f"""INSERT DATA {{ GRAPH <{G}> {{
   {_op("A", 6.0)} {_op("B", 6.1)} {_op("C", 6.2)}
   {_sol("S1", "A", "B", 2.5, 6.0, 6.1)} {_sol("S2", "B", "C", 3, 6.1, 6.2)}
+  <http://ex/S1> <{ERA}netReference> [ <{WKT}hasGeometry> [ <{WKT}asWKT> "LINESTRING (5 49.6, 6.5 49.6)"^^<{WKT}wktLiteral> ] ] .
   <http://ex/T1> a <{ERA}RunningTrack> ; <{ERA}isPartOf> <http://ex/S1> ; <{ERA}maximumPermittedSpeed> 100 .
   <http://ex/S2> <{ERA}hasPart> <http://ex/T2> .
   <http://ex/T2> a <{ERA}RunningTrack> ; <{ERA}maximumPermittedSpeed> 80 . }}
@@ -125,6 +126,8 @@ def test_profile_of_a_line(client):
     assert (p["mode"], p["length_km"], p["gaps"], p["line"]["provider"]) == ("line", 5.5, 0, "CFL")
     assert [s["iri"] for s in p["sections"]] == ["http://ex/S1", "http://ex/S2"]
     assert [(x["label"], x["km"], x["lon"]) for x in p["points"]] == [("A", 0, 6.0), ("B", 2.5, 6.1), ("C", 5.5, 6.2)]
+    # S1's own line, not the longer one of its net reference (rinf-atlas#316)
+    assert p["sections"][0]["geometry"]["coordinates"] == [[6.0, 49.6], [6.1, 49.6]]
     # the tracks of each section, by era:isPartOf and by ^era:hasPart
     assert [s["cells"]["maximumPermittedSpeed"] for s in p["sections"]] == [{"min": 100, "max": 100}, {"min": 80, "max": 80}]
     assert [[t["iri"] for t in s["tracks"]] for s in p["sections"]] == [["http://ex/T1"], ["http://ex/T2"]]

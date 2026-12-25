@@ -157,17 +157,16 @@ def test_clear_graph_in_batches(tmp_path):
 
 
 def test_geometry_alternatives_tried_in_order():
-    # Issue #61: a section with a geometry of its own and one on its net reference shows
-    # only the net reference's geometry, so the branches are kept apart and tried in order.
+    # The branches are kept apart and tried in order. A feature with a geometry of its own and one
+    # on its net reference shows the net reference's (#61); a section of line its own (#316).
     s = load_shapes(SHAPES)
-    sol = next(c for c in s.classes if c.key == "section-of-line")
-    assert sol.geometry_paths == [
-        "(<http://data.europa.eu/949/netReference>/<http://www.opengis.net/ont/geosparql#hasGeometry>"
-        "/<http://www.opengis.net/ont/geosparql#asWKT>)",
-        "(<http://www.opengis.net/ont/geosparql#hasGeometry>/<http://www.opengis.net/ont/geosparql#asWKT>)",
-    ]
-    assert position_rules(sol)["geometry_path"] == ["era:netReference/gsp:hasGeometry/gsp:asWKT",
-                                                    "gsp:hasGeometry/gsp:asWKT"]
+    own = "<http://www.opengis.net/ont/geosparql#hasGeometry>/<http://www.opengis.net/ont/geosparql#asWKT>"
+    net = f"<http://data.europa.eu/949/netReference>/{own}"
+    paths = {c.key: c.geometry_paths for c in s.classes}
+    assert paths["operational-point"] == [f"({net})", f"({own})"]
+    assert paths["section-of-line"] == [f"({own})", f"({net})"]
+    assert position_rules(next(c for c in s.classes if c.key == "section-of-line"))["geometry_path"] == [
+        "gsp:hasGeometry/gsp:asWKT", "era:netReference/gsp:hasGeometry/gsp:asWKT"]
 
 
 DRAWN = {"special-area", "special-tunnel-area", "section-of-line", "running-track", "track", "siding",

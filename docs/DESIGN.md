@@ -76,8 +76,12 @@ the full query state, which Martin's table sources can't express), `web`
 - Instances are indexed under the most specific shaped class they are
   asserted with.
 - Geometry in real data: OP and SoL via `era:netReference/gsp:hasGeometry/
-  gsp:asWKT`; tracks, sidings and platforms have none and get it from
-  `era:isPartOf | ^era:hasPart` (OP or SoL); HABDs from `^era:tracksideHabd`;
+  gsp:asWKT`. Some SoL also have a line of their own (`gsp:hasGeometry`), which
+  goes first: Austria's net references name whole net elements, about 5 times
+  as long as the sections (#316). In UAT, 65 Swedish sections have a straight
+  line of their own and the real one on the net reference. Tracks, sidings and
+  platforms have none and get it from `era:isPartOf | ^era:hasPart` (OP or
+  SoL); HABDs from `^era:tracksideHabd`;
   PrimaryLocation partly direct, else from the OP. KPs mostly lack geometry
   (would need LRS interpolation; not done). No provider used a WKT CRS prefix;
   axis order is still checked against Europe's extent.

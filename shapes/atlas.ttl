@@ -26,7 +26,7 @@
 #                       (the branches of an sh:alternativePath are tried in
 #                       list order, the first with a geometry wins: the
 #                       shapes prefer era:netReference's geometry over the
-#                       feature's own)
+#                       feature's own, except for sections of line)
 #   atlas:lineBetween   ( pathA pathB ) straight line between the geometries
 #                       of the indexed features reached by both paths
 #   atlas:geometryFrom  SHACL path to other indexed features whose geometry is
