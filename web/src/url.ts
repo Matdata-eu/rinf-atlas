@@ -3,7 +3,7 @@
 //
 //   #env=prod&map=7.5/50.84/4.36&c=section-of-line&f=country:cty:BEL;section-of-line/length:1000..
 //    &sel=era:functionalInfrastructure/sectionsOfLine/SOL_1&tab=describe&col=running-track/maximumPermittedSpeed
-//    &lp=line,50A&veh=wheelSetGauge:erac:nominal-track-gauges/30;trainLength:200&vehn=My+EMU
+//    &lp=line,0500&veh=wheelSetGauge:erac:nominal-track-gauges/30;trainLength:200&vehn=My+EMU
 //
 // Older links (the JSON `f` and `lp`, space separated `ds` and `colh`, full IRIs) still open.
 // Continuous changes (pan, zoom, legend toggles, typing) replace the current history entry;

@@ -3,6 +3,8 @@
 All endpoints are served by the `api` service under `/api` (nginx in `web`
 proxies `/api/` to it). `env` is an environment key from
 `config/environments.yaml` (`prod`, `uat`). Interactive docs: `/api/docs`.
+`/api/openapi.json` gives the version of the release (`info.version`), or
+`main-<commit>` for a build of `main`.
 The web app's own links (the `#...` state of a view) are described in
 [urls.md](urls.md).
 
@@ -91,7 +93,7 @@ the api stores them as records in the `atlas` dataset and serves the files.
 `POST /api/profile` takes one of three inputs:
 
 ```json
-{"env": "prod", "line": "50A", "graph": "http://data.europa.eu/949/graph/0088"}   // a national line (graph optional)
+{"env": "prod", "line": "0500", "graph": "http://data.europa.eu/949/graph/0088"}   // a national line (graph optional)
 {"env": "prod", "sections": ["http://data.europa.eu/949/sectionOfLine/..."]}       // sections in any order
 {"env": "prod", "from": "<operational point IRI>", "to": "<IRI>", "via": []}        // shortest chain of sections
 ```
@@ -122,7 +124,7 @@ running direction for the detail.
 ```json
 {
   "env": "prod", "mode": "line",              // line | sections | route
-  "line": {"id": "50A", "graph_iri": "...", "provider": "Infrabel",
+  "line": {"id": "0500", "graph_iri": "...", "provider": "Infrabel",
            "alternatives": [{"graph_iri": "...", "provider": "Infrabel", "sections": 31}]},
   "params": [{"key": "maximumPermittedSpeed", "label": "Maximum permitted speed", "kind": "range", "unit": "KiloM-PER-HR"}],
   "length_km": 117.9, "gaps": 0,

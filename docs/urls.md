@@ -15,7 +15,7 @@ today keep working.
 ```
 #env=prod&map=9.5/50.84/4.36&c=section-of-line&f=country:cty:BEL;section-of-line/lengthOfSectionOfLine:1000..
 &q=Brussel&sel=era:functionalInfrastructure/sectionsOfLine/SOL_BE1&tab=describe
-&col=running-track/maximumPermittedSpeed&colh=bin:0&qa=1&lp=line,50A
+&col=running-track/maximumPermittedSpeed&colh=bin:0&qa=1&lp=line,0500
 &veh=wheelSetGauge:erac:nominal-track-gauges/30;trainLength:200&vehn=My+EMU
 ```
 
@@ -122,7 +122,7 @@ Examples: `'50` is the text "50", and `'era:x` is the literal text "era:x".
 - `sec,<section IRI>,<section IRI>,...`: a list of sections of line.
 - `route,<from operational point IRI>,<to IRI>`: a route.
 
-The mode gets `-r` when the sequence is reversed (`line-r,50A`).
+The mode gets `-r` when the sequence is reversed (`line-r,0500`).
 
 ### Vehicle
 
@@ -217,7 +217,7 @@ form once the page has opened them:
 | Old form | Now |
 |---|---|
 | `f` as JSON (`{"country":["http://..."]}`) | `f=country:cty:BEL` |
-| `lp` as JSON (`{"mode":"line","line":"50A"}`) | `lp=line,50A` |
+| `lp` as JSON (`{"mode":"line","line":"0500"}`) | `lp=line,0500` |
 | `ds` and `colh` separated by spaces | `,` separated |
 | full IRIs in `sel`, `ds`, `f` | `prefix:local` |
 | `map` with fixed decimals (`8.00/50.85000/4.35000`) | `8/50.85/4.35` |

@@ -38,6 +38,9 @@ TT_TOKEN = os.environ.get("ATLAS_TRIPLETRAIL_TOKEN", "").strip()
 # shacl-report's HTML viewers of the validation reports, written by the worker (a shared volume).
 REPORT_DIR = Path(os.environ.get("ATLAS_REPORTS", "/data/reports"))
 SHACL_REPORT_URL = os.environ.get("ATLAS_SHACL_REPORT_URL", "https://shacl-report.matdata.eu/").strip() or None
+# The release (2.3.0), or main-<commit> for a build of main: the image's build argument, as in the
+# web app's About dialog. "dev" when run from a checkout.
+VERSION = os.environ.get("APP_VERSION", "").strip() or "dev"
 # "Full describe" links: by default TripleTrail's own describe page of the IRI (through the web app's /tt/).
 # Where browsers reach TripleTrail's read-only map API (the web's nginx proxies /tt/ to it).
 TT_PUBLIC = os.environ.get("ATLAS_TRIPLETRAIL_PUBLIC_URL", "/tt").rstrip("/")
@@ -96,7 +99,7 @@ async def lifespan(app: FastAPI):
     _http.close()
 
 
-app = FastAPI(title="RINF Atlas API", version="2.0.0-dev", lifespan=lifespan,
+app = FastAPI(title="RINF Atlas API", version=VERSION, lifespan=lifespan,
               docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
