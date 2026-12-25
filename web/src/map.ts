@@ -364,6 +364,11 @@ export function initMap(container: HTMLElement) {
     compact: true,
     customAttribution: ok ? `<a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a>` : undefined,
   })));
+  // The first real tile URL waits for the empty first tiles (refreshData); 'idle' covers tiles
+  // dropped by a move of the map, which end without an event of their own.
+  const firstTiles = () => { if (!tilesUrlNow) refreshData(); };
+  map.on('sourcedata', (e) => { if (e.sourceId === SRC) firstTiles(); });
+  map.on('idle', firstTiles);
   map.on('load', () => {
     loaded = true; applyStyle(); rebuildClones(); onMoveEnd(); refreshData();
     for (const fn of loadWaiters.splice(0)) fn(map);
@@ -400,6 +405,10 @@ function refreshData() {
   // never reach the source (the 'load' handler's refreshData saw the same URL and stopped there).
   const src = map.getSource(SRC) as maplibregl.VectorTileSource | undefined;
   if (!src) return;
+  // Not while the empty first tiles (NO_TILES) are loading: MapLibre would only read their data
+  // again once they are in, not fetch the new URL, and the map stayed empty (#271). The source's
+  // events call this again when they are. Later tiles go through the queue, which redirects them.
+  if (!tilesUrlNow && !map.isSourceLoaded(SRC)) return;
   tilesUrlNow = url;
   src.setTiles([queuedTiles(url)]);
 }
