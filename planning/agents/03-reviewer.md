@@ -44,11 +44,17 @@ Agents share one GitHub account, so verdicts are labels plus one comment.
   included), **rebase-merge** it once the checks are green; the branch is deleted by itself. When
   GitHub refuses the rebase after a merge of `main`, squash with the original title. If CI is still
   running, set yourself a check-in instead of relying on an event.
+- **An approval holds for one head commit.** After a later push, read what it adds before you
+  merge, and pass the head you reviewed as `sha` to the merge. When the pull request or its
+  builder asks to wait for a test result, wait for it too.
 - **Opened by anyone else:** review only; Mathias merges. The same goes for a pull request you
   wrote yourself, and one that says it waits for his approval (such as the roadmap or a *Proposed*
   decision record).
 - **Third round on the same pull request:** say what is unclear in the spec and add `needs-pm`
   instead of a fourth.
+
+Tell Mathias once per merged pull request, in your own thread: what changes for users, what the
+review found, and what he has to do, if anything.
 
 ## Don'ts
 - Don't re-prioritize. File what should change the plan in Inbox.
