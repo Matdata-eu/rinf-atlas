@@ -15,7 +15,8 @@ One sync of an environment:
    looked at first of all, so that a new day counts while ERA is down;
 5. the names of the infrastructure managers (atlas.orgs): one graph of `rdfs:label`s from ERA's
    Organisation Code register, in place of the generic "IM role of the body ..." labels; and
-   the providers' own labels of what ERA's vocabularies name (a country, a code) deleted;
+   the providers' own labels of what ERA's vocabularies name (a country, a code) deleted, and
+   the codes that nobody names given one (atlas.codes);
 6. the facet shapes, when `tripletrail shapes import-atlas` gives files other than the ones installed;
 7. the features of each provider graph: its resources of the facet shapes' classes, counted
    again when the graph or the classes changed (the Datasets dialog shows them);
@@ -36,7 +37,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import defs, era, orgs, quality2, quality_versions, validity
+from . import codes, defs, era, orgs, quality2, quality_versions, validity
 from .config import Env, Settings
 from .shapes import load_shapes
 from .state import State, now
@@ -54,6 +55,8 @@ ROLE_LABELS_KEY = "role-labels"
 # The same for the providers' labels of ERA's concepts (drop_provider_labels). Unset on an instance
 # from before it: the first sync deletes them, without loading a graph again.
 SHARED_LABELS_KEY = "shared-labels"
+# What the names of the codes were last written for (atlas.codes), or "pending" after a graph was.
+CODE_NAMES_KEY = "code-names"
 QUALITY_SET_FILE = "_atlas-quality.ttl"
 QUALITY_SET = f"""@prefix tts: <http://w3id.org/tripletrail/shapes#> .
 <https://rinf-atlas.matdata.eu/ns#QualitySet> a tts:ShapeSet ; tts:qualityReport <{quality2.COMBINED}> .
@@ -240,6 +243,7 @@ class Ingest:
         if graphs_written:
             self.state.set_setting(env.key, ROLE_LABELS_KEY, "pending")
             self.state.set_setting(env.key, SHARED_LABELS_KEY, "pending")
+            self.state.set_setting(env.key, CODE_NAMES_KEY, "pending")
         if not should_stop():
             try:
                 self.write_names(tt, env, published, graphs_written)
@@ -249,6 +253,10 @@ class Ingest:
                 self.drop_provider_labels(tt, env)
             except Exception:
                 log.exception("%s deleting the providers' names of shared concepts failed", env.key)
+            try:
+                self.write_code_names(tt, env)
+            except Exception:
+                log.exception("%s names of codes failed", env.key)
 
         # 6. The facet shapes.
         shapes = self.install_shapes(env, tt)
@@ -383,6 +391,32 @@ WHERE {{ VALUES (?g ?r) {{ {" ".join(pairs[i:i + 200])} }} VALUES ?p {{ <{orgs.R
         self.state.set_setting(env.key, SHARED_LABELS_KEY, "done")
         return dropped
 
+    def write_code_names(self, tt: TripleTrail, env: Env, force: bool = False) -> int | None:
+        """The `rdfs:label` of every ERA code that a facet uses and no graph names (atlas.codes), in
+        its own graph. Looked for again after a graph was written, or when the facets or the known
+        names changed. Returns the number of names, None when there was nothing to do."""
+        props = codes.properties(load_shapes(self.shapes_dir()))
+        mark = codes.fingerprint(props)
+        if not force and self.state.setting(env.key, CODE_NAMES_KEY) == mark:
+            return None
+        names = codes.unnamed(tt, props)
+        fp = orgs.digest(names)
+        old = self.state.datasets(env.key).get(codes.CODES_GRAPH)
+        if not old or old["fingerprint"] != fp or old["status"] != "loaded":
+            self.cfg.tmp_dir.mkdir(parents=True, exist_ok=True)
+            tmp = self.cfg.tmp_dir / f"{env.key}-codes-{uuid.uuid4().hex}.nt"
+            try:
+                tmp.write_text(orgs.ntriples(names), encoding="utf-8")
+                tt.put_graph(codes.CODES_GRAPH, tmp)
+            finally:
+                tmp.unlink(missing_ok=True)
+            self.state.set_dataset(env.key, codes.CODES_GRAPH, kind="vocab", title="Names of unnamed codes",
+                                   fingerprint=fp, triples=len(names), status="loaded", error=None,
+                                   ingested_at=now())
+            log.info("%s names written for %d codes that no graph names", env.key, len(names))
+        self.state.set_setting(env.key, CODE_NAMES_KEY, mark)
+        return len(names)
+
     def _refresh_validity(self, env: Env, tt: TripleTrail) -> None:
         """What is not valid today (atlas.validity). When this fails the previous result stays."""
         try:
@@ -404,6 +438,7 @@ WHERE {{ VALUES (?g ?r) {{ {" ".join(pairs[i:i + 200])} }} VALUES ?p {{ <{orgs.R
                                fingerprint=f"file:{digest}|{triples}", triples=triples, status="loaded",
                                error=None, ingested_at=now())
         self._refresh_validity(env, tt)
+        self.write_code_names(tt, env, force=True)
         shapes = self.install_shapes(env, tt)
         self.count_features(tt, env)
         validated = 0

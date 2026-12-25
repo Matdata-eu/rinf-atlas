@@ -72,6 +72,10 @@ the worker runs one cycle per enabled environment:
    What ERA's vocabulary graphs name (countries, codes, NUTS regions) keeps
    ERA's name: the worker deletes the labels a provider graph gives the same IRI
    (Greece's dataset calls the country "GRC").
+   A code that datasets use but no graph names, such as one ERA has retired, gets
+   a name in the graph `https://rinf-atlas.matdata.eu/graph/code-names`: the one
+   in `worker/atlas/codes.py`, "No ETCS (retired code 10)", else the code with its
+   list, `gsmr-versions/30`.
 8. **Install the facet shapes** when they changed (`tripletrail shapes
    import-atlas`). TripleTrail derives the map, the facets and missing
    geometry from them itself: tracks, sidings and platforms take their position

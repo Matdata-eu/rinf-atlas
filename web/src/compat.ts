@@ -211,15 +211,21 @@ function saveShared() {
   message = { text: `“${p.name}” was saved to your profiles in this browser.` };
   setActive(p.id);
 }
+/** The names of retired ERA codes, as the worker writes them (worker/atlas/codes.py). */
+const RETIRED = / \(retired code [^)]+\)$/;
+/** A code with its list: "gsmr-versions/30". */
+const codeName = (iri: string) => iri.split('/949/concepts/')[1] ?? localName(iri);
 const localName = (iri: string) => iri.replace(/[/#]$/, '').split(/[/#]/).pop() ?? iri;
 
 function valueLabel(v: TermValue, fromServer?: string): string {
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
   if (typeof v === 'number') return fmt.format(v);
   const known = V.KNOWN_LABELS[v];
-  // The index labels concepts from the ERA SKOS; without it a label is just the local name.
-  if (fromServer && (fromServer !== localName(v) || !known)) return fromServer;
-  return known ?? localName(v);
+  // ERA's own name wins. A code that ERA's vocabulary doesn't name comes back as the code itself,
+  // with its list, or as "3 (retired code 40)": the picker has its own wording for some of those.
+  const code = codeName(v);
+  if (fromServer && !(known && (fromServer === localName(v) || fromServer === code || RETIRED.test(fromServer)))) return fromServer;
+  return known ?? code;
 }
 
 function ruleValues(r: CompatRule): Map<string, TermCount> {
@@ -1205,7 +1211,7 @@ function checkRow(c: CompatCheck, byKey: Map<string, CompatRule>): HTMLElement {
   const unit = r?.unit ? ` ${unitLabel(r.unit)}` : '';
   // a record row (e.g. raised pantographs per speed) comes labelled by the API
   const vals = c.values.map((v) => typeof v.value === 'number' ? `${fmt.format(v.value)}${unit}`
-    : v.value !== null && typeof v.value === 'object' ? v.label : valueLabel(v.value, v.label));
+    : v.value !== null && typeof v.value === 'object' ? v.label : RETIRED.test(v.label ?? '') ? v.label : valueLabel(v.value, v.label));
   return h('tr', {},
     h('th', {}, r?.label ?? c.key, r?.explanation ? explainButton(r, rules, 'icon') : null),
     h('td', {}, h('span', { class: `compat-result ${c.result}` }, `${RESULT_ICON[c.result]} ${RESULT_TEXT[c.result]}`),
