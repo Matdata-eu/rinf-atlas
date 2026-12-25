@@ -69,6 +69,9 @@ the worker runs one cycle per enabled environment:
    of …)" when one publisher's data uses it. Without the register (download
    failed and no copy cached in `/data`), the names written before stay.
    `ATLAS_ORG_REGISTER_URL=none` leaves the register out.
+   What ERA's vocabulary graphs name (countries, codes, NUTS regions) keeps
+   ERA's name: the worker deletes the labels a provider graph gives the same IRI
+   (Greece's dataset calls the country "GRC").
 8. **Install the facet shapes** when they changed (`tripletrail shapes
    import-atlas`). TripleTrail derives the map, the facets and missing
    geometry from them itself: tracks, sidings and platforms take their position
