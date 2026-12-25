@@ -128,6 +128,16 @@ function protectionGaps(t: EratvType): HTMLElement | null {
     h('p', {}, 'Fill it in on the profile yourself: until then it is not checked.'));
 }
 
+/** The maximum speed when ERATV gives none: the checks that read it need it from the user. */
+function speedGap(configs: V.EratvConfiguration[]): HTMLElement | null {
+  const none = V.eratvNoSpeed(configs, ctxRef?.rules ?? []);
+  if (!none.length) return null;
+  return h('div', { class: 'small eratv-gaps', role: 'note' },
+    h('p', {}, h('strong', {}, 'Maximum speed not filled in. '),
+      `ERATV gives none${none.length < configs.length ? ` for ${none.map((c) => c.label).join('; ')}` : ''}.`),
+    h('p', {}, 'Fill it in on the profile yourself: until then the checks that use it are left out or less strict.'));
+}
+
 function result(): HTMLElement | null {
   if (!loaded) return null;
   const { type: t, configs, picked } = loaded;
@@ -148,6 +158,7 @@ function result(): HTMLElement | null {
         onchange: (e: Event) => { if ((e.target as HTMLInputElement).checked) picked.add(i); else picked.delete(i); rerender(); } }),
         ` ${c.label} `, h('span', { class: 'muted' }, `(${Object.keys(c.profile.values).length})`))))) : null,
     protectionGaps(t),
+    speedGap(configs),
     authorisations(t),
     h('div', { class: 'compat-bar' },
       h('button', { class: 'btn btn-small btn-primary', type: 'button', disabled: !picked.size, onclick: addPicked },
