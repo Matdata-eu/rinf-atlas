@@ -166,6 +166,8 @@ export interface Meta {
   views?: ViewMeta[];
   /** The facet values of a check's result. */
   check_results?: Record<CheckResult, string>;
+  /** Their names; absent from an API before 2.5. */
+  check_labels?: Record<CheckResult, string>;
   /** Full exports (jobs) are capped at this many elements on this instance; null = no cap. */
   limits?: { export_max: number | null };
   datasets: { total: number; loaded: number; failed?: number; pending?: number; last_ingest: string | null; last_check?: string | null };

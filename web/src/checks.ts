@@ -12,6 +12,13 @@ export function checkResult(value: TermValue | null | undefined): CheckResult | 
   return (Object.keys(r) as CheckResult[]).find((k) => r[k] === value) ?? null;
 }
 
+/** The name of a check result value ("Meets the requirement"), or undefined for any other value:
+ * TripleTrail has no label for them (#275). */
+export function checkLabel(value: TermValue | null | undefined): string | undefined {
+  const r = checkResult(value);
+  return r ? store.get().meta?.check_labels?.[r] : undefined;
+}
+
 /** The fixed map colour of a check result value, or null for any other value. */
 export function checkColour(value: TermValue | null | undefined): string | null {
   const r = checkResult(value);

@@ -133,6 +133,12 @@ def test_meta_from_the_published_defs_and_tripletrail(client):
     assert (m["quality"]["violations"], m["quality"]["warnings"], m["quality"]["validated"]) == (2, 1, 1)
 
 
+def test_check_results_are_named_as_in_the_worker(client):
+    from atlas.shapes import CHECK_LABELS
+    m = client.get("/api/meta", params={"env": "prod"}).json()
+    assert {m["check_results"][k]: v for k, v in m["check_labels"].items()} == CHECK_LABELS
+
+
 def test_datasets(client):
     (d,) = client.get("/api/datasets", params={"env": "prod"}).json()
     assert (d["graph_iri"], d["title"], d["triples"], d["features"], d["status"]) == (G, "LU", 3, 2, "loaded")

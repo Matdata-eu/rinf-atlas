@@ -1,6 +1,6 @@
 // Detail panel: feature properties, live Describe (out/in) with navigation, and graph view.
 import { api, ApiError, fullDescribeUrl, isAbort, type DescribeResponse, type Feature, type FeatureQuality, type RdfTerm, type Triple } from './api';
-import { checkColour, viewKeys, viewMeta } from './checks';
+import { checkColour, checkLabel, viewKeys, viewMeta } from './checks';
 import { openShapes } from './shapes';
 import { compatBlock } from './compat';
 import type { GraphHandle } from './graph';
@@ -193,7 +193,7 @@ function renderProperties(body: HTMLElement) {
       h('th', {}, facetMeta.get(k)?.label ?? f.facet_labels?.[k] ?? k),
       h('td', {}, ...vals.map((v) => {
         const unit = facetMeta.get(k)?.unit;
-        const text = v.label ?? (typeof v.value === 'boolean' ? (v.value ? 'Yes' : 'No')
+        const text = checkLabel(v.value) ?? v.label ?? (typeof v.value === 'boolean' ? (v.value ? 'Yes' : 'No')
           : typeof v.value === 'number' && unit ? `${fmt.format(v.value)} ${unitLabel(unit)}` : String(v.value));
         const colour = checkColour(v.value);
         if (colour) return h('div', {}, h('span', { class: 'swatch', style: `background:${colour}`, 'aria-hidden': 'true' }), text);

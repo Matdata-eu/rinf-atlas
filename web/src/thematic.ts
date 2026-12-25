@@ -9,7 +9,7 @@
 import type { ExpressionSpecification } from 'maplibre-gl';
 import { api, isAbort, MIXED, type FacetMeta, type RangeBin, type RangeTheme, type TermsTheme, type Theme } from './api';
 import { changed, debounce, fmt, h, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
-import { checkColour, viewFacets } from './checks';
+import { checkColour, checkLabel, viewFacets } from './checks';
 import { isDark, onThemeChange } from './theme';
 
 type Expr = ExpressionSpecification;
@@ -179,7 +179,7 @@ export function describeValue(props: Record<string, unknown>): [string, string] 
   }
   if (v === MIXED) return [neutral().mixed, `${t.label}: mixed (several values)`];
   const tv = t.values.find((x) => x.value === String(v));
-  const label = tv?.label ?? String(v).replace(/^.*[/#]/, '');
+  const label = checkLabel(String(v)) ?? tv?.label ?? String(v).replace(/^.*[/#]/, '');
   return [checkColour(String(v)) ?? (tv?.slot != null ? slotColor(tv.slot) : neutral().other), `${t.label}: ${label}`];
 }
 
@@ -249,7 +249,7 @@ function entries(t: Theme): { main: Entry[]; others: Entry[]; extra: Entry[] } {
   } else {
     for (const v of t.values) {
       const fixed = checkColour(v.value);
-      const e: Entry = { key: v.value, label: v.label, color: fixed ?? (v.slot != null ? slotColor(v.slot) : n.other), count: v.count, line: 'strong', title: v.value };
+      const e: Entry = { key: v.value, label: checkLabel(v.value) ?? v.label, color: fixed ?? (v.slot != null ? slotColor(v.slot) : n.other), count: v.count, line: 'strong', title: v.value };
       (v.slot != null || fixed ? main : others).push(e);
     }
     if (t.other > 0) main.push({ key: OTHER, label: `Other values (${others.length}${t.more ? '+' : ''})`, color: n.other, count: t.other, line: 'normal' });
