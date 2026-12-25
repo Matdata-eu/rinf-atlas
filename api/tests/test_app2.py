@@ -6,7 +6,9 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
@@ -131,6 +133,54 @@ def test_meta_from_the_published_defs_and_tripletrail(client):
     assert [f["key"] for f in m["facets"]] == ["country"]  # text facets are not offered as filters
     assert (m["datasets"]["loaded"], m["datasets"]["last_check"]) == (1, "2026-11-29T22:00:00Z")
     assert (m["quality"]["violations"], m["quality"]["warnings"], m["quality"]["validated"]) == (2, 1, 1)
+
+
+@pytest.mark.parametrize("answer", ["slow", "503"])
+def test_meta_does_not_wait_for_the_class_counts(client, monkeypatch, answer):
+    """While TripleTrail makes its indexes: the classes without counts, at once, and the counts soon after."""
+    import app2.main as m
+
+    ready = threading.Event()
+
+    class Counts(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if not ready.is_set() and answer == "slow":
+                time.sleep(2)
+            self.send_response(200 if ready.is_set() else 503)
+            self.end_headers()
+            if ready.is_set():
+                self.wfile.write(b'{"collections": [{"collection": "operational-point", "features": 2, "unlocated": 1}]}')
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Counts)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    real = m._http.get
+    monkeypatch.setattr(m._http, "get", lambda url, **kw: real(
+        f"http://127.0.0.1:{server.server_port}/" if url.endswith("/tiles/facets") else url, **kw))
+    monkeypatch.setattr(m, "COUNTS_TIMEOUT", 0.3)
+    monkeypatch.setattr(m, "COUNTS_RETRY", 0.5)
+    m._cache.pop(("counts", "prod"), None)
+
+    def count():
+        r = client.get("/api/meta", params={"env": "prod"})
+        assert r.status_code == 200, r.text
+        (c,) = r.json()["classes"]
+        return c["count"]
+
+    t = time.time()
+    assert count() is None and time.time() - t < 1.5
+    ready.set()
+    assert count() is None  # kept, but only for a short time
+    time.sleep(0.6)
+    assert count() == 3
+    ready.clear()
+    time.sleep(0.6)
+    assert count() == 3  # a good answer stays
+    server.shutdown()
+    server.server_close()
+    m._cache.pop(("counts", "prod"), None)
 
 
 def test_check_results_are_named_as_in_the_worker(client):

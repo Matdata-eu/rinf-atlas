@@ -21,7 +21,8 @@ export interface ClassMeta {
   min_zoom: number;
   /** Draw order among the features drawn alike (points, lines, areas): higher on top (atlas:drawOrder). */
   draw_order?: number | null;
-  count: number;
+  /** null: not known yet, while TripleTrail makes its indexes after a start (`preparing`). */
+  count: number | null;
 }
 
 export type FacetKind = 'terms' | 'range' | 'boolean';
