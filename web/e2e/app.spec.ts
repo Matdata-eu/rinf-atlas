@@ -47,6 +47,18 @@ test('datasets dialog lists the loaded sample', async ({ page, errors: _ }) => {
   await expect(dlg).toContainText(/processed/i);
 });
 
+test('the datasets dialog says what its number of features counts (#299)', async ({ page, errors: _ }) => {
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await openApp(page);
+    await page.locator('#status button').click();
+    const dlg = page.getByRole('dialog', { name: 'Datasets' });
+    await expect(dlg.locator('.ds-stats')).toContainText('all datasets added up');
+    await expect(dlg.getByText(/counted per dataset, whether or not they are valid today.*counts twice here/)).toBeInViewport();
+    await expect(dlg.getByRole('button', { name: /^Features/ })).toHaveAccessibleDescription(/counted per dataset/);
+  }
+});
+
 test('the datasets dialog says that a dataset which shrank is held back', async ({ page, errors: _ }) => {
   await page.route('**/api/datasets?*', async (route) => {
     const r = await route.fetch();

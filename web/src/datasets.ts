@@ -92,9 +92,11 @@ function summary(list: Dataset[]): HTMLElement {
       stat('Datasets processed', h('strong', {}, `${by('loaded')} of ${live.length}`),
         by('failed') ? h('span', { class: 'pill failed' }, `${by('failed')} failed`) : null,
         busy ? h('span', { class: 'pill pending' }, `${busy} in progress`) : null),
-      stat('Features indexed', h('strong', {}, fmt.format(feats))),
+      stat('Features indexed', h('strong', {}, fmt.format(feats)), h('span', {}, 'all datasets added up')),
       stat('Last processed', when(m?.last_ingest ?? null)),
       stat('Last checked', when(m?.last_check ?? null))),
+    h('p', { class: 'muted small ds-counts', id: 'ds-counts' }, 'The features are counted per dataset, whether or not they are valid today. '
+      + 'An element in two datasets counts twice here and once in the results, so the results can show fewer.'),
     qualitySummary(list),
     about());
 }
@@ -322,7 +324,7 @@ function render() {
 
   const th = (k: typeof sortKey, label: string, cls = '') => h('th', {
     class: cls, 'aria-sort': sortKey === k ? (sortDesc ? 'descending' : 'ascending') : 'none',
-  }, h('button', { class: 'sort', onclick: () => { sortDesc = sortKey === k ? !sortDesc : k === 'features' || k === 'ingested_at' || k === 'modified'; sortKey = k; render(); } },
+  }, h('button', { class: 'sort', 'aria-describedby': k === 'features' ? 'ds-counts' : undefined, onclick: () => { sortDesc = sortKey === k ? !sortDesc : k === 'features' || k === 'ingested_at' || k === 'modified'; sortKey = k; render(); } },
     label, sortKey === k ? (sortDesc ? ' ↓' : ' ↑') : ''));
 
   const active = new Set(store.get().graphs);
