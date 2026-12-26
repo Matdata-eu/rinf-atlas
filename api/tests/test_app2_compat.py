@@ -825,18 +825,34 @@ def test_the_reason_of_a_track_without_class_b():
     assert _protection(both, [NONE_B, KVB], [LN])[1] is None
 
 
-def test_a_pantograph_row_without_a_speed_does_not_hide_a_limit():
-    """rinf-atlas#278: a row with speed 0 may apply. It never makes a track compatible, and next to a
-    row that allows the train it makes the result unknown when it does not."""
-    from app2.compat2 import Rec
-    rows = [Rec(speed=160, number=2, distance=35)]
-    f = {"trackRaisedPantographsDistanceAndSpeed": rows}
-    p = {"raisedPantographs": 2, "maxSpeed": 100}
-    assert _run(p, f) == {"raisedPantographs": 0}
-    rows.append(Rec(speed=0, number=1, distance=0))
-    assert _run(p, f) == {"raisedPantographs": 1}
-    rows[1] = Rec(speed=0, number=2, distance=20)
-    assert _run(p, f) == {"raisedPantographs": 0}
+def test_a_row_with_speed_0_never_makes_a_track_compatible():
+    """RINF has a speed of 0 where none is given. shared_rules.NOT_TAKEN says that such a row counts
+    for no speed: a pass on the other rows stands, as in the shared rules, and the row alone gives no
+    pass, where the shared rules may (rinf-atlas#278)."""
+    from app2.compat2 import FAIL, OK, UNKNOWN, Rec
+    c2_, d4 = C + "load-capability-line-categories/40", C + "load-capability-line-categories/90"  # 20 t, 22.5 t
+
+    def load(profile, *rows):
+        return _run(profile, {"trackLoadCapability": [Rec(category=k, speed=s) for k, s in rows],
+                              "trackLoadCapability.loadCapabilityLineCategory": sorted({k for k, _ in rows})})
+    heavy = {"lineCategory": [d4], "axleLoad": 22.5, "massPerMetre": 8.0}
+    keys = ("lineCategory", "axleLoad", "massPerMetre")
+    # the row at the train's speed allows it: the row without a speed changes nothing
+    assert load({**heavy, "maxSpeed": 100}, (d4, 120), (c2_, 0)) == dict.fromkeys(keys, OK)
+    # only the row without a speed allows it: not compatible at the speed of the other row, else unknown
+    assert load({**heavy, "maxSpeed": 100}, (c2_, 120), (d4, 0)) == dict.fromkeys(keys, FAIL)
+    assert load({**heavy, "maxSpeed": 140}, (c2_, 120), (d4, 0)) == dict.fromkeys(keys, UNKNOWN)
+    # no other row
+    assert load({**heavy, "maxSpeed": 100}, (d4, 0)) == dict.fromkeys(keys, UNKNOWN)
+    assert load({**heavy, "maxSpeed": 100}, (c2_, 0)) == dict.fromkeys(keys, FAIL)
+
+    def pantographs(*rows):
+        return _run({"raisedPantographs": 2, "pantographSpacing": 20, "maxSpeed": 100},
+                    {"trackRaisedPantographsDistanceAndSpeed": [Rec(speed=s, number=n, distance=d) for s, n, d in rows]}
+                    )["raisedPantographs"]
+    assert pantographs((130, 2, 8), (0, 2, 35)) == OK
+    assert pantographs((130, 1, 8), (0, 2, 8)) == FAIL
+    assert pantographs((0, 2, 8)) == UNKNOWN
 
 
 def test_a_value_that_stands_for_several_matches_any_of_them():

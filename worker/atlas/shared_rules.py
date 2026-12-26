@@ -166,8 +166,9 @@ def _nested(st, r: _Reader, term) -> str:
 # never make a track compatible that is not, or that is unknown. Otherwise leave out the whole rule.
 _LATER = "a rule of its own, with facets Atlas does not have yet (rinf-atlas#278, step 3)"
 _FAILS = "a system or material that may match counts as one that does not match: not compatible instead of unknown"
-_SPEED_0 = ("a row with a speed of 0 (no speed given) never makes a track compatible: it counts as a row for no "
-            "speed, and next to a row that allows the train it makes the result unknown when it does not")
+_SPEED_0 = ("stricter: a row with a speed of 0 (no speed given) counts for no speed, so it never makes a track "
+            "compatible. In the shared rules it applies at any speed when no other row has a speed, and else "
+            "turns not compatible into unknown when it allows the train. A pass on the other rows stands in both")
 NOT_TAKEN: dict[str, str | dict[str, str]] = {
     "snowIceHail": _LATER,
     "standstillCurrent": _LATER,
@@ -524,7 +525,6 @@ def _record(rr: _Rules, n, own: list, fields: list, put, tracks: _Facets, what: 
         parts = [f"<{ATLAS}name> {_lit(field_name(s))}", f"<{ATLAS}characteristic> {_lit(r.lit(s, RR + 'key'))}"]
         # rr:capPath: the track's value there caps the selecting speed (atlas:speedFacet)
         parts += [f"<{ATLAS}speedFacet> {_lit(tracks.key(r.path(c), what))}" for c in r.objs(s, RR + "capPath")]
-        parts += [f"<{ATLAS}unknownValue> {_t(u)}" for u in r.objs(s, RR + "unknownValue")]
         return "[ " + " ; ".join(parts) + " ]"
 
     ranks = r.objs(own[0], COMPAT + "rank") if own else []

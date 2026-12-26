@@ -786,12 +786,6 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
     wv0 = r.get("without_value")
     alt = r.get("any_of") if not (wv0 and wv0 in (v if isinstance(v, list) else [v])) else None
 
-    def doubtful(x: Feat) -> list[dict]:
-        """The rows whose speed says nothing (0): whether they apply is not known."""
-        odd = {_key(y) for y in (sel or {}).get("unknown") or []}
-        return [row for row in x.facets.get(sel_facet) or [] if isinstance(row, dict) and sel["field"] in row
-                and _key(row[sel["field"]]) in odd] if odd else []
-
     # track values that say nothing (atlas:unknownValue, e.g. "Not Defined") count as none
     uv = {_key(y) for y in r.get("unknown_values") or []}
 
@@ -845,8 +839,6 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             if not rows:
                 return None
             at_ = rows[0].get(f)
-            if full(x)[0] == UNKNOWN and doubtful(x):
-                return f"RINF gives a row that does not allow it a {f} of 0, so it is not known whether that row applies"
             return (f"The row without a {f} applies" if at_ is None
                     else f"The row for a {f} up to {at_:g} applies (at {s:g}{why})")
 
@@ -878,9 +870,7 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
                 # vals: the rows that apply at the train's speed (own); the slowest of them counts
                 rows = sorted(vals, key=lambda row: (not (isinstance(row, dict) and sf in row),
                                                      row.get(sf, 0) if isinstance(row, dict) else 0))
-                if not row_ok(rows[0]):
-                    return FAIL
-                return OK if all(row_ok(row) for row in doubtful(x)) else UNKNOWN
+                return OK if row_ok(rows[0]) else FAIL
             return check(at_speed)
 
         def every(vals, x):
