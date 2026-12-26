@@ -55,6 +55,7 @@ export function mountGraph(
     },
     physics: { solver: 'forceAtlas2Based', forceAtlas2Based: { gravitationalConstant: -60, springLength: 120 }, stabilization: { iterations: 150 } },
     interaction: { hover: true, tooltipDelay: 150 },
+    layout: { randomSeed: 1 }, // the same element opens the same way each time
   };
   const network = new Network(container, { nodes, edges }, options);
 
