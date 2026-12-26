@@ -629,6 +629,8 @@ export const api = {
   /** Absolute tile URL of a proxied layer (MapLibre needs absolute URLs in workers). */
   layerTilesUrl: (id: string) => `${new URL(BASE, location.href).href.replace(/\/$/, '')}/layers/${encodeURIComponent(id)}/{z}/{x}/{y}`,
   meta: (env: string) => request<Meta>(`/meta?${qs({ env })}`).then((m) => { tt.setMeta(env, m); return m; }),
+  /** The datasets of each infrastructure manager (IRI): those with at least a tenth of the elements naming it. */
+  managerDatasets: (env: string, signal?: AbortSignal) => request<Record<string, string[]>>(`/manager-datasets?${qs({ env })}`, { signal }),
   facets: (st: QueryState, signal?: AbortSignal) => tt.facets(st, signal),
   scorecard: (st: QueryState, view: string, signal?: AbortSignal) => {
     const { facets: _facets, bbox: _bbox, ...rest } = st;

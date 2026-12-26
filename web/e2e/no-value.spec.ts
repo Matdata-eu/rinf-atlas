@@ -47,3 +47,43 @@ test('a link can ask for the elements without a value of any terms filter', asyn
   const items = await (await page.request.get(`${url}&limit=100`)).json();
   expect(items.features.length).toBe(station + none);
 });
+
+test('a filter on a manager says what it leaves out, and includes it in one step', async ({ page, errors: _ }) => {
+  const without = (u: URL) => u.pathname.endsWith('/tiles/facets') && u.searchParams.has(`${IM}.missing`) && !u.searchParams.has(IM);
+  // every element of the sample names its manager: TripleTrail's answer gets some without one
+  await page.route(without, async (route) => {
+    const graphs = new URL(route.request().url()).searchParams.getAll('graph');
+    expect(graphs).toEqual(['http://data.europa.eu/949/graph/0082']);
+    const r = await route.fetch();
+    const json = await r.json();
+    for (const c of json.collections) if (c.collection === 'operational-point') c.features = 1323;
+    await route.fulfill({ response: r, json });
+  });
+  // Right after a start TripleTrail does not know the manager's datasets yet: the note comes when it does.
+  let asked = 0;
+  await page.route((u) => u.pathname === '/api/manager-datasets', (route) => (asked++ ? route.continue()
+    : route.fulfill({ status: 503, json: { detail: 'TripleTrail does not answer yet' } })));
+  await openApp(page, `f=${IM}:era:body/organisation/organisationRole/0082_IM`);
+  const note = page.locator('#chip-notes [data-gap]');
+  await expect(note).toContainText('elements in this manager’s dataset for which RINF gives no infrastructure manager. Operational Point: 1,323', { timeout: 15_000 });
+  await expect(page.locator(`section.facet[data-facet="${IM}"] [data-gap]`)).toBeVisible();
+  await note.getByRole('button', { name: 'Include them' }).click();
+  await expect(page.locator('#chips')).toContainText('Infrastructure manager: Not given in RINF');
+  await expect(page.locator('#chips')).toContainText('Dataset: ');
+  await expect(page.locator('[data-gap]')).toHaveCount(0);
+  await expect.poll(() => decodeURIComponent(page.url())).toMatch(/&ds=/);
+});
+
+test('counts that arrive later leave the focus where it is', async ({ page, errors: _ }) => {
+  let go = () => {};
+  const wait = new Promise<void>((r) => { go = r; });
+  await page.route((u) => u.pathname.endsWith('/tiles/features') && u.searchParams.has(`${IM}.missing`),
+    async (route) => { await wait; const r = await route.fetch(); await route.fulfill({ response: r, json: { ...await r.json(), total: 12 } }); });
+  await openApp(page);
+  const facet = page.locator(`section.facet[data-facet="${IM}"]`);
+  const first = facet.locator('.terms input').first();
+  await first.focus();
+  go();
+  await expect(facet.locator('.term-nodata')).toBeVisible();
+  await expect(first).toBeFocused();
+});

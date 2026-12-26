@@ -402,6 +402,38 @@ def meta(env: str):
     }
 
 
+MANAGER_SHARE = 0.1
+
+
+def manager_datasets(env: str, loaded: set[str]) -> dict[str, list[str]] | None:
+    """{infrastructure manager: the datasets that hold at least a tenth of the elements naming it}.
+    Most managers do not name themselves on their operational points, and the dataset is all that is
+    known about these (rinf-atlas#352). A dataset that names the manager on a few border elements is
+    left out; a dataset can be of several managers. None while TripleTrail does not answer."""
+    def load():
+        try:
+            rows = select(env, """SELECT ?im ?g (COUNT(DISTINCT ?s) AS ?n) WHERE {
+  GRAPH ?g { ?s <http://data.europa.eu/949/infrastructureManager> ?im } } GROUP BY ?im ?g""")
+        except HTTPException:
+            return None
+        n: dict[str, dict[str, int]] = {}
+        for r in rows:
+            if r["im"]["type"] == "uri" and r["g"]["value"] in loaded:
+                n.setdefault(r["im"]["value"], {})[r["g"]["value"]] = int(r["n"]["value"])
+        return {im: sorted(g for g, k in by.items() if k >= MANAGER_SHARE * sum(by.values())) for im, by in sorted(n.items())}
+    return cached(("manager-datasets", env, frozenset(loaded)), 300, load, none_seconds=COUNTS_RETRY)
+
+
+@app.get("/api/manager-datasets")
+def manager_datasets_of(env: str):
+    """Apart from /api/meta, which the app waits for: this can take long while TripleTrail makes its indexes."""
+    _env(env)
+    found = manager_datasets(env, {r["graph"] for r in datasets_of(env) if r["kind"] == "provider" and r["status"] == "loaded"})
+    if found is None:
+        raise HTTPException(503, "TripleTrail does not answer yet")
+    return found
+
+
 def quality_meta(env: str, d: dict, ds: list[dict]) -> dict:
     checked = [r for r in ds if r["qa_status"] not in (None, "skipped", "failed")]
     q = _envs[env].get("quality") or {}
