@@ -26,6 +26,15 @@ def test_params_skip_the_group_filter(monkeypatch):
     assert ("bbox", "1.0,2.0,3.0,4.0") in p and ("measure", "length") in p
 
 
+def test_params_of_not_given_in_rinf(monkeypatch):
+    """rinf-atlas#352: `__nodata__` is one of the values, sent as {key}.missing=true."""
+    monkeypatch.setattr(v2.m, "defs", lambda env: {"facets": []})
+    st = QueryState(env="prod", filters={"infrastructureManager": ["im", "__nodata__"], "tunnel/x": ["__nodata__"]})
+    p = v2.tt_params(st, ["tunnel"])
+    assert [x for x in p if x[0].startswith(("infra", "tunnel."))] == [
+        ("infrastructureManager", "im"), ("infrastructureManager.missing", "true"), ("tunnel.x.missing", "true")]
+
+
 def test_params_keep_what_is_valid_today_by_default(monkeypatch):
     defs = {"facets": [{"key": "validity", "class": "*"}]}
     monkeypatch.setattr(v2.m, "defs", lambda env: defs)

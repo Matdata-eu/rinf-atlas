@@ -3,11 +3,15 @@ import { api, isAbort, type FacetMeta, type FacetResult, type FacetsResponse, ty
 import { datasetLabel } from './datasets';
 import { setResultClasses } from './export';
 import { changed, debounce, fmt, h, isFilterEmpty, preparing, PREPARING_TEXT, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
-import { rollupOf } from './tt';
+import { NODATA, rollupOf } from './tt';
 import { PALETTE_ICON, setColorBy } from './thematic';
 import { CHECK_COLOURS, checkLabel, checkResult, viewFacets } from './checks';
 
 const TOP_N = 10;
+/** Filters that offer the elements without a value as a value: most managers do not name themselves on their
+ *  operational points, so a filter on a manager leaves these out (#352). In a link it works on every terms facet. */
+const OFFERS_NODATA = new Set(['infrastructureManager']);
+const NODATA_LABEL = 'Not given in RINF';
 const classList = document.getElementById('class-list') as HTMLUListElement;
 const facetsEl = document.getElementById('facets') as HTMLDivElement;
 const viewFacetsEl = document.getElementById('view-facets') as HTMLDivElement;
@@ -25,6 +29,8 @@ const VALIDITY: Record<Validity, string> = {
 let data: FacetsResponse | null = null;
 /** The facets that `data` was asked for: another one has no values *yet*. */
 let answered = new Set<string>();
+/** Filter key -> elements of this selection without a value, for the filters that offer or have that value. */
+const noData = new Map<string, number>();
 /** facet key -> value -> label, so chips can show labels for values not in the current response. */
 const labelCache = new Map<string, Map<string, string>>();
 /** Block ids (`class|key`) whose term list is fully expanded. */
@@ -154,6 +160,7 @@ async function load() {
       labelCache.set(k, m);
     }
     render();
+    void loadNoData(s, ctl.signal);
   } catch (e) {
     if (!isAbort(e)) { console.error(e); facetsEl.replaceChildren(preparing() ? h('p', { class: 'muted small' }, PREPARING_TEXT) : h('p', { class: 'error' }, `Could not load facets: ${(e as Error).message}`)); }
   } finally {
@@ -161,6 +168,22 @@ async function load() {
   }
 }
 const loadSoon = debounce(load, 50);
+
+const hasNoData = (v: FilterValue | undefined) => Array.isArray(v) && v.includes(NODATA);
+
+/** A request of its own per filter: with these counts, the one for all facets takes many times as long. */
+async function loadNoData(s: AppState, signal: AbortSignal) {
+  const keys = new Set([...sharedFacets(s).map((f) => f.key).filter((k) => OFFERS_NODATA.has(k)),
+    ...Object.keys(s.filters).filter((k) => hasNoData(s.filters[k]))]);
+  await Promise.all([...keys].map(async (k) => {
+    try { noData.set(k, await api.countNoData(queryState(s), k, signal)); } catch (e) {
+      if (isAbort(e)) return;
+      noData.delete(k); // the count of another selection would be wrong
+      console.error(e);
+    }
+    renderFacets();
+  }));
+}
 
 function normaliseValues(r: Extract<FacetResult, { values: unknown }>): TermCount[] {
   return (r.values as (TermCount | TermValue)[]).map((v) =>
@@ -393,6 +416,7 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
   const fk = filterKey(f);
   const filt = store.get().filters[fk];
   const selected = new Set(Array.isArray(filt) ? filt.map(key) : []);
+  const noValue = selected.delete(NODATA);
   let values: TermCount[] = r && r.kind !== 'range' && r.kind !== 'failed' ? normaliseValues(r) : [];
   const waiting = !answered.has(fk);
   const failed = !waiting && r?.kind === 'failed';
@@ -412,11 +436,18 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
   const isExpanded = expanded.has(blockId(f));
   const list = isExpanded || needle ? shown : shown.slice(0, TOP_N);
 
-  const ul = h('ul', { class: 'terms' }, ...list.map((v) => h('li', {},
-    h('label', { class: 'check' + (v.count === 0 && !selected.has(key(v.value)) ? ' zero' : ''), title: key(v.value) },
-      h('input', { type: 'checkbox', checked: selected.has(key(v.value)), onchange: () => toggleTerm(fk, v.value) }),
+  const item = (v: TermCount, on: boolean, title: string, cls = '') => h('li', { class: cls },
+    h('label', { class: 'check' + (v.count === 0 && !on ? ' zero' : ''), title },
+      h('input', { type: 'checkbox', checked: on, onchange: () => toggleTerm(fk, v.value) }),
       h('span', { class: 'lbl' }, checkSwatch(v.value), v.label ?? key(v.value)),
-      h('span', { class: 'count' }, Number.isNaN(v.count) ? '' : fmt.format(v.count))))));
+      h('span', { class: 'count' }, Number.isNaN(v.count) ? '' : fmt.format(v.count))));
+  const ul = h('ul', { class: 'terms' }, ...list.map((v) => item(v, selected.has(key(v.value)), key(v.value))));
+  // Always below the values, however few of them are listed: it is a gap in the data, not a value.
+  const without = noData.get(fk);
+  if (noValue || (OFFERS_NODATA.has(fk) && without)) {
+    ul.append(item({ value: NODATA, label: NODATA_LABEL, count: without ?? NaN }, noValue,
+      `Elements for which RINF gives no ${f.label.toLowerCase()}`, 'term-nodata'));
+  }
   const parts: Node[] = [];
   if (b.filter && values.length > TOP_N) parts.push(b.filter);
   parts.push(ul);
@@ -469,8 +500,8 @@ function renderChips() {
     const tag = note && (s.classes.length ? 'not applied' : 'this class only');
     if (Array.isArray(v)) {
       for (const x of v) {
-        const vl = typeof x === 'boolean' ? (x ? 'Yes' : 'No') : checkLabel(x) ?? labelCache.get(k)?.get(key(x)) ?? key(x);
-        chips.push(chip(`${label}: ${vl}`, `${label} = ${key(x)}`, () => toggleTerm(k, x), tag));
+        const vl = typeof x === 'boolean' ? (x ? 'Yes' : 'No') : x === NODATA ? NODATA_LABEL : checkLabel(x) ?? labelCache.get(k)?.get(key(x)) ?? key(x);
+        chips.push(chip(`${label}: ${vl}`, x === NODATA ? `${label}: ${vl}` : `${label} = ${key(x)}`, () => toggleTerm(k, x), tag));
       }
     } else {
       const lo = v.min != null ? fmt.format(v.min) : '…', hi = v.max != null ? fmt.format(v.max) : '…';
@@ -492,7 +523,7 @@ export function initFacets() {
   limitView.addEventListener('change', () => store.set({ limitToView: limitView.checked }));
   store.subscribe((s, prev) => {
     limitView.checked = s.limitToView;
-    if (changed(s, prev, 'env')) { data = null; answered.clear(); blocks.clear(); rows.clear(); labelCache.clear(); openClasses.clear(); }
+    if (changed(s, prev, 'env')) { data = null; noData.clear(); answered.clear(); blocks.clear(); rows.clear(); labelCache.clear(); openClasses.clear(); }
     if (changed(s, prev, 'meta')) rows.clear(); // class colours, labels and facet lists may differ
     if (changed(s, prev, 'meta', 'classes', 'filters', 'validity', 'graphs', 'q', 'colorBy', 'lens')) render(); // instant feedback, counts follow
     else if (s.view.zoom !== prev.view.zoom || changed(s, prev, 'allZoom')) renderClasses(); // min_zoom hints
