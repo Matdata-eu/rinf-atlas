@@ -2,9 +2,11 @@
 
 shapes/compatibility.ttl is generated from the vendored third_party/rinf-routing/rules.ttl and
 Atlas's overlay (python -m atlas.shared_rules). These tests fail when the file is out of date or
-when rules.ttl uses an rr: term Atlas's evaluator cannot do (it would be left out silently).
+when rules.ttl uses an rr: term Atlas's evaluator cannot do and shared_rules.NOT_TAKEN does not
+name it (it would be left out silently, rinf-atlas#278).
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -20,8 +22,23 @@ def test_the_generated_rules_are_up_to_date():
         "shapes/compatibility.ttl is out of date: run python -m atlas.shared_rules"
 
 
-def test_atlas_evaluates_every_rr_term_of_the_shared_rules():
-    assert shared_rules.gaps((VENDOR / "rules.ttl").read_text()) == {}
+WHOLE = {k for k, v in shared_rules.NOT_TAKEN.items() if isinstance(v, str)}
+
+
+def test_what_atlas_leaves_out_of_the_shared_rules_is_listed_with_a_reason():
+    """Both ways: nothing is left out without a reason, and no reason stays after the term is read."""
+    gaps = shared_rules.gaps((VENDOR / "rules.ttl").read_text())
+    listed = {k: v for k, v in shared_rules.NOT_TAKEN.items() if k not in WHOLE}
+    assert {k: set(v) for k, v in gaps.items() if k not in WHOLE} == {k: set(v) for k, v in listed.items()}
+    assert all(reason for v in listed.values() for reason in v.values())
+
+
+def test_a_rule_atlas_leaves_out_is_a_rule_of_the_shared_file():
+    rr = shared_rules._Rules((VENDOR / "rules.ttl").read_text())
+    shared = {rr.key_of(n) for n in rr.rules()}
+    taken = {r.key for r in load_shapes(ROOT / "shapes").compat.rules}
+    assert WHOLE <= shared
+    assert shared - taken == WHOLE
 
 
 def test_check_mode_reports_an_outdated_file(tmp_path, capsys):
@@ -39,14 +56,16 @@ def test_an_rr_term_nobody_maps_is_a_gap():
     """rinf-atlas#197: a term rules.ttl gains later is listed, not left out without a word."""
     rules = (VENDOR / "rules.ttl").read_text().replace(
         "rr:responseDefault 2.0 ;", "rr:responseDefault 2.0 ; rr:somethingNew true ;", 1)
-    assert shared_rules.gaps(rules) == {"brakingDeceleration": ["somethingNew"]}
-    # terms only the planner reads are no gap
-    assert not set(shared_rules.gaps((VENDOR / "rules.ttl").read_text()))
+    assert shared_rules.gaps(rules)["brakingDeceleration"] == ["brakingDistance/somethingNew"]
+    # and so is one on the rule itself, or a known term in a place where nobody reads it
+    rules = (VENDOR / "rules.ttl").read_text().replace(
+        "rr:responseDefault 2.0 ;", "rr:responseDefault 2.0 ; rr:capPath era:gradient ;", 1)
+    assert shared_rules.gaps(rules)["brakingDeceleration"] == ["brakingDistance/capPath"]
 
 
 def test_vendored_version_is_pinned():
     line = (VENDOR / "VERSION").read_text().strip()
-    assert line.startswith("Matdata-eu/rinf-routing ") and line.endswith(" rules/rules.ttl")
+    assert re.fullmatch(r"Matdata-eu/rinf-routing-rules v\d+\.\d+\.\d+ rules/rules\.ttl", line)
 
 
 def test_a_path_no_facet_has_is_an_error():
@@ -78,4 +97,18 @@ def test_also_fits_is_mapped():
     """rr:alsoFits (rinf-routing#229) arrives as atlas:alsoFits, so a GA vehicle passes on a GC line."""
     rules = {r.key: r for r in load_shapes(ROOT / "shapes").compat.rules}
     g = "http://data.europa.eu/949/concepts/gaugings/"
-    assert rules["gaugingProfile"].also_fits == {g + "40": [g + "10"], g + "10": [g + "20"], g + "20": [g + "30"]}
+    fits = rules["gaugingProfile"].also_fits
+    assert g + "10" in fits[g + "40"] and g + "20" in fits[g + "10"] and g + "30" in fits[g + "20"]
+    assert g + "20" not in fits.get(g + "30", [])
+    # one value can fit several (rinf-atlas#278)
+    assert len(fits[g + "20"]) > 1
+
+
+def test_class_b_none_is_about_the_track():
+    """rinf-atlas#278: "None" says that the track asks for no class B system. It is no system that
+    a vehicle has, and does not make a vehicle fit every track."""
+    r = {r.key: r for r in load_shapes(ROOT / "shapes").compat.rules}["protectionLegacySystem"]
+    c = "http://data.europa.eu/949/concepts/"
+    assert r.none_value is None and r.track_none_reason
+    assert r.track_none_values == [c + "other-protection-control-warning/100", c + "train-protection-legacy-systems/00"]
+    assert all(isinstance(v, list) and v for v in r.aliases.values())

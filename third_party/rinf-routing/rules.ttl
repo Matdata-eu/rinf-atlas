@@ -27,13 +27,21 @@ PREFIX rr:     <http://w3id.org/rinf-routing/ns#>
 PREFIX rule:   <http://w3id.org/rinf-routing/rules#>
 PREFIX xsd:    <http://www.w3.org/2001/XMLSchema#>
 PREFIX lclc:   <http://data.europa.eu/949/concepts/load-capability-line-categories/>
+PREFIX tlc:    <http://data.europa.eu/949/concepts/line-category/>
+PREFIX ten:    <http://data.europa.eu/949/concepts/ten-classifications/>
 PREFIX scl:    <http://data.europa.eu/949/concepts/safe-consist-length/>
 PREFIX tr:     <http://data.europa.eu/949/concepts/temperature-ranges/>
+PREFIX ice:    <http://data.europa.eu/949/concepts/ice-conditions/>
+PREFIX abm:    <http://data.europa.eu/949/concepts/axle-monitoring/eratv/>
 PREFIX mb:     <http://data.europa.eu/949/concepts/magnetic-braking/>
 PREFIX ecb:    <http://data.europa.eu/949/concepts/eddy-current-braking/>
 PREFIX etcsl:  <http://data.europa.eu/949/concepts/etcs-levels/>
 PREFIX regb:   <http://data.europa.eu/949/concepts/regenerative-braking/>
 PREFIX rsf:    <http://data.europa.eu/949/concepts/rolling-stock-fire/>
+PREFIX clb:    <http://data.europa.eu/949/concepts/train-protection-legacy-systems/>
+PREFIX country: <http://publications.europa.eu/resource/authority/country/>
+PREFIX clbe:   <http://data.europa.eu/949/concepts/train-protection-legacy-systems/eratv/>
+PREFIX opcw:   <http://data.europa.eu/949/concepts/other-protection-control-warning/>
 PREFIX cls:    <http://data.europa.eu/949/concepts/contact-line-systems/>
 
 # ---- gauge and dimensions ----
@@ -48,9 +56,20 @@ rule:wheelSetGauge a compat:Rule ;
     compat:vehiclePath era:wheelSetGauge ;
     compat:edgePath era:wheelSetGauge ;
     compat:constraint sh:hasValue ;
+    # Every running track has a gauge: RINF states it not applicable on placeholder tracks (NL,
+    # IT, FI, LV) and on Germany's 19,225 "auf Anfrage" tracks, which say nothing else either.
+    # Unknown, not a pass (architect, viaferra#698).
+    rr:whenNotApplicable rr:Unknown ;
     rr:category rr:Technical ; rr:derogable false ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:OtherRoute, rr:Transloading ;
+    # 1520 and 1524 mm run on each other's track: Finnish stock ran to Russia, and Estonia
+    # publishes 1524 mm where Baltic 1520 mm stock runs every day (Mathias, viaferra#697).
+    rr:alsoFits
+        [ rr:value <http://data.europa.eu/949/concepts/nominal-track-gauges/40> ;   # "1520"
+          rr:fits <http://data.europa.eu/949/concepts/nominal-track-gauges/50> ] ,  # "1524"
+        [ rr:value <http://data.europa.eu/949/concepts/nominal-track-gauges/50> ;   # "1524"
+          rr:fits <http://data.europa.eu/949/concepts/nominal-track-gauges/40> ] ;  # "1520"
     sh:message "The track gauge is {edge} and the train runs on {vehicle}."@en ;
     rr:messageWhenMissing "RINF has no track gauge for this track."@en .
 
@@ -67,16 +86,70 @@ rule:gaugingProfile a compat:Rule ;
     rr:category rr:Technical ; rr:derogable true ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:OtherRoute, rr:ExceptionalTransport, rr:Transloading ;
-    # A vehicle built to a profile also fits the larger ones: G1 ⊂ GA ⊂ GB ⊂ GC (UIC 506,
-    # EN 15273 parts 1-3; architect, #229). ERA's gaugings scheme states no containment itself.
-    # G2, GB1/GB2 and the national profiles match only themselves until an entry cites a source.
+    # A vehicle built to a profile also fits the profiles listed after it (direct steps; the
+    # planner takes the closure). Only fit relations, no dimensions (Matdata-eu/viaferra#696).
+    # - G1 ⊂ GA ⊂ GB ⊂ GC: architect, #229.
+    # - SEa takes G1, G2, GA, GB and NO1, SEc takes GC: Trafikverket, Järnvägsnätsbeskrivning
+    #   2025, 2.3.4.
+    # - EBV1-4 are the Swiss profiles (AB-EBV Art. 18/47, O1-O4): G1 runs everywhere, GB fits O2,
+    #   GC fits O4 (EU-CH Inland Transport Committee Decision 1/2024, CH-TSI INF-001); O3 encloses
+    #   O2 (AB-EBV sheets 8 N and 9 N). GA on O1 only with restrictions: not mapped.
+    # - BE1-3, FR-3.3, DE1-3, NL1-2, Z-GČD, GB ⊂ GB1 ⊂ GB2 ⊂ GC ⊂ GEC14, G2 ⊂ GC, and the
+    #   1668 mm families PTb ⊂ PTb+ ⊂ PTc and GHE16 ⊂ GEA16 ⊂ GEB16 ⊂ GEC16: EN 15273-1:2013
+    #   Annex C and Table E.1, by comparing reference profiles where the standard states no
+    #   relation (Mathias, 2026-12-18). Not mapped: GA on FR-3.3 and GC on NL2 (a few mm short),
+    #   lower-part profiles (GI*, GEI*), and profiles outside EN 15273 (BE4, UK, IRL, GCZ3, ZOV 7,
+    #   EBV2/3_reduziert, AF*/AI*, metre gauge, tram-train).
     rr:alsoFits
         [ rr:value <http://data.europa.eu/949/concepts/gaugings/40> ;   # "G1"
-          rr:fits <http://data.europa.eu/949/concepts/gaugings/10> ] ,  # "GA"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/10> ,    # "GA"
+                  <http://data.europa.eu/949/concepts/gaugings/431> ,   # "EBV1"
+                  <http://data.europa.eu/949/concepts/gaugings/120> ,   # "FR-3.3"
+                  <http://data.europa.eu/949/concepts/gaugings/190> ] , # "DE1"
         [ rr:value <http://data.europa.eu/949/concepts/gaugings/10> ;   # "GA"
-          rr:fits <http://data.europa.eu/949/concepts/gaugings/20> ] ,  # "GB"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/20> ,    # "GB"
+                  <http://data.europa.eu/949/concepts/gaugings/60> ,    # "G2"
+                  <http://data.europa.eu/949/concepts/gaugings/90> ] ,  # "BE1"
         [ rr:value <http://data.europa.eu/949/concepts/gaugings/20> ;   # "GB"
-          rr:fits <http://data.europa.eu/949/concepts/gaugings/30> ] ;  # "GC"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/30> ,    # "GC"
+                  <http://data.europa.eu/949/concepts/gaugings/100> ,   # "BE2"
+                  <http://data.europa.eu/949/concepts/gaugings/110> ,   # "BE3"
+                  <http://data.europa.eu/949/concepts/gaugings/50> ,    # "DE3"
+                  <http://data.europa.eu/949/concepts/gaugings/170> ,   # "SEa"
+                  <http://data.europa.eu/949/concepts/gaugings/432> ,   # "EBV2"
+                  <http://data.europa.eu/949/concepts/gaugings/429> ,   # "EBV3"
+                  <http://data.europa.eu/949/concepts/gaugings/70> ] ,  # "GB1"
+        [ rr:value <http://data.europa.eu/949/concepts/gaugings/70> ;   # "GB1"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/80> ] ,  # "GB2"
+        [ rr:value <http://data.europa.eu/949/concepts/gaugings/80> ;   # "GB2"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/30> ] ,  # "GC"
+        [ rr:value <http://data.europa.eu/949/concepts/gaugings/60> ;   # "G2"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/30> ,    # "GC"
+                  <http://data.europa.eu/949/concepts/gaugings/110> ,   # "BE3"
+                  <http://data.europa.eu/949/concepts/gaugings/200> ,   # "DE2"
+                  <http://data.europa.eu/949/concepts/gaugings/50> ,    # "DE3"
+                  <http://data.europa.eu/949/concepts/gaugings/400> ,   # "NL1"
+                  <http://data.europa.eu/949/concepts/gaugings/410> ,   # "NL2"
+                  <http://data.europa.eu/949/concepts/gaugings/170> ,   # "SEa"
+                  <http://data.europa.eu/949/concepts/gaugings/210> ,   # "Z-GČD"
+                  <http://data.europa.eu/949/concepts/gaugings/420> ] , # "GČD"
+        [ rr:value <http://data.europa.eu/949/concepts/gaugings/30> ;   # "GC"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/180> ,   # "SEc"
+                  <http://data.europa.eu/949/concepts/gaugings/430> ,   # "EBV4"
+                  <http://data.europa.eu/949/concepts/gaugings/540> ] , # "GEC14"
+        [ rr:value <http://data.europa.eu/949/concepts/gaugings/eratv/n01> ;  # "NO1"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/170> ] ,       # "SEa"
+        # 1668 mm families: Portugal and Spain
+        [ rr:value <http://data.europa.eu/949/concepts/gaugings/130> ;  # "PTb"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/140> ] , # "PTb+"
+        [ rr:value <http://data.europa.eu/949/concepts/gaugings/140> ;  # "PTb+"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/150> ] , # "PTc"
+        [ rr:value <http://data.europa.eu/949/concepts/gaugings/270> ;  # "GHE16"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/280> ] , # "GEA16"
+        [ rr:value <http://data.europa.eu/949/concepts/gaugings/280> ;  # "GEA16"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/290> ] , # "GEB16"
+        [ rr:value <http://data.europa.eu/949/concepts/gaugings/290> ;  # "GEB16"
+          rr:fits <http://data.europa.eu/949/concepts/gaugings/300> ] ; # "GEC16"
     # points that need a specific gauging check: a fitting profile is not
     # enough there (rr:checkPath, rinf-atlas#162)
     rr:checkPath era:gaugingCheckLocation, era:gaugingTransversalDocument ;
@@ -145,6 +218,32 @@ rule:temperatureRange a compat:Rule ;
     sh:message "The track's temperature range is {edge} and the train is designed for {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF has no temperature range for this track."@en .
 
+# ERA's scope note on era:hasSevereWeatherConditions (RINF 1.1.1.1.2.8): true means a vehicle
+# designed for severe snow, ice and hail conditions is needed (TSI LOC&PAS 4.2.6.1.2 (3), (4)),
+# which ERATV 4.3.3 declares as "Severe". S1, S2 and S3 are the categories of nominal conditions,
+# so they count as nominal (rinf-atlas#213).
+rule:snowIceHail a compat:Rule ;
+    rdfs:label "Snow, ice and hail"@en ;
+    rdfs:comment "A track with severe snow, ice and hail conditions needs a train whose vehicles are all designed for severe conditions (ERATV 4.3.3 against RINF 1.1.1.1.2.8, TSI OPE Appendix D1)."@en ;
+    rr:key "snowIceHail" ;
+    rr:order 132 ;
+    rr:paramGroup "Climate"@en ;
+    rr:group "gauge" ;
+    compat:vehiclePath era:snowIceHailConditions ;
+    compat:edgePath era:hasSevereWeatherConditions ;
+    compat:constraint sh:in ;
+    rr:option [ rr:choice ice:Nominal ; rdfs:label "Nominal"@en ; sh:order 1 ; rr:matches false ] ,
+        [ rr:choice ice:S1 ; rdfs:label "Nominal, S1"@en ; sh:order 2 ; rr:matches false ] ,
+        [ rr:choice ice:S2 ; rdfs:label "Nominal, S2"@en ; sh:order 3 ; rr:matches false ] ,
+        [ rr:choice ice:S3 ; rdfs:label "Nominal, S3"@en ; sh:order 4 ; rr:matches false ] ,
+        [ rr:choice ice:Severe ; rdfs:label "Severe"@en ; sh:order 5 ; rr:anyTrack true ] ;
+    rr:combineBy rr:Union ;
+    rr:category rr:Technical ; rr:derogable true ;
+    rr:scope rr:AllVehicles ;
+    rr:mitigation rr:ReplanTrain, rr:OtherRoute ;
+    sh:message "The track has severe snow, ice and hail conditions and the train is designed for {vehicle}, set by {setBy}."@en ;
+    rr:messageWhenMissing "RINF does not say whether this track has severe snow, ice and hail conditions."@en .
+
 # ---- energy ----
 
 rule:energySupplySystem a compat:Rule ;
@@ -158,23 +257,32 @@ rule:energySupplySystem a compat:Rule ;
     compat:edgePath ( era:contactLineSystem era:energySupplySystem ) ;
     compat:constraint sh:hasValue ;
     compat:noneValue <http://data.europa.eu/949/concepts/contact-line-systems/40> ;
-    # RINF says "not electrified" with the contact line's type, without an energy supply system
+    rr:noneReason "The train has its own energy supply (diesel): it does not need an electrified line here"@en ;
+    # RINF says "not electrified" with the contact line's type, without an energy supply system.
+    # Most managers add that the energy supply system does not apply, which says the same, so the
+    # type counts there too (rr:over): about 20,000 running tracks on PROD of 2026-12-23, of
+    # which DE 8,422, FR 5,190, CZ 2,466, PL 1,697 and SK 1,524 (viaferra#792).
     rr:impliedValue [
         rr:path ( era:contactLineSystem era:contactLineSystemType ) ;
         rr:when <http://data.europa.eu/949/concepts/contact-line-systems/40> ;
         rr:value <http://data.europa.eu/949/concepts/contact-line-systems/40> ;
+        rr:over era:notApplicable ;
     ] ;
-    # or says the energy supply system or the contact line does not apply to the track, or the
-    # contact line says its type does not apply (rinf-atlas#155; PROD 2026-12-05: 8,032 tracks,
-    # mostly 0054, and 1,109 contact lines). A contact line type other than "not electrified"
-    # without a voltage, or era:notYetAvailable, stays unknown.
+    # or says the energy supply system or the contact line does not apply to the track
+    # (rinf-atlas#155; PROD 2026-12-05: 8,032 tracks, mostly 0054). A contact line type other
+    # than "not electrified" without a voltage stays unknown. What the contact line itself states
+    # about its energy supply system beats an implied value: era:notYetAvailable is unknown
+    # (1,619 MAV contact lines of type /40 in electrified stations, viaferra#698).
     rr:impliedValue [ rr:path era:notApplicable ; rr:when era:energySupplySystem ; rr:value cls:40 ] ,
-        [ rr:path era:notApplicable ; rr:when era:contactLineSystem ; rr:value cls:40 ] ,
-        [ rr:path ( era:contactLineSystem era:notApplicable ) ; rr:when era:contactLineSystemType ; rr:value cls:40 ] ;
+        [ rr:path era:notApplicable ; rr:when era:contactLineSystem ; rr:value cls:40 ] ;
+    # A contact line of another type, or of none, that states its energy supply system does not
+    # apply is unknown, not "not electrified": on PROD (2026-12-23) mostly placeholder tracks that
+    # deny every parameter, the gauge too (435 NL, 410 IT, 241 FI; architect, viaferra#698).
+    rr:whenNotApplicable rr:Unknown ;
     rr:category rr:Technical ; rr:derogable false ;
     rr:scope rr:RaisedPantographs ;
     rr:mitigation rr:TractionChange, rr:OtherRoute ;
-    sh:message "The track supplies {edge} and the vehicle expects {vehicle}."@en ;
+    sh:message "Power supply on the track: {edge}. The train runs on: {vehicle}."@en ;
     rr:messageWhenMissing "RINF has no power supply system for this track."@en .
 
 rule:contactLineSystemType a compat:Rule ;
@@ -188,6 +296,7 @@ rule:contactLineSystemType a compat:Rule ;
     compat:edgePath ( era:contactLineSystem era:contactLineSystemType ) ;
     compat:constraint sh:in ;
     compat:noneValue cls:40 ;
+    rr:noneReason "The train has its own energy supply (diesel): it does not need a contact line here"@en ;
     # "not electrified" is the power supply rule's to judge: here it counts as no value, which
     # rr:noneFrom turns into not applicable
     rr:unknownValue cls:40 ;
@@ -224,6 +333,16 @@ rule:pantographHead a compat:Rule ;
 # free text (eratv/...): the clear ones are aliased to RINF's codes, the others compare as they
 # are. TSI OPE Appendix D1 checks it (rinf-atlas#162). The metallic content of impregnated
 # carbon (era:contactStripMaterialMetallicContent) is not compared yet.
+#
+# Regulation (EU) No 1302/2014 (LOC&PAS TSI), 4.2.8.2.9.4.2 (2): "Plain carbon or impregnated
+# carbon with additive material shall be permitted." Regulation (EU) No 1301/2014 (ENE TSI),
+# 4.2.14 (2), takes its permissible strip materials from there. Only other materials, such as
+# cladded copper, need a permission in the infrastructure register (4.2.8.2.9.4.2 (3)). RINF has
+# two names for the TSI's second material: 50 "impregnated carbon" and 60 "carbon with additive
+# material". ERATV's "Impregnated carbon with additive material" is both. A track whose list lacks
+# one of these (20, 50, 60) does not say that it refuses it, so the result is unknown there; any
+# other material the track does not list fails (architect, viaferra#1121). 32,759 tracks list
+# only 60, mostly in Germany and Poland (19 Dec 2026).
 rule:contactStripMaterial a compat:Rule ;
     rdfs:label "Contact strip material"@en ;
     rdfs:comment "The contact line permits a contact strip material that every vehicle with a raised pantograph may be fitted with."@en ;
@@ -237,11 +356,22 @@ rule:contactStripMaterial a compat:Rule ;
     rr:valueAlias
         [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/copper> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/10> ] ,
         [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/plain-carbon> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/20> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/impregnated-carbon-with-additive-material> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/50> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/impregnated-carbon-with-additive-material> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/60> ] ,
         [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/copper-steel> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/30> ] ,
         [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-additive-material> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/60> ] ,
         [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-additive-material-sk01acu> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/60> ] ,
         [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-cladded-copper> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/70> ] ,
         [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-cladded-copper-kasperowski-type-> ; rr:sameAs <http://data.europa.eu/949/concepts/contact-strip-materials/70> ] ;
+    rr:mayMatch
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/20> ; rr:maybe <http://data.europa.eu/949/concepts/contact-strip-materials/10>, <http://data.europa.eu/949/concepts/contact-strip-materials/30>, <http://data.europa.eu/949/concepts/contact-strip-materials/40>, <http://data.europa.eu/949/concepts/contact-strip-materials/50>, <http://data.europa.eu/949/concepts/contact-strip-materials/60>, <http://data.europa.eu/949/concepts/contact-strip-materials/70>, <http://data.europa.eu/949/concepts/contact-strip-materials/80>, <http://data.europa.eu/949/concepts/contact-strip-materials/90> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/50> ; rr:maybe <http://data.europa.eu/949/concepts/contact-strip-materials/10>, <http://data.europa.eu/949/concepts/contact-strip-materials/20>, <http://data.europa.eu/949/concepts/contact-strip-materials/30>, <http://data.europa.eu/949/concepts/contact-strip-materials/40>, <http://data.europa.eu/949/concepts/contact-strip-materials/60>, <http://data.europa.eu/949/concepts/contact-strip-materials/70>, <http://data.europa.eu/949/concepts/contact-strip-materials/80>, <http://data.europa.eu/949/concepts/contact-strip-materials/90> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/60> ; rr:maybe <http://data.europa.eu/949/concepts/contact-strip-materials/10>, <http://data.europa.eu/949/concepts/contact-strip-materials/20>, <http://data.europa.eu/949/concepts/contact-strip-materials/30>, <http://data.europa.eu/949/concepts/contact-strip-materials/40>, <http://data.europa.eu/949/concepts/contact-strip-materials/50>, <http://data.europa.eu/949/concepts/contact-strip-materials/70>, <http://data.europa.eu/949/concepts/contact-strip-materials/80>, <http://data.europa.eu/949/concepts/contact-strip-materials/90> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/plain-carbon> ; rr:maybe <http://data.europa.eu/949/concepts/contact-strip-materials/10>, <http://data.europa.eu/949/concepts/contact-strip-materials/30>, <http://data.europa.eu/949/concepts/contact-strip-materials/40>, <http://data.europa.eu/949/concepts/contact-strip-materials/50>, <http://data.europa.eu/949/concepts/contact-strip-materials/60>, <http://data.europa.eu/949/concepts/contact-strip-materials/70>, <http://data.europa.eu/949/concepts/contact-strip-materials/80>, <http://data.europa.eu/949/concepts/contact-strip-materials/90> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/impregnated-carbon-with-additive-material> ; rr:maybe <http://data.europa.eu/949/concepts/contact-strip-materials/10>, <http://data.europa.eu/949/concepts/contact-strip-materials/20>, <http://data.europa.eu/949/concepts/contact-strip-materials/30>, <http://data.europa.eu/949/concepts/contact-strip-materials/40>, <http://data.europa.eu/949/concepts/contact-strip-materials/70>, <http://data.europa.eu/949/concepts/contact-strip-materials/80>, <http://data.europa.eu/949/concepts/contact-strip-materials/90> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-additive-material> ; rr:maybe <http://data.europa.eu/949/concepts/contact-strip-materials/10>, <http://data.europa.eu/949/concepts/contact-strip-materials/20>, <http://data.europa.eu/949/concepts/contact-strip-materials/30>, <http://data.europa.eu/949/concepts/contact-strip-materials/40>, <http://data.europa.eu/949/concepts/contact-strip-materials/50>, <http://data.europa.eu/949/concepts/contact-strip-materials/70>, <http://data.europa.eu/949/concepts/contact-strip-materials/80>, <http://data.europa.eu/949/concepts/contact-strip-materials/90> ] ,
+        [ rr:value <http://data.europa.eu/949/concepts/contact-strip-materials/eratv/carbon-with-additive-material-sk01acu> ; rr:maybe <http://data.europa.eu/949/concepts/contact-strip-materials/10>, <http://data.europa.eu/949/concepts/contact-strip-materials/20>, <http://data.europa.eu/949/concepts/contact-strip-materials/30>, <http://data.europa.eu/949/concepts/contact-strip-materials/40>, <http://data.europa.eu/949/concepts/contact-strip-materials/50>, <http://data.europa.eu/949/concepts/contact-strip-materials/70>, <http://data.europa.eu/949/concepts/contact-strip-materials/80>, <http://data.europa.eu/949/concepts/contact-strip-materials/90> ] ;
+    rr:messageWhenMaybe "RINF lists only {edge} here, not {vehicle}, set by {setBy}. The TSI permits this carbon strip: check with the infrastructure manager."@en ;
     rr:noneFrom rule:energySupplySystem ;
     rr:missingReason "No contact line"@en ;
     rr:category rr:Technical ; rr:derogable false ;
@@ -310,6 +440,61 @@ rule:maxTrainCurrent a compat:Rule ;
     sh:message "The track allows {edge} A and the train draws {vehicle} A, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF has no maximum train current for this track."@en .
 
+# ERATV 4.10.4 against RINF 1.1.1.2.2.3, TSI OPE Appendix D1 (rinf-atlas#212). Both are per
+# pantograph, so the highest value of a raised pantograph counts, not the sum. A contact line
+# that states era:notApplicable for it (PROD 2026-12-05: 18,287 electrified running tracks) is
+# not applicable, as for every rule; a missing value is unknown (69,387; 27,964 have a value).
+rule:standstillCurrent a compat:Rule ;
+    rdfs:label "Maximum current at standstill per pantograph"@en ;
+    rdfs:comment "The contact line's maximum current at standstill per pantograph is not below the current each raised pantograph of the train draws at standstill (A), for heating and air conditioning."@en ;
+    rr:key "standstillCurrent" ;
+    rr:order 69 ;
+    rr:paramGroup "Energy"@en ;
+    rr:unit "A" ;
+    rr:datatype xsd:integer ;
+    rr:group "energy" ;
+    compat:vehiclePath ( era:configDependentParameter era:maxCurrentStandstillPantograph ) ;
+    compat:edgePath ( era:contactLineSystem era:maxCurrentStandstillPantograph ) ;
+    compat:constraint sh:minInclusive ;
+    rr:noneFrom rule:energySupplySystem ;
+    rr:missingReason "No contact line"@en ;
+    rr:combineBy rr:Max ;
+    rr:category rr:Technical ; rr:derogable true ;
+    rr:scope rr:RaisedPantographs ;
+    rr:mitigation rr:ReplanTrain, rr:TractionChange, rr:OtherRoute ;
+    sh:message "The contact line allows {edge} A per pantograph at standstill and the train draws {vehicle} A, set by {setBy}."@en ;
+    rr:messageWhenMissing "RINF has no maximum current at standstill per pantograph for this contact line."@en .
+
+# ERATV 4.10.15 against RINF 1.1.1.2.5.2 (rinf-atlas#212). RINF gives the permitted contact force
+# as free text (formulas, ranges, prose; 190 distinct values on PROD 2026-12-05), so nothing is
+# compared: a train with a mean contact force passes where the track has a value, and a value
+# that is not a placeholder asks for a specific check (architect). "N/A" (CH, 22,841 running
+# tracks) and "NOT APPLICABLE" (HU, 1,619) are placeholders. DB's "AC C" (26,628) stays a check:
+# what it means could not be confirmed from free ERA material.
+rule:contactForce a compat:Rule ;
+    rdfs:label "Mean contact force"@en ;
+    rdfs:comment "The contact force the track permits is published as text, so it is not compared: a train with a stated mean contact force passes where RINF gives a value, and needs a specific check where that value is more than a placeholder. It never fails."@en ;
+    rr:key "contactForce" ;
+    rr:order 71 ;
+    rr:paramGroup "Energy"@en ;
+    rr:unit "N" ;
+    rr:group "energy" ;
+    compat:vehiclePath ( era:configDependentParameter era:vehicleContactForce ) ;
+    compat:edgePath era:permittedContactForce ;
+    compat:constraint sh:hasValue ;
+    rr:checkOnly true ;
+    rr:checkPath era:permittedContactForce ;
+    rr:checkIgnore "N/A", "NOT APPLICABLE" ;
+    rr:checkMessage "Specific check needed: the track permits a contact force of {check}, which RINF gives as text."@en ;
+    rr:noneFrom rule:energySupplySystem ;
+    rr:missingReason "No contact line"@en ;
+    rr:combineBy rr:Max ;
+    rr:category rr:Technical ; rr:derogable true ;
+    rr:scope rr:RaisedPantographs ;
+    rr:mitigation rr:ReplanTrain, rr:TractionChange, rr:OtherRoute ;
+    sh:message "The track permits a contact force of {edge} and the train's pantographs press with {vehicle} N, set by {setBy}."@en ;
+    rr:messageWhenMissing "RINF has no permitted contact force for this track."@en .
+
 # The track's requirement for raised pantographs is a table: per speed, how many may be raised
 # and how far apart they must be at least. Only the rows at the train's maximum speed or above
 # apply (compat:selectBy, as for the load capabilities); one of them must allow the train.
@@ -327,6 +512,9 @@ rule:raisedPantographs a compat:Rule ;
         compat:vehiclePath ( era:configDependentParameter era:numberOfPantographsInContactWithOCL ) ;
         compat:edgePath era:raisedPantographsNumber ;
         compat:constraint sh:minInclusive ;
+        # a limit for two or more is about running with several: their distance and the speed for
+        # it say nothing about a single one (architect, viaferra#918)
+        rr:noLimitFor 1 ;
     ] , [
         rr:key "pantographSpacing" ;
         compat:vehiclePath ( era:configDependentParameter era:shortestDistanceBetweenPantographsInContactWithOCL ) ;
@@ -339,13 +527,15 @@ rule:raisedPantographs a compat:Rule ;
         compat:edgePath era:raisedPantographsSpeed ;
         compat:constraint sh:minInclusive ;
         rr:capPath era:maximumPermittedSpeed ;
+        rr:unknownValue 0 ;  # RINF has 0 where no speed is given (viaferra#820)
+        rr:messageWhenMissing "RINF does not state the speed of this limit."@en ;
     ] ;
     rr:combineBy rr:Sum ;
     rr:vehicleDefault 1 ;
     rr:category rr:Operational ;
     rr:scope rr:RaisedPantographs ;
     rr:mitigation rr:ReplanTrain, rr:OtherRoute ;
-    sh:message "At the train's speed the track allows {edge} (raised pantographs, spacing in m) and the train has {vehicle} raised, set by {setBy}."@en ;
+    sh:message "At the train's speed the track does not allow {vehicle} raised pantographs, or not this close together, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF has no raised pantograph requirement for this track at the train's speed."@en .
 
 # An input: not checked on its own, read by the raised pantographs rule's spacing field.
@@ -366,7 +556,7 @@ rule:pantographSpacing a rr:Input ;
 
 rule:etcsLevel a compat:Rule ;
     rdfs:label "ETCS level on board"@en ;
-    rdfs:comment "The track has one of the ETCS levels the on-board equipment supports. Or one of the train's class B systems (rr:anyOf). Pick \"No ETCS installed\" for a vehicle without ETCS: it runs where the track has level N, 0 or NTC, and a track that declares ETCS not applicable counts as level N."@en ;
+    rdfs:comment "The track has one of the ETCS levels the on-board equipment supports, or one of the train's class B systems (rr:anyOf). Pick \"No ETCS installed\" for a vehicle without ETCS: it runs on its class B system, and is not compatible where ETCS is the only system on the track."@en ;
     rr:key "etcsLevel" ;
     rr:order 70 ;
     rr:anyOf "trainProtection" ;
@@ -383,7 +573,7 @@ rule:etcsLevel a compat:Rule ;
     rr:category rr:Technical ; rr:derogable false ;
     rr:scope rr:LeadingCab ;
     rr:mitigation rr:TractionChange, rr:OtherRoute ;
-    sh:message "The track has ETCS {edge} and the leading cab supports {vehicle}, set by {setBy}."@en ;
+    sh:message "ETCS on the track: {edge}. ETCS in the leading cab: {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF has no ETCS level for this track."@en .
 
 rule:etcsSystemCompatibility a compat:Rule ;
@@ -407,7 +597,7 @@ rule:etcsSystemCompatibility a compat:Rule ;
 
 rule:protectionLegacySystem a compat:Rule ;
     rdfs:label "Class B train protection"@en ;
-    rdfs:comment "The track has one of the class B train protection systems fitted in the leading cab, or one of its ETCS levels (rr:anyOf)."@en ;
+    rdfs:comment "The track has one of the class B train protection systems fitted in the leading cab, or one of its ETCS levels (rr:anyOf). A track that says it has no class B system asks for none."@en ;
     rr:key "protectionLegacySystem" ;
     rr:order 80 ;
     rr:anyOf "trainProtection" ;
@@ -416,8 +606,63 @@ rule:protectionLegacySystem a compat:Rule ;
     compat:vehiclePath era:protectionLegacySystem ;
     compat:edgePath era:protectionLegacySystem ;
     compat:constraint sh:hasValue ;
-    # train-protection-legacy-systems/00 is "None": no class B system, which a train never matches
-    compat:noneValue <http://data.europa.eu/949/concepts/train-protection-legacy-systems/00> ;
+    # train-protection-legacy-systems/00 is "None": the track asks for no class B system, so any
+    # cab may run there (Mathias, 24 Dec 2026, viaferra#862). Where the track also names a system,
+    # that system counts. Whether the track asks for ETCS is up to the ETCS rules.
+    # Some tracks take their value from ERA's list "Other Protection Control and Warnings", whose
+    # "None" (100) says the same: 901 tracks in Switzerland, 255 in Sweden and 7 in Spain (25 Dec
+    # 2026, viaferra#995).
+    compat:noneValue <http://data.europa.eu/949/concepts/train-protection-legacy-systems/00>, opcw:100 ;
+    rr:trackNoneReason "The track has no class B train protection, so it asks for none in the cab"@en ;
+    # ERATV has its own list (eratv/...), which no track uses. A name is an alias only where ERA's
+    # "List of CCS Class B systems" (ERA/TD/2011-11 V 4.0, 11/06/2019, section 3.2) has one system
+    # of that name, so both lists mean the same one: PZB 90 (Germany, Austria), EuroSIGNUM and
+    # EuroZUB (Switzerland), RSDD/SCMT (Italy) and TBL 2 (Belgium). TBL1 has no alias: in RINF only
+    # Poland's tracks have TBL 1 (6,367 on 24 Dec 2026, a mistake in the data, as TBL 1 is Belgian),
+    # so an alias would let a Belgian cab run there.
+    # Spain states ASFA from "Other Protection Control and Warnings" on 734 tracks (viaferra#1015).
+    # The list's other values on tracks get no alias, because the system is not the country's:
+    # Crocodile (1,324 tracks) and EVM (10) in Sweden, TPWS/AWS and ZUB 123 (20,385 each) and
+    # EBICAB 700 PT (25) in Switzerland, LS (274) in Ireland (25 Dec 2026). A cab with that system
+    # still fails there.
+    rr:valueAlias
+        [ rr:value clb:02 ; rr:sameAs opcw:02 ] ,
+        [ rr:value clbe:Indusi-PZB-PZB-90-I60R ; rr:sameAs clb:56 ] ,
+        [ rr:value clbe:EuroSIGNUM ; rr:sameAs clb:33 ] ,
+        [ rr:value clbe:EuroZUB ; rr:sameAs clb:34 ] ,
+        [ rr:value clbe:ATP-RSDD-SCMT ; rr:sameAs clb:17 ] ,
+        [ rr:value clbe:TBL2 ; rr:sameAs clb:44 ] ;
+    # A name that says the family and not the version (PZB, for a PZB 90 or an INDUSI I60 track), or
+    # an STM, which needs an ETCS on-board unit that takes it, leaves the result unknown (architect,
+    # viaferra#861). On the track's side RINF uses one family name, LZB (54: L72, CE I
+    # and CE II, in Germany); no track has 03, 08, 11, 14, 20 or 22 (24 Dec 2026).
+    rr:mayMatch
+        [ rr:value clbe:DK-STM-ZUB-123 ; rr:maybe clb:23 ] ,
+        [ rr:value clbe:STM2N-ATP-VR-RHK ; rr:maybe clb:04 ] ,
+        [ rr:value clbe:STM-A-KVB ; rr:maybe clb:12 ] ,
+        [ rr:value clbe:PZB ; rr:maybe clb:53, clb:56 ] ,
+        [ rr:value clbe:INDUSI-PZB ; rr:maybe clb:53, clb:56 ] ,
+        [ rr:value clbe:PZB-I60R ; rr:maybe clb:53, clb:56 ] ,
+        [ rr:value clb:11 ; rr:maybe clb:53, clb:56 ] ,
+        [ rr:value clb:35 ; rr:maybe clb:53, clb:56 ] ,
+        [ rr:value clbe:Ebicab-700 ; rr:maybe clb:50, clb:51 ] ,
+        [ rr:value clb:31 ; rr:maybe clb:50, clb:51 ] ,
+        [ rr:value clb:08 ; rr:maybe clb:31, clb:32, clb:50, clb:51 ] ,
+        [ rr:value clb:03 ; rr:maybe clb:25, clb:26 ] ,
+        [ rr:value clbe:LZB-LZB-L72-and-LZB-L72-CE-I ; rr:maybe clb:54, clb:59, clb:60, clb:61 ] ,
+        [ rr:value clbe:STM-LZB ; rr:maybe clb:54, clb:59, clb:60, clb:61 ] ,
+        [ rr:value clb:14 ; rr:maybe clb:54, clb:59, clb:60, clb:61 ] ,
+        [ rr:value clb:54 ; rr:maybe clb:59, clb:60, clb:61 ] ,
+        [ rr:value clb:59 ; rr:maybe clb:54 ] ,
+        [ rr:value clb:60 ; rr:maybe clb:54 ] ,
+        [ rr:value clb:61 ; rr:maybe clb:54 ] ,
+        [ rr:value clb:20 ; rr:maybe clb:44, clb:45 ] ,
+        [ rr:value clb:22 ; rr:maybe clb:46, clb:47 ] ;
+    # Croatia, Romania and Slovenia accept vehicles with a higher version of INDUSI I60, such as
+    # PZB 90 (ERA's list; Mathias, 24 Dec 2026). Not the other way round, and not in Italy (2 tracks)
+    # or Portugal, for which the list says nothing.
+    rr:fitsInCountry [ rr:value clb:56 ; rr:fits clb:53 ; rr:inCountry country:HRV, country:ROU, country:SVN ] ;
+    rr:messageWhenMaybe "The track uses {edge} and the leading cab has {vehicle}, set by {setBy}: the same family of systems, but the vehicle's value does not say enough to be sure that it works here."@en ;
     rr:category rr:Technical ; rr:derogable false ;
     rr:scope rr:LeadingCab ;
     rr:mitigation rr:TractionChange, rr:OtherRoute ;
@@ -494,6 +739,9 @@ rule:trainDetectionSystemType a compat:Rule ;
         rr:value <http://data.europa.eu/949/concepts/train-detection/eratv/axle-counters> ;
         rr:sameAs <http://data.europa.eu/949/concepts/train-detection/20> ;
     ] ;
+    # some infrastructure managers state ".../train-detection/N", which is not in ERA's list: it
+    # says nothing, as in RINF Atlas (rinf-routing#383)
+    rr:unknownValue <http://data.europa.eu/949/concepts/train-detection/N> ;
     rr:category rr:Technical ; rr:derogable false ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:OtherRoute, rr:Transloading ;
@@ -534,6 +782,8 @@ rule:lineCategory a compat:Rule ;
         compat:edgePath era:loadCapabilitySpeed ;
         compat:constraint sh:minInclusive ;
         rr:capPath era:maximumPermittedSpeed ;
+        rr:unknownValue 0 ;  # RINF has 0 where no speed is given (viaferra#820)
+        rr:messageWhenMissing "RINF does not state the speed of this load capability."@en ;
     ] ;
     rr:category rr:Technical ; rr:derogable true ;
     rr:scope rr:AllVehicles ;
@@ -567,10 +817,19 @@ rule:axleLoad a compat:Rule ;
         compat:edgePath era:loadCapabilitySpeed ;
         compat:constraint sh:minInclusive ;
         rr:capPath era:maximumPermittedSpeed ;
+        rr:unknownValue 0 ;  # RINF has 0 where no speed is given (viaferra#820)
+        rr:messageWhenMissing "RINF does not state the speed of this load capability."@en ;
     ] ;
     # EN 15528 places a vehicle by its axle load, mass per metre and axle spacing, and does not
     # apply to an assessment on axle load alone (rinf-atlas#166)
     rr:estimateWithout rule:massPerMetre ;
+    # RINF's line category (1.1.1.1.2.4) encodes an axle load and a mass per metre together, so
+    # where the line category rule can be judged it checks the axle load too, and on the train's
+    # own category. Where it gives unknown or is not checked, axle load still applies
+    # (architect, rinf-atlas#166). The filter writes nothing for axle load when the train has a
+    # line category; the Reporter gives the result per track.
+    rr:notApplicableWhen [ rr:rule rule:lineCategory ] ;
+    rr:notApplicableReason "The train's line category is checked instead"@en ;
     rr:estimateNote "Axle load alone is only an estimate: EN 15528 also takes the mass per metre and the axle spacing. Enter the mass per metre too for a wagon; for a locomotive or multiple unit, use the line category ERATV gives."@en ;
     rr:category rr:Technical ; rr:derogable true ;
     rr:scope rr:AllVehicles ;
@@ -603,6 +862,8 @@ rule:massPerMetre a compat:Rule ;
         compat:edgePath era:loadCapabilitySpeed ;
         compat:constraint sh:minInclusive ;
         rr:capPath era:maximumPermittedSpeed ;
+        rr:unknownValue 0 ;  # RINF has 0 where no speed is given (viaferra#820)
+        rr:messageWhenMissing "RINF does not state the speed of this load capability."@en ;
     ] ;
     rr:category rr:Technical ; rr:derogable true ;
     rr:scope rr:AllVehicles ;
@@ -656,7 +917,44 @@ rule:trainLength a compat:Rule ;
     sh:message "Freight trains up to {edge} m run here without special permission and the train is {vehicle} m: it needs a special permission from the infrastructure manager."@en ;
     rr:messageWhenMissing "RINF publishes no freight length limit for this track."@en .
 
-# An input: not checked on its own, read by rr:notApplicableWhen (the freight train length).
+# Freight does not run on high-speed lines for passenger trains (Mathias and the architect,
+# viaferra#864). RINF names no such lines, but its TSI traffic codes tell: P1 is the code of the
+# fastest passenger lines, and a line that also takes freight has one of the freight codes F1 to
+# F4, F1520 or F1600 as well (LGV Sud-Est and Köln - Rhein/Main have none, Hannover - Würzburg does).
+# Without any code, a line for 250 km/h or more is unknown. So is a P1 line without a freight code
+# that RINF puts on the TEN-T core freight network: its two statements contradict each other
+# (Nîmes - Montpellier, which does carry freight). The planner's evaluator reads
+# rr:trafficCodes; its network build marks the tracks for TripleTrail's filter.
+rule:trafficCode a compat:Rule ;
+    rdfs:label "Freight on high-speed lines"@en ;
+    rdfs:comment "A freight train does not run on a high-speed line that RINF gives only passenger traffic codes: P1, the code of the fastest passenger lines, and no freight code. Only for a train entered as a freight train."@en ;
+    rr:key "trafficCode" ;
+    rr:order 205 ;
+    rr:paramGroup "Speed and braking"@en ;
+    rr:group "speed" ;
+    rr:valueFrom rule:service ;
+    compat:vehiclePath rr:trafficService ;
+    compat:edgePath era:lineCategory ;
+    compat:constraint sh:hasValue ;
+    rr:trafficCodes [
+        rr:closedTo rr:FreightService ;
+        rr:closedBy tlc:10 ;
+        rr:openedBy tlc:90, tlc:100, tlc:110, tlc:120, tlc:130, tlc:140 ;
+        rr:doubtedBy [ rr:path era:tenClassification ; rr:value ten:20, ten:50 ] ;
+        rr:speedPath era:maximumPermittedSpeed ;
+        rr:unknownFrom 250
+    ] ;
+    rr:notApplicableReason "The train is not entered as a freight train"@en ;
+    rr:missingReason "RINF gives no traffic code here, nor a speed of a high-speed line"@en ;
+    rr:category rr:Operational ;
+    rr:scope rr:WholeTrain ;
+    rr:mitigation rr:OtherRoute ;
+    sh:message "This is a high-speed line for passenger trains: RINF gives it {edge} and no freight code. Freight needs another route."@en ;
+    rr:messageWhenMissing "RINF gives no traffic code for this high-speed line, so whether freight may run here is unknown."@en ;
+    rr:messageWhenMaybe "RINF gives this high-speed line {edge} and no freight code, but puts it on the core freight network, so whether freight may run here is unknown."@en .
+
+# An input: not checked on its own, read by rr:notApplicableWhen (the freight train length) and
+# rr:valueFrom (freight on high-speed lines).
 # Empty: every rule applies.
 rule:service a rr:Input ;
     rdfs:label "Service"@en ;
@@ -921,7 +1219,7 @@ rule:safeConsistLength a compat:Rule ;
     rr:category rr:Operational ;
     rr:scope rr:LeadingCab ;
     rr:mitigation rr:TractionChange, rr:OtherRoute ;
-    sh:message "The track needs safe consist length information ({edge}) and the leading cab gives {vehicle}, set by {setBy}."@en ;
+    sh:message "Safe consist length information the track needs: {edge}. In the leading cab: {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF does not say whether this track needs safe consist length information."@en .
 
 rule:automaticDroppingDevice a compat:Rule ;
@@ -940,6 +1238,38 @@ rule:automaticDroppingDevice a compat:Rule ;
     rr:mitigation rr:TractionChange, rr:OtherRoute ;
     sh:message "The track requires an automatic dropping device and the train's pantographs do not all have one, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF does not say whether this track requires an automatic dropping device."@en .
+
+# Hot axle box detection (ERATV 4.9.2 against RINF 1.1.1.1.7.4 and 1.1.1.1.7.5, TSI OPE
+# Appendix D1; architect, rinf-atlas#214). This rule never fails: a track without a trackside
+# detector is the infrastructure manager's safety arrangement, not a vehicle incompatibility, and
+# a detector that is not TSI compliant (stated in FR, IT and SE) only calls for a check. On-board
+# monitoring, and the low-speed exemption, pass everywhere. A vehicle detectable by trackside
+# detectors passes unless a linked detector states it is not TSI compliant (then unknown, with
+# that detector). A specific case is unknown where the track has a detector.
+rule:hotAxleBox a compat:Rule ;
+    rdfs:label "Hot axle box detection"@en ;
+    rdfs:comment "The train's axle bearing condition monitoring suits the track's hot axle box detectors. It never fails: a detector that is not TSI compliant, or a specific case on a track with a detector, asks for a check."@en ;
+    rr:key "hotAxleBox" ;
+    rr:order 345 ;
+    rr:group "equipment" ;
+    rr:paramGroup "Equipment the track may require"@en ;
+    compat:vehiclePath era:axleBearingConditionMonitoring ;
+    compat:edgePath era:hasHotAxleBoxDetector ;
+    compat:constraint sh:in ;
+    rr:option [ rr:choice abm:Onboard ; rdfs:label "On-board monitoring"@en ; sh:order 1 ; rr:anyTrack true ; rr:noCheck true ] ,
+        [ rr:choice abm:Not_applicable_due_to_low_travelling_speed_acc_to_iDeBo_Assessment ;
+          rdfs:label "Not applicable, low speed"@en ; sh:order 2 ; rr:anyTrack true ; rr:noCheck true ] ,
+        [ rr:choice abm:Trackside ; rdfs:label "Detectable by trackside detectors"@en ; sh:order 3 ; rr:anyTrack true ] ,
+        [ rr:choice abm:SpecificCase ; rdfs:label "Specific case"@en ; sh:order 4 ; rr:matches false ; rr:maybe true ] ;
+    rr:combineBy rr:Union ;
+    rr:checkPath era:tracksideHabd ;
+    rr:checkWhere [ rr:path era:hotAxleBoxDetectorTSICompliant ; rr:value false ] ;
+    rr:checkMessage "Specific check needed: the track's hot axle box detector {check} is not TSI compliant."@en ;
+    rr:category rr:Technical ; rr:derogable true ;
+    rr:scope rr:AllVehicles ;
+    rr:mitigation rr:OtherRoute ;
+    sh:message "The track has a hot axle box detector and the train's axle bearing monitoring is {vehicle}, set by {setBy}."@en ;
+    rr:messageWhenMissing "RINF does not say whether this track has a hot axle box detector."@en .
 
 # ---- brakes (rr:option) ----
 # ERA's magnetic-braking concepts: 10 allowed, 20 allowed under conditions, 30 allowed under
@@ -983,7 +1313,7 @@ rule:magneticBrake a compat:Rule ;
     rr:category rr:Operational ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:ReplanTrain, rr:OtherRoute ;
-    sh:message "The track allows the magnetic track brake as {edge} and the train uses it as {vehicle}, set by {setBy}."@en ;
+    sh:message "Magnetic track brake on this track: {edge}. The train's magnetic track brake: {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF does not say whether this track allows a magnetic track brake."@en .
 
 # An input: whether the vehicles can prevent the use of the brake (ERATV 4.7.4.1.2). A failure of
@@ -1021,7 +1351,7 @@ rule:eddyCurrentBrake a compat:Rule ;
     rr:category rr:Operational ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:ReplanTrain, rr:OtherRoute ;
-    sh:message "The track allows the eddy current brake as {edge} and the train uses it as {vehicle}, set by {setBy}."@en ;
+    sh:message "Eddy current brake on this track: {edge}. The train's eddy current brake: {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF does not say whether this track allows an eddy current brake."@en .
 
 # An input: whether the vehicles can prevent the use of the brake (ERATV 4.7.4.3.2). A failure of
@@ -1059,7 +1389,7 @@ rule:regenerativeBrake a compat:Rule ;
     rr:category rr:Operational ;
     rr:scope rr:RaisedPantographs ;
     rr:mitigation rr:TractionChange, rr:OtherRoute ;
-    sh:message "The contact line takes back braking energy as {edge} and the train's regenerative brake is {vehicle}, set by {setBy}."@en ;
+    sh:message "Feeding braking energy back into the contact line: {edge}. The train's regenerative brake: {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF does not say whether this contact line takes back braking energy."@en .
 
 # ---- tunnels ----
@@ -1093,5 +1423,5 @@ rule:fireCategory a compat:Rule ;
     rr:category rr:Technical ; rr:derogable true ;
     rr:scope rr:AllVehicles ;
     rr:mitigation rr:OtherRoute, rr:ReplanTrain ;
-    sh:message "A tunnel of the track requires fire category {edge} and the train is {vehicle}, set by {setBy}."@en ;
+    sh:message "Fire safety category in a tunnel of this track: {edge}. The train: {vehicle}, set by {setBy}."@en ;
     rr:messageWhenMissing "RINF has no fire safety category for a tunnel of this track."@en .
