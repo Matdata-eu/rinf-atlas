@@ -59,9 +59,13 @@ test('a filter on a manager says what it leaves out, and includes it in one step
     for (const c of json.collections) if (c.collection === 'operational-point') c.features = 1323;
     await route.fulfill({ response: r, json });
   });
+  // Right after a start TripleTrail does not know the manager's datasets yet: the note comes when it does.
+  let asked = 0;
+  await page.route((u) => u.pathname === '/api/manager-datasets', (route) => (asked++ ? route.continue()
+    : route.fulfill({ status: 503, json: { detail: 'TripleTrail does not answer yet' } })));
   await openApp(page, `f=${IM}:era:body/organisation/organisationRole/0082_IM`);
   const note = page.locator('#chip-notes [data-gap]');
-  await expect(note).toContainText('elements in this manager’s dataset for which RINF gives no infrastructure manager. Operational Point: 1,323');
+  await expect(note).toContainText('elements in this manager’s dataset for which RINF gives no infrastructure manager. Operational Point: 1,323', { timeout: 15_000 });
   await expect(page.locator(`section.facet[data-facet="${IM}"] [data-gap]`)).toBeVisible();
   await note.getByRole('button', { name: 'Include them' }).click();
   await expect(page.locator('#chips')).toContainText('Infrastructure manager: Not given in RINF');

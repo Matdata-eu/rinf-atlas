@@ -161,6 +161,31 @@ def test_the_datasets_of_a_manager(monkeypatch):
     m._cache.clear()
 
 
+def test_meta_does_not_wait_for_the_datasets_of_the_managers(client, monkeypatch):
+    """TripleTrail can take long over them after a start: only their own endpoint waits, and it says so."""
+    import app2.main as m
+    real, asked = m.select, []
+
+    def slow(env, q):
+        if "infrastructureManager" in q:
+            asked.append(q)
+            time.sleep(2)
+            raise m.HTTPException(502, "TripleTrail: timeout")
+        return real(env, q)
+    m._cache.clear()
+    monkeypatch.setattr(m, "select", slow)
+    monkeypatch.setattr(m, "COUNTS_RETRY", 0.1)
+    t = time.time()
+    assert client.get("/api/meta", params={"env": "prod"}).status_code == 200
+    assert time.time() - t < 1.5 and not asked
+    assert client.get("/api/manager-datasets", params={"env": "prod"}).status_code == 503
+    time.sleep(0.2)
+    monkeypatch.setattr(m, "select", real)
+    r = client.get("/api/manager-datasets", params={"env": "prod"})
+    assert (r.status_code, r.json()) == (200, {})  # and it is asked again soon after
+    m._cache.clear()
+
+
 @pytest.mark.parametrize("answer", ["slow", "503"])
 def test_meta_does_not_wait_for_the_class_counts(client, monkeypatch, answer):
     """While TripleTrail makes its indexes: the classes without counts, at once, and the counts soon after."""

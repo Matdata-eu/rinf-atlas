@@ -190,17 +190,37 @@ async function loadNoData(s: AppState, signal: AbortSignal) {
 }
 
 // ---------- what a filter on a manager leaves out (#352) ----------
+const onManager = (v: FilterValue | undefined): v is TermValue[] => Array.isArray(v) && v.length > 0 && !hasNoData(v);
+
+/** The datasets of each manager, asked for when one is chosen, again after the data changed. */
+let managers: { meta: AppState['meta']; datasets: Record<string, string[]> } | null = null;
+
 /** The managers filtered on, when the elements without a manager are not included yet, and their
  *  datasets (of those shown, when only some are). */
 function managersWithoutGap(s: AppState): { of: string; graphs: string[] } | null {
   const v = s.filters[MANAGER];
-  if (!Array.isArray(v) || !v.length || hasNoData(v)) return null;
-  const theirs = new Set(v.flatMap((im) => s.meta?.manager_datasets?.[key(im)] ?? []));
+  if (!onManager(v) || managers?.meta !== s.meta) return null;
+  const { datasets } = managers;
+  const theirs = new Set(v.flatMap((im) => datasets[key(im)] ?? []));
   const graphs = s.graphs.length ? s.graphs.filter((g) => theirs.has(g)) : [...theirs];
   return graphs.length ? { of: JSON.stringify([v, s.graphs]), graphs } : null;
 }
 
+/** Asks for the datasets of the managers until they are there: TripleTrail can still be making its indexes. */
+async function loadManagers(s: AppState, signal: AbortSignal) {
+  for (let wait = 5000; !signal.aborted && onManager(s.filters[MANAGER]) && managers?.meta !== s.meta; wait = Math.min(wait * 1.5, 30000)) {
+    try {
+      managers = { meta: s.meta, datasets: await api.managerDatasets(s.env, signal) };
+    } catch (e) {
+      if (isAbort(e)) return;
+      await new Promise((r) => { setTimeout(r, wait); });
+    }
+  }
+}
+
 async function loadGap(s: AppState, signal: AbortSignal) {
+  await loadManagers(s, signal);
+  if (signal.aborted) return;
   const m = managersWithoutGap(s);
   const before = JSON.stringify(gap);
   try {

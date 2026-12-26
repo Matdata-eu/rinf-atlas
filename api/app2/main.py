@@ -399,7 +399,6 @@ def meta(env: str):
                      "last_check": last_check(env)},
         "quality": quality_meta(env, d, ds),
         "validity": validity2.meta(env, d),
-        "manager_datasets": manager_datasets(env, {r["graph"] for r in loaded}),
     }
 
 
@@ -423,6 +422,16 @@ def manager_datasets(env: str, loaded: set[str]) -> dict[str, list[str]] | None:
                 n.setdefault(r["im"]["value"], {})[r["g"]["value"]] = int(r["n"]["value"])
         return {im: sorted(g for g, k in by.items() if k >= MANAGER_SHARE * sum(by.values())) for im, by in sorted(n.items())}
     return cached(("manager-datasets", env, frozenset(loaded)), 300, load, none_seconds=COUNTS_RETRY)
+
+
+@app.get("/api/manager-datasets")
+def manager_datasets_of(env: str):
+    """Apart from /api/meta, which the app waits for: this can take long while TripleTrail makes its indexes."""
+    _env(env)
+    found = manager_datasets(env, {r["graph"] for r in datasets_of(env) if r["kind"] == "provider" and r["status"] == "loaded"})
+    if found is None:
+        raise HTTPException(503, "TripleTrail does not answer yet")
+    return found
 
 
 def quality_meta(env: str, d: dict, ds: list[dict]) -> dict:
