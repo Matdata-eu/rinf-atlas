@@ -29,6 +29,7 @@ shape:track
         atlas:facet "trackId" ;
         rdfs:label "Identification of track" ;
         atlas:kind "text" ;
+        atlas:identifier true ;
         sh:order 10 ;
     ] ;
     sh:property [  # RINF 1.1.1.0.0.2, 8981 instances in data
@@ -622,6 +623,7 @@ shape:track
         atlas:facet "sidingId" ;
         rdfs:label "Identification of siding" ;
         atlas:kind "text" ;
+        atlas:identifier true ;
         sh:order 780 ;
     ] ;
     sh:property [  # RINF 1.2.2.0.2.1, 3437 instances in data
