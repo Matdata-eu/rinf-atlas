@@ -177,6 +177,14 @@ def test_a_route_goes_on_across_a_border(client):
     assert _route(client, "N6", "N2").json()["length_km"] == 9.0
 
 
+def test_a_route_to_the_same_point(client):
+    """rinf-atlas#353: not an empty profile, also when the end is the same border point in the other country."""
+    for b, says in (("A", "the same operational point"), ("N5", "the same border point")):
+        r = _route(client, "A", b)
+        assert r.status_code == 404 and says in r.json()["detail"], r.text
+    assert _route(client, "A", "A", via=["http://ex/C"]).status_code == 200  # there and back
+
+
 def test_a_border_is_joined_by_its_code_only(client):
     # N4 has B's code, which is not an EU one; N3's EU code is nobody else's
     r = _route(client, "A", "N4")
