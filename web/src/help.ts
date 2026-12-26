@@ -40,6 +40,8 @@ export function openHelp() {
         section('Filters',  false,
           [b('Classes'), ': tick the kinds of infrastructure to show. The number is how many match the current filters.'],
           ['The filter button next to a class opens filters on that class’s own properties.'],
+          ['Such a filter narrows its own class only. To find sections of line by a property of their tracks, such as the speed, tick ', b('Section Of Line'),
+            ' and choose ', b('Apply to Section Of Line'), ' under the filter: it keeps the sections with at least one matching track.'],
           [b('Filters for every class'), ' (country, infrastructure manager…) apply to everything. Values with 0 matches are greyed out.'],
           [b('Show'), ' under the search is ', b('Valid today'), ': the map, counts, results, routes, exports and vehicle check leave out what is not valid yet or no longer valid. Pick another option to see it.'],
           ['Active filters appear as chips at the top; click a chip’s × to remove it.'],
