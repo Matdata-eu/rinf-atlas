@@ -271,6 +271,7 @@ function renderClasses() {
       r.btn.setAttribute('aria-expanded', String(open));
       r.btn.classList.toggle('active', active > 0);
       r.badge.textContent = active ? String(active) : '';
+      r.btn.setAttribute('aria-label', `Filters for ${c.label}${active ? `, ${active} active` : ''}`);
     }
     return r.li;
   });

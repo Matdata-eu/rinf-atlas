@@ -112,6 +112,24 @@ const SCREENS: [string, string, (page: Page) => Promise<unknown>][] = [
     await page.keyboard.press('Enter');
     await expect(page.getByRole('group', { name: /^Strip of Line .*Download the strip as CSV/ })).toBeVisible();
   }],
+  ['a filter without effect', 'c=section-of-line&f=running-track/maximumPermittedSpeed:130..', async (page) => {
+    await expect(page.locator('#chip-notes .reach-note')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Filters for Running track, 1 active' })).toBeVisible();
+  }],
+  ['a route across a border on a phone', '', async (page) => {
+    // the sample has one country: the first point of the route gets another country's name here
+    const [line] = await (await page.request.get('/api/lines?env=prod&q=Luxembourg')).json();
+    const { points } = await (await page.request.post('/api/profile', { data: { env: 'prod', line: line.line } })).json();
+    await page.route('**/api/profile', async (route) => {
+      const r = await route.fetch();
+      const d = await r.json();
+      d.points[0].same_as = { iri: 'http://ex/other', label: 'Grens', period: null };
+      await route.fulfill({ response: r, json: d });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/#env=prod&lp=route,${points[0].iri},${points[points.length - 1].iri}`);
+    await expect(page.locator('.op-name').first()).toBeVisible();
+  }],
 ];
 for (const scheme of ['light', 'dark'] as const) {
   for (const [name, hash, go] of SCREENS) {
