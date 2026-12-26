@@ -32,6 +32,11 @@ They also gained five rules and many terms that `atlas.shared_rules` does not kn
 
    A "None" of the vehicle is no system: it no longer makes the class B rule compatible everywhere.
 
+   Level NTC with only "None" contradicts itself, as NTC means a national system. The rules choose
+   "asks for none" for it on purpose (`docs/rules.md` in `v1.2.0`), and Atlas follows them. No track
+   valid today on PROD states both (26 December 2026). If one appears, the question belongs in the
+   rules repository.
+
 ## Consequences
 
 Measured on all of PROD with a prototype, sections of line valid today. The prototype has every change
