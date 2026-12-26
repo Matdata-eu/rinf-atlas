@@ -9,6 +9,9 @@ export const test = base.extend<{ errors: string[]; tour: boolean }>({
   page: async ({ page, tour }, use) => {
     if (!tour) await page.addInitScript(() => { try { localStorage.setItem('atlas-tour', '9999-12-31'); } catch { /* */ } });
     await use(page);
+    // The app can still be asking when a test is done: its answers are then of no use, and a route
+    // that waits for one would fail the test ("Response has been disposed").
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   },
   errors: async ({ page }, use) => {
     const errors: string[] = [];
