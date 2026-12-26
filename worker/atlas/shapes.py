@@ -675,9 +675,7 @@ def _select_by(r: _Reader, node, names: set[str], what: str) -> dict | None:
     out = {"field": r.lit(sel, ATLAS + "name"), "characteristic": r.lit(sel, ATLAS + "characteristic"),
            # atlas:speedFacet: the track's highest value of these facets caps the vehicle's value (a
            # train never runs faster than the track allows)
-           "cap_facets": sorted(o.value for o in r.objs(sel, ATLAS + "speedFacet") if isinstance(o, ox.Literal)),
-           # atlas:unknownValue: values of the field that say nothing (a speed of 0)
-           "unknown": sorted((_term(o) for o in r.objs(sel, ATLAS + "unknownValue")), key=str)}
+           "cap_facets": sorted(o.value for o in r.objs(sel, ATLAS + "speedFacet") if isinstance(o, ox.Literal))}
     if out["field"] not in names or not out["characteristic"]:
         raise ShapeError(f"{what}: atlas:selectBy needs an atlas:name of a field and an atlas:characteristic")
     return out
