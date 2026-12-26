@@ -31,7 +31,11 @@ let run = 0;                                // a newer lookup makes older ones s
 // page, so this one stays.
 const said = h('p', { class: 'sr-only', role: 'status', id: 'eratv-said' });
 
-const rerender = () => { ctxRef?.rerender(); said.textContent = msg?.text ?? ''; };
+const rerender = () => {
+  ctxRef?.rerender();
+  const text = msg?.text ?? '';
+  if (said.textContent !== text) said.textContent = text; // the same text again would be read out again
+};
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function init() {
