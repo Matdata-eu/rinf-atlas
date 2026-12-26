@@ -44,6 +44,42 @@ test('the datasets dialog shows cards without horizontal scrolling on a phone', 
   expect(await scroll.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
+test('the credits and the scale of the map stay above the collapsed sheet', async ({ page, errors: _ }) => {
+  await openApp(page);
+  const top = (await page.locator('#side').boundingBox())!.y;
+  for (const c of ['.maplibregl-ctrl-attrib', '.maplibregl-ctrl-scale']) {
+    const b = (await page.locator(c).boundingBox())!;
+    expect(b.y + b.height, c).toBeLessThanOrEqual(top);
+  }
+});
+
+test('small buttons are at least 24 px on a touch screen, and do not overlap', async ({ page, errors: _ }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/site/privacy.status', (r) => r.fulfill({ contentType: 'text/plain', body: 'yes' }));
+  await openApp(page);
+  await page.locator('#sheet-toggle').click();
+  const line = page.locator('.class-row').filter({ hasText: 'Running track' });
+  await expect(line.locator('.zoom-hint')).toBeVisible();
+  const side = page.locator('#side');
+  await line.locator('.filter-btn').click();
+  await side.getByRole('button', { name: 'Gradient profile', exact: true }).click(); // more than ten values
+  const targets = [line.locator('.zoom-hint'), line.locator('.filter-btn'), side.locator('.facet-paint').first(),
+    side.getByRole('button', { name: /^Show \d+ more$/ }).first(), page.locator('.status-btn'),
+    page.locator('.maplibregl-ctrl-attrib a').filter({ hasText: 'OpenStreetMap' }), page.locator('.maplibregl-ctrl-attrib a').filter({ hasText: 'Privacy' })];
+  const boxes = [];
+  for (const t of targets) {
+    await t.scrollIntoViewIfNeeded();
+    const b = (await t.boundingBox())!;
+    expect(b.width, String(t)).toBeGreaterThanOrEqual(24);
+    expect(b.height, String(t)).toBeGreaterThanOrEqual(24);
+    boxes.push(b);
+  }
+  const [eye, funnel] = await Promise.all(targets.slice(0, 2).map((t) => t.boundingBox()));
+  expect(eye!.x + eye!.width).toBeLessThanOrEqual(funnel!.x);
+  const [osm, privacy] = boxes.slice(-2).sort((a, b) => a.x - b.x);
+  expect(osm.x + osm.width).toBeLessThanOrEqual(privacy.x);
+});
+
 test('a result opens its details on a phone', async ({ page, errors: _ }) => {
   await openApp(page, 'q=Bettembourg-Voyageurs&side=results');
   await page.locator('#sheet-toggle').click();

@@ -579,7 +579,8 @@ a.btn { color: inherit; text-decoration: none; } /* links that act as buttons lo
   .detail {
     position: absolute; inset: 0; z-index: 8; border-left: 0;
   }
-  .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: var(--sheet-h); }
+  /* .map-wrap: MapLibre's own rule comes later in the bundle */
+  .map-wrap .maplibregl-ctrl-bottom-left, .map-wrap .maplibregl-ctrl-bottom-right { bottom: var(--sheet-h); }
   .map-msg { bottom: calc(var(--sheet-h) + 36px); width: max-content; }
 }
 
@@ -971,7 +972,7 @@ details.compat-disclaimer[open] summary { margin-bottom: 4px; }
 .vehicle-panel-body .compat-intro { margin-top: 0; }
 
 @media (max-width: 760px) {
-  .compat-legend { bottom: calc(var(--sheet-h) + 10px); right: 8px; width: 220px; }
+  .compat-legend { bottom: calc(var(--sheet-h) + 42px); right: 8px; width: 220px; } /* above the credits of the map */
   body.vehicle-open .side { display: none; }
   body.vehicle-open .compat-legend { display: none; }
   .vehicle-panel {
@@ -1333,4 +1334,13 @@ body.profile-open .compat-legend { bottom: calc(var(--profile-h) + 32px); }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; }
   .loading-text { animation: none; }
+}
+
+/* ---------- touch screens ---------- */
+/* Small targets get 24 by 24 px at least (WCAG 2.2, 2.5.8). The icons keep their size. */
+@media (pointer: coarse) {
+  .filter-btn, .zoom-hint, .facet-paint, .status-btn { min-width: 24px; min-height: 24px; align-items: center; justify-content: center; }
+  .facet-body > .link { min-height: 24px; }
+  /* As padding of inline text: the bar in the corner of the map stays as low as it is. */
+  .map-wrap .maplibregl-ctrl-attrib a { padding: 6px 2px; }
 }
