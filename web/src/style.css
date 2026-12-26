@@ -325,6 +325,7 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   padding: 4px 6px; margin: 0 -6px; border-radius: 6px; cursor: pointer;
 }
 .terms .check { grid-template-columns: auto 1fr auto; }
+.term-nodata .lbl { font-style: italic; }
 .check:hover { background: var(--surface-2); }
 .check.zero { color: var(--muted); }
 .check input { margin: 0; accent-color: var(--accent); }

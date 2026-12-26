@@ -629,6 +629,7 @@ export const api = {
     const { facets: _facets, bbox: _bbox, ...rest } = st;
     return post<Scorecard>('/scorecard', { ...rest, view }, signal);
   },
+  countNoData: (st: QueryState, key: string, signal?: AbortSignal) => tt.countNoData(st, key, signal),
   search: (st: QueryState, limit: number, offset: number, signal?: AbortSignal) => tt.search(st, limit, offset, signal),
   /** Legend of the map coloured by facet `key` (palette slots or classes, counts for the state). */
   theme: (st: QueryState, key: string, signal?: AbortSignal) => tt.theme(st, key, signal),

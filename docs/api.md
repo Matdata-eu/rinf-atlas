@@ -43,6 +43,12 @@ those with a matching track, and the facet counts count a section once per value
 of its tracks (the same roll-up as in map colouring and the vehicle check; a
 `class/key` filter stays on its class).
 
+The value `"__nodata__"` in the list of a terms filter stands for the elements
+that RINF gives no value for ("Not given in RINF" in the web app). Next to other
+values it is one more alternative: `"infrastructureManager": ["<INFRABEL>",
+"__nodata__"]` gives the elements of Infrabel and those without a manager. On
+TripleTrail's map API it is `{key}.missing=true`.
+
 Facet keys are the local names of the shape's `sh:path`, joined with `.` for
 sequence paths (`etcs.etcsLevelType` = `era:etcs/era:etcsLevelType`). Terms
 values are IRIs or plain strings, boolean values are JSON booleans, range

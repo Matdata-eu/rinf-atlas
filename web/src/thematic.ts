@@ -11,11 +11,10 @@ import { api, isAbort, MIXED, type FacetMeta, type RangeBin, type RangeTheme, ty
 import { changed, debounce, fmt, h, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
 import { checkColour, checkLabel, viewFacets } from './checks';
 import { isDark, onThemeChange } from './theme';
-import { NotComputed } from './tt';
+import { NODATA, NotComputed } from './tt';
 
 type Expr = ExpressionSpecification;
 
-export const NODATA = '__nodata__';
 export const OTHER = '__other__';
 export const FADED = '__faded__';
 

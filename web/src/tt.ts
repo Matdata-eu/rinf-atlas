@@ -6,6 +6,8 @@
 // Query state -> TripleTrail parameters:
 //   classes            collection=…, repeated (every class when none is selected)
 //   filter `key`       {key}=v (a facet of every class), `class/key` -> {class}.{key}=v
+//   `__nodata__`       {key}.missing=true: the elements that RINF gives no value for, next to those
+//                      with one of the filter's other values
 //   range filter       {key}.min= / {key}.max=
 //   validity           validity.missing=true (valid today: only the others have a value), validity=…
 //   graphs, q, bbox    graph=… repeated, q=, bbox=w,s,e,n
@@ -18,6 +20,8 @@ import type {
   FacetMeta, FacetResult, FacetsResponse, FilterValue, Meta, QueryState, RangeBin, SearchResponse, TermCount, TermValue, Theme,
 } from './api';
 
+/** "Not given in RINF" as a value of a terms filter, and "No data" in the colour legend (link parameters `f`, `colh`). */
+export const NODATA = '__nodata__';
 const SH = 'http://www.w3.org/ns/shacl#';
 /** The `quality` facet: TripleTrail names severities, the app uses the SHACL IRIs. */
 const QA_IN: Record<string, string> = { violation: `${SH}Violation`, warning: `${SH}Warning`, info: `${SH}Info` };
@@ -93,7 +97,7 @@ export function params(st: QueryState, opts: { bbox?: boolean; tiles?: boolean }
     // A shared facet (country, infrastructureManager) keeps its plain key: TripleTrail's tiles
     // apply it to each collection that has it since 0.3.4 (tripletrail#733), as its lists do.
     const tk = ttKey(k);
-    if (Array.isArray(f)) for (const v of f) p.append(tk, termOut(k, v));
+    if (Array.isArray(f)) for (const v of f) v === NODATA ? p.set(`${tk}.missing`, 'true') : p.append(tk, termOut(k, v));
     else {
       if (f.min != null) p.set(`${tk}.min`, String(f.min));
       if (f.max != null) p.set(`${tk}.max`, String(f.max));
@@ -200,6 +204,11 @@ export async function extent(st: QueryState, signal?: AbortSignal): Promise<{ bb
   p.set('limit', '0');
   const r = await get<TTFeatures>(st.env, '/tiles/features', p, signal);
   return { bbox: r.bbox };
+}
+
+/** How many elements of the query state, without its own filter on `key`, RINF gives no value of it for. */
+export async function countNoData(st: QueryState, key: string, signal?: AbortSignal): Promise<number> {
+  return countWith({ ...st, filters: { ...st.filters, [key]: [NODATA] } }, {}, signal);
 }
 
 /** Low-zoom tiles number their features; this gives the IRI back. */
@@ -391,8 +400,10 @@ export function gisUrls(st: QueryState, queryables: Set<string> | null): TTGis {
     const id = cqlIdent(key);
     if (Array.isArray(f)) {
       if (!f.length) continue;
-      const vals = f.map((v) => (typeof v === 'boolean' ? String(v) : typeof v === 'number' ? String(v) : cqlString(termOut(k, v))));
-      parts.push(vals.length === 1 ? `${id} = ${vals[0]}` : `${id} IN (${vals.join(', ')})`);
+      const none = f.includes(NODATA) ? `${id} IS NULL` : null;
+      const vals = f.filter((v) => v !== NODATA).map((v) => (typeof v === 'boolean' ? String(v) : typeof v === 'number' ? String(v) : cqlString(termOut(k, v))));
+      const given = !vals.length ? null : vals.length === 1 ? `${id} = ${vals[0]}` : `${id} IN (${vals.join(', ')})`;
+      parts.push(none && given ? `(${given} OR ${none})` : (given ?? none)!);
     } else {
       if (f.min != null) parts.push(`${id} >= ${f.min}`);
       if (f.max != null) parts.push(`${id} <= ${f.max}`);
