@@ -168,8 +168,13 @@ test('sections of line take the colour of their tracks', async ({ page, errors: 
   expect((await r.body()).includes(Buffer.from('value'))).toBeTruthy();
   // A terms facet: the parts' shared value, "mixed" when they differ (TripleTrail's `__mixed__`).
   await openApp(page, 'c=section-of-line,running-track&col=running-track/trackDirection');
-  await expect(page.locator('#legend .lg-note').first()).toContainText('“Mixed” when they differ');
+  await expect(page.locator('#legend .lg-note').first()).toHaveText('Section Of Line: the value its running track parts share; “Mixed” when they differ, or when one of them has several values.');
   await expect(page.locator('#legend .lg-row[data-key="__mixed__"] .lbl')).toHaveText('Mixed (several values)');
+  // A property with several values per track: the sections are "mixed" while their tracks don't differ (#351).
+  await page.goto('about:blank');
+  await openApp(page, 'c=section-of-line,running-track&col=running-track/lineCategory');
+  await expect(page.locator('#legend .lg-note').first()).toContainText('or when one of them has several values');
+  await expect(page.locator('#legend .lg-row[data-key="__mixed__"]')).toBeVisible();
 });
 
 test('the data quality halo reads each feature\'s quality from the tiles', async ({ page, errors: _ }) => {
