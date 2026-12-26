@@ -215,16 +215,21 @@ def reverse_steps(steps: list[Step]) -> list[Step]:
     return out
 
 
-def route(edges: list[Edge], waypoints: list[str]) -> list[Step] | None:
-    """Shortest sequence of sections through the given operational points, or None."""
+def route(edges: list[Edge], waypoints: list[str], joins: list[Edge] = ()) -> list[Step] | None:
+    """Shortest sequence of sections through the given operational points, or None. `joins` are edges
+    without length between two operational points that are the same place, such as the border point of
+    two countries: used only where the sections alone don't connect, so they never change a route
+    that exists without them."""
     adj = _adjacency(edges)
+    joined = None
     steps: list[Step] = []
     for src, dst in zip(waypoints, waypoints[1:], strict=False):
         if src == dst:
             continue
-        if src not in adj or dst not in adj:
-            return None
-        _, prev = _dijkstra(adj, src, dst)
+        prev = _dijkstra(adj, src, dst)[1] if src in adj and dst in adj else {}
+        if dst not in prev and joins:
+            joined = joined or _adjacency([*edges, *joins])
+            prev = _dijkstra(joined, src, dst)[1]
         if dst not in prev:
             return None
         steps += _path(prev, src, dst)

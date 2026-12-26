@@ -377,7 +377,9 @@ export interface ProfileSection {
   cells: Record<string, ProfileCell>;
   tracks: ProfileTrack[];
 }
-export interface ProfilePoint { iri: string | null; id: string | number | null; label: string | null; period?: Period | null; km: number; lon: number | null; lat: number | null }
+export interface ProfilePoint { iri: string | null; id: string | number | null; label: string | null; period?: Period | null; km: number; lon: number | null; lat: number | null;
+  /** At a border: the other country's border point, which is the same place. */
+  same_as?: { iri: string; label: string | null; period?: Period | null } }
 export interface ProfileResponse {
   env: string; mode: 'line' | 'sections' | 'route';
   line: { id: string; graph_iri: string | null; provider: string | null; alternatives: { graph_iri: string; provider: string | null; sections: number }[] } | null;

@@ -112,7 +112,12 @@ groups are chained to the nearest end, and the section after each break gets
 operational points. The sequence runs the way most of its sections are
 recorded (start to end, normally the line's kilometres); `reverse` flips it.
 A route is the shortest path by length over every section of the
-environment. Lengths are `lengthOfSectionOfLine`, else the geometry's length
+environment. Where the sections alone don't connect, it goes on across a border:
+the border points that two infrastructure managers each publish count as one
+place when they have the same `era:referenceBorderPoint`, or the same EU code
+(`EU00090`) as UOPID. They are never joined by name or distance. Such a point
+has `same_as: {iri, label, period}`, the other manager's border point, and the
+kilometres go on over it. Without a route the answer is `404`. Lengths are `lengthOfSectionOfLine`, else the geometry's length
 (`length_estimated: true`).
 
 Parameters are read from the section itself and from every track (running
