@@ -101,8 +101,11 @@ function render(reset: boolean) {
 
 /** Tells screen readers what a search found, once: the results can be in the tab that is not open. */
 let saidFor = '';
+let saidNone = false;
 function announce(q: string) {
-  if (q === saidFor && total) return;
+  const news = q !== saidFor || (!total && !saidNone); // not on every move of the map
+  saidNone = !total;
+  if (!news) return;
   saidFor = q;
   said.textContent = total ? `${fmt.format(total)} result${total === 1 ? '' : 's'}${q ? ` for “${q}”` : ''}`
     : [...none.querySelectorAll('p')].map((p) => p.textContent).join(' ');

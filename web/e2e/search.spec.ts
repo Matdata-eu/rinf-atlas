@@ -112,6 +112,12 @@ test('a result opens its details, which close again', async ({ page, errors: _ }
   await copy.click();
   await expect(detail.getByRole('button', { name: 'IRI copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await detail.locator('a.iri').getAttribute('href'));
+  // Its code in RINF is the first of its properties, with a copy button of its own.
+  const id = detail.locator('.detail-body tr').first();
+  await expect(id.locator('th')).toHaveText('Unique OP ID');
+  await id.getByRole('button', { name: 'Copy Unique OP ID' }).click();
+  await expect(id.getByRole('button', { name: 'Unique OP ID copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await id.locator('.id-value span').innerText());
   // The properties tab lists the feature's values.
   await expect(detail.locator('.detail-body')).not.toBeEmpty();
 

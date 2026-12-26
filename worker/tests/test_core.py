@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 import tripletrail as ox
 from atlas import mirror
+from atlas.defs import defs
 from atlas.era import Published
 from atlas.ingest import fingerprint as _fingerprint
 from atlas.mirror import skolemize
@@ -228,3 +229,11 @@ def test_environment_datasets(monkeypatch, tmp_path):
     s = config.settings()
     assert (s.dataset("prod"), s.dataset("uat")) == ("rinf-prod", "rinf-uat")
     config.settings.cache_clear()
+
+
+def test_the_codes_that_identify_an_element():
+    """atlas:identifier (rinf-atlas#282): the detail panel shows these first; only they are marked in the defs."""
+    marked = {(f["class"], f["key"]) for f in defs(load_shapes(SHAPES))["facets"] if f.get("identifier")}
+    assert marked == {("operational-point", "uopid"), ("running-track", "trackId"), ("track", "trackId"),
+                      ("track", "sidingId"), ("siding", "sidingId"), ("platform-edge", "platformId"),
+                      ("tunnel", "tunnelIdentification"), ("primary-location", "primaryLocationCode")}

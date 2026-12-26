@@ -532,6 +532,9 @@ def profile(req: ProfileRequest):
             if s.edge.key.startswith("border:"):
                 same_place |= {s.start: s.end, s.end: s.start}
         steps = [s for s in steps if not s.edge.key.startswith("border:")]
+        if not steps:
+            raise HTTPException(404, "start and end are the same operational point" if req.from_ == req.to
+                                else "start and end are the same border point, as two countries have it")
         rows = sections(env, d, [s.edge.key for s in steps], extra)
         mode = "route"
     else:

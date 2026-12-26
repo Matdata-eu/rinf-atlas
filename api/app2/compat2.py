@@ -52,6 +52,9 @@ OK, UNKNOWN, FAIL = cx.OK, cx.UNKNOWN, cx.FAIL
 # infrastructure manager can accept on request). Between unknown and not compatible: RANK orders
 # the results, worst last; the 1.x values above keep their numbers.
 CONDITIONS = 3
+# The track does not ask for this system (atlas:trackNoneValue, class B "None"): the result of the check
+# alone, which says nothing about the other systems of its atlas:anyOf group. `alternatives` settles it.
+NOT_ASKED = 4
 RANK = {OK: 0, UNKNOWN: 1, CONDITIONS: 2, FAIL: 3}
 STATUS = {**cx.STATUS, CONDITIONS: "orange"}
 RESULT = {**cx.RESULT, CONDITIONS: "conditions"}
@@ -608,6 +611,10 @@ class PyCheck:
     # and derogable ones are compatible with conditions (effective)
     category: str = "technical"
     derogable: bool = False
+    # atlas:trackNoneValue: whether a track only says that it has no such system, and whether the
+    # vehicle has a value for the systems that decide then (its ETCS level)
+    asks_none: Callable[[Feat], bool] | None = None
+    others_known: bool = True
 
 
 def _pooled(x: Feat, keys: list[str], fallback: set[str], track: bool) -> list:
@@ -920,8 +927,7 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
         return check(numeric, head=False)
     vals_ = cx._terms(v, key, r["kind"])
     # a vehicle value that stands for another one (atlas:valueAlias, e.g. ERATV's axle counters)
-    al = r.get("aliases") or {}
-    vals_ = vals_ + [al[y] for y in vals_ if isinstance(y, str) and y in al and al[y] not in vals_]
+    vals_ = list(dict.fromkeys(vals_ + [z for y in vals_ for z in cx.stands_for(r, y)]))
     # a vehicle value that also fits other track values (atlas:alsoFits, e.g. gauging GA: GB and GC)
     vals_ = cx.also_fits(r, vals_)
     if r.get("options"):
@@ -939,6 +945,8 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
     if wv and wv in vals_:
         own_vals = [y for y in vals_ if y != wv]
         vals_ = own_vals + [y for y in r.get("without_matches") or [] if y not in own_vals]
+    if r.get("track_none_values"):
+        return _with_track_none(check, r, vals_, by_key, profile)
     if c == "in":
         return check(lambda vals, x: OK if _within(vals, vals_) else FAIL)
     if all(isinstance(y, str) for y in vals_):
@@ -946,6 +954,50 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
         return check(lambda vals, x: OK if _strs(vals) & want else FAIL)
     want_k = {_key(y) for y in vals_}
     return check(lambda vals, x: OK if any(not isinstance(y, dict) and _key(y) in want_k for y in vals) else FAIL)
+
+
+def _with_track_none(check: Callable, r: dict, picked: list, by_key: dict, profile: dict) -> PyCheck:
+    """A rule with atlas:trackNoneValue (class B train protection). A track with a real system is
+    compared on it. One that only says "None" does not ask for this system: compatible when it asks
+    for no other system of the atlas:anyOf group either (its ETCS level is one a vehicle without ETCS
+    runs on), else up to the other systems' rules (NOT_ASKED)."""
+    none = set(r["track_none_values"])
+    want = {y for y in picked if y not in none}
+    others = [x for x in by_key.values() if x["key"] != r["key"] and x.get("without_matches")
+              and r.get("any_of") and x.get("any_of") == r["any_of"]]
+
+    def values(rule: dict, x: Feat) -> set[str]:
+        vals = _pooled(x, rule["facets"], set(rule.get("section_facets") or []), r["applies_to"] == "track")
+        return _strs(vals + _implied_of(rule, x.facets)) - _strs(rule.get("unknown_values") or [])
+
+    def asks_none(x: Feat) -> bool:
+        own = values(r, x)
+        return bool(own) and own <= none
+
+    def nothing_else(x: Feat) -> bool:
+        return all((vs := values(o, x)) and vs <= set(o["without_matches"]) for o in others)
+
+    def compare(vals: list, x: Feat) -> int:
+        real = _strs(vals) - none
+        if real:
+            return OK if real & want else FAIL
+        return OK if nothing_else(x) else NOT_ASKED
+
+    known = all(not cx.is_empty(profile.get(o["key"])) for o in others)
+    ask = " and ".join(o["label"] for o in others if cx.is_empty(profile.get(o["key"])))
+
+    def why(x: Feat) -> str | None:
+        if not asks_none(x):
+            return None
+        more = "" if known or nothing_else(x) else f". Whether it asks for another system is unknown: fill in {ask}"
+        return r["track_none_reason"] + more
+    return replace(check(compare), note=why, asks_none=asks_none, others_known=known)
+
+
+def settled(c: PyCheck, res: int) -> int:
+    """A check's own result as shown: a system the track does not ask for is fine, unless the
+    vehicle has no value for the system that decides then."""
+    return res if res != NOT_ASKED else OK if c.others_known else UNKNOWN
 
 
 def effective(c: PyCheck, raw: int) -> int:
@@ -970,10 +1022,12 @@ def alternatives(checks: list[PyCheck], results: list[int]) -> dict[str, tuple[i
     """Per atlas:anyOf group the best result of its alternatives and the check that gave it (e.g.
     ETCS or class B train protection: a track with either system the vehicle has passes). An
     alternative is the checks with the same atlas:allOf key (e.g. the ETCS level and the ETCS
-    system compatibility) and counts as the worst of them: that check is the one returned."""
+    system compatibility) and counts as the worst of them: that check is the one returned.
+    A system the track does not ask for (NOT_ASKED) is no alternative: the others decide, and the
+    group is at best unknown when the vehicle has no value for them."""
     branch: dict[tuple[str, str], tuple[int, str]] = {}
     for c, res in zip(checks, results):
-        if c.any_of:
+        if c.any_of and res != NOT_ASKED:
             k = (c.any_of, c.all_of or c.key)
             if k not in branch or RANK[res] > RANK[branch[k][0]]:
                 branch[k] = (res, c.key)
@@ -981,13 +1035,18 @@ def alternatives(checks: list[PyCheck], results: list[int]) -> dict[str, tuple[i
     for (g, _), (res, key) in branch.items():
         if g not in best or RANK[res] < RANK[best[g][0]]:
             best[g] = (res, key)
+    for c, res in zip(checks, results):
+        if c.any_of and res == NOT_ASKED:
+            own = settled(c, res)
+            if c.any_of not in best or not c.others_known and RANK[own] > RANK[best[c.any_of][0]]:
+                best[c.any_of] = (own, c.key)
     return best
 
 
 def combined(checks: list[PyCheck], results: list[int]) -> int:
     """The worst of the effective results, each atlas:anyOf group counting as its best check."""
     best = alternatives(checks, results)
-    return _worst(best[c.any_of][0] if c.any_of else res for c, res in zip(checks, results))
+    return _worst(best[c.any_of][0] if c.any_of else settled(c, res) for c, res in zip(checks, results))
 
 
 def result_of(checks: list[PyCheck], x: Feat) -> int:
@@ -1170,7 +1229,7 @@ def _counts(idx: Index, cdef: dict, r: dict) -> tuple[list[dict], int]:
 
 RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatype", "unit", "facets", "applies_to",
                "when_missing", "none_value", "none_from", "missing_reason", "without_value", "without_label",
-               "without_matches", "term_values", "path_factor", "implied", "options", "record", "record_filter",
+               "without_matches", "track_none_values", "track_none_reason", "term_values", "path_factor", "implied", "options", "record", "record_filter",
                "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of",
                "aliases", "also_fits", "all_of", "unknown_values", "check", "category", "derogable",
                "technical_unless", "not_applicable_when", "not_applicable_reason", "estimate_without", "estimate_note")
@@ -1235,6 +1294,8 @@ def _rules(env: str, idx: Index) -> dict:
                      if x not in seen and x not in (r.get("aliases") or {})]
             # values that say nothing (atlas:unknownValue) are no choice for a vehicle
             uv = {_key(y) for y in r.get("unknown_values") or []}
+            # "None" can be in several code lists: one of them is enough to choose from
+            uv |= {_key(y) for y in (r.get("track_none_values") or [])[1:]}
             vals = [x for x in vals if _key(x["value"]) not in uv]
             item["values"] = vals
             iris |= {x["value"] for x in vals if isinstance(x["value"], str)}
@@ -1242,7 +1303,8 @@ def _rules(env: str, idx: Index) -> dict:
     labels = p2.labels(env, iris | {r["none_value"] for r in cdef["rules"] if r.get("none_value")}
                        | {x for r in cdef["rules"] for x in (r.get("without_matches") or [])
                           + [y for y in r.get("unknown_values") or [] if isinstance(y, str)]}
-                       | {x for r in cdef["rules"] for kv in (r.get("aliases") or {}).items() for x in kv}
+                       | {x for r in cdef["rules"] for a in r.get("aliases") or {} for x in [a, *cx.stands_for(r, a)]}
+                       | {x for r in cdef["rules"] for x in r.get("track_none_values") or []}
                        | {x for r in cdef["rules"] for a, bs in (r.get("also_fits") or {}).items() for x in [a, *bs]})
     class_labels = {c["class"]: c["label"] for c in d["classes"]}
     by_key = {r["key"]: r for r in cdef["rules"]}
@@ -1363,7 +1425,8 @@ def compatibility_explain(req: cx.ExplainRequest):
         runs = [c.run(x) for c in cs]
         effs = [effective(c, raw) for c, (raw, _) in zip(cs, runs)]
         best = alternatives(cs, effs)
-        for c, (raw, other), eff in zip(cs, runs, effs):
+        by_check = {c.key: c for c in cs}
+        for c, (raw, other), eff in zip(cs, runs, [settled(c, e) for c, e in zip(cs, effs)]):
             rule = rules[c.key]
             vals = other if other is not None else facet_values(x, rule, rule["facets"])
             alt = best.get(c.any_of) if c.any_of else None
@@ -1374,7 +1437,9 @@ def compatibility_explain(req: cx.ExplainRequest):
                 # another system of the vehicle does it (e.g. class B where it has no ETCS level)
                 item["result"], item["own_result"], item["alternative"] = RESULT[alt[0]], RESULT[eff], alt[1]
                 al = rules[alt[1]].get("label") or alt[1]
-                item["note"] = (f"Not needed: compatible through {al}" if alt[0] == OK
+                none = by_check[alt[1]].asks_none
+                item["note"] = ("Not needed: the track asks for no train protection" if alt[0] == OK and none and none(x)
+                                else f"Not needed: compatible through {al}" if alt[0] == OK
                                 else f"Not compatible on its own; {al} is unknown")
             elif not vals and nr and rule.get("missing_reason") and not facet_values(x, nr, nr["facets"]):
                 item["note"] = rule["missing_reason"]

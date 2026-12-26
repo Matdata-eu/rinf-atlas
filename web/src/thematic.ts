@@ -12,11 +12,10 @@ import { changed, debounce, fmt, h, queryState, store, toggleAllZoom, unitLabel,
 import { askAgain, stopAsking } from './ask-again';
 import { checkColour, checkLabel, viewFacets } from './checks';
 import { isDark, onThemeChange } from './theme';
-import { NotComputed } from './tt';
+import { NODATA, NotComputed } from './tt';
 
 type Expr = ExpressionSpecification;
 
-export const NODATA = '__nodata__';
 export const OTHER = '__other__';
 export const FADED = '__faded__';
 

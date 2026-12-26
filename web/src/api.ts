@@ -329,6 +329,8 @@ export interface Feature {
   label: string;
   classes: string[];
   graph_iri: string;
+  /** The codes that identify it in RINF (UOPID, track ID), in the order of the shapes; absent from an API before 2.6. */
+  identifiers?: { key: string; label: string; values: TermValue[] }[];
   facets: Record<string, { value: TermValue; label?: string }[]>;
   /** Facet label per key, including keys that are not filters (link facets). */
   facet_labels?: Record<string, string>;
@@ -450,6 +452,9 @@ export interface CompatRule {
   without_label?: string | null;
   /** The track values a vehicle without the system runs on (e.g. no ETCS, level 0, NTC). */
   without_matches?: string[];
+  /** Track values that say the track has no such system (e.g. class B "None"): it does not ask for it. */
+  track_none_values?: string[];
+  track_none_reason?: string | null;
   /** A track whose facet has the value `when` counts as having `value` (e.g. ETCS not applicable: level N). */
   implied?: { facet: string; when: string; value: string }[];
   /** A numeric rule on a facet of concepts: the number each concept stands for (e.g. axle load per line category). */
@@ -624,11 +629,14 @@ export const api = {
   /** Absolute tile URL of a proxied layer (MapLibre needs absolute URLs in workers). */
   layerTilesUrl: (id: string) => `${new URL(BASE, location.href).href.replace(/\/$/, '')}/layers/${encodeURIComponent(id)}/{z}/{x}/{y}`,
   meta: (env: string) => request<Meta>(`/meta?${qs({ env })}`).then((m) => { tt.setMeta(env, m); return m; }),
+  /** The datasets of each infrastructure manager (IRI): those with at least a tenth of the elements naming it. */
+  managerDatasets: (env: string, signal?: AbortSignal) => request<Record<string, string[]>>(`/manager-datasets?${qs({ env })}`, { signal }),
   facets: (st: QueryState, signal?: AbortSignal) => tt.facets(st, signal),
   scorecard: (st: QueryState, view: string, signal?: AbortSignal) => {
     const { facets: _facets, bbox: _bbox, ...rest } = st;
     return post<Scorecard>('/scorecard', { ...rest, view }, signal);
   },
+  countNoData: (st: QueryState, key: string, signal?: AbortSignal) => tt.countNoData(st, key, signal),
   search: (st: QueryState, limit: number, offset: number, signal?: AbortSignal) => tt.search(st, limit, offset, signal),
   /** Legend of the map coloured by facet `key` (palette slots or classes, counts for the state). */
   theme: (st: QueryState, key: string, signal?: AbortSignal) => tt.theme(st, key, signal),

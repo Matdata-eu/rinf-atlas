@@ -24,7 +24,8 @@ TripleTrail can already combine the parts. Infrabel, valid today, on all of PROD
   Beside other values it means "one of these, or none given". It works for every terms facet; the panel
   offers it for the infrastructure manager first.
 - **A manager's datasets** are those that hold at least 10 % of the elements that name the manager. The
-  api derives them from the data and gives them in `/api/meta`. The bound leaves out datasets that name
+  api derives them from the data and gives them in `/api/manager-datasets`, which the app asks for when a
+  manager is chosen: in `/api/meta` a slow answer after a start would hold up the whole app. The bound leaves out datasets that name
   another manager on a few border elements, and keeps both datasets of a manager that is in two.
 - With a manager chosen, the panel says: "1,323 operational points in this manager's dataset have no
   infrastructure manager in RINF", with a button **Include them**. The button adds `__nodata__` to the

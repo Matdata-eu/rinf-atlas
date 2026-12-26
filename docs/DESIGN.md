@@ -144,8 +144,9 @@ PostGIS is read.
   a 1435 mm vehicle is `sh:hasValue <.../nominal-track-gauges/30>` on
   `era:wheelSetGauge`, a 200 m train is `sh:minInclusive 200` on
   `era:maxPermittedTrainLength`.
-- Shared with RINF Routing (#176): the rules live in RINF Routing's
-  `rules/rules.ttl` (compat: rules with rr: annotations), vendored pinned in
+- Shared with RINF Routing (#176): the rules live in `rules/rules.ttl` of the
+  public repository Matdata-eu/rinf-routing-rules (compat: rules with rr:
+  annotations, CC BY 4.0), vendored pinned to a release tag in
   `third_party/rinf-routing/`. `shapes/compatibility.ttl` is generated from
   it: `scripts/sync-rules.sh <tag>` updates `rules.ttl` and `VERSION` and
   runs `python -m atlas.shared_rules`, which writes the file. Do not edit it.
@@ -160,8 +161,11 @@ PostGIS is read.
   and `atlas:sameIri` for the rr: vehicle paths and option values Atlas
   stores under atlas: IRIs. It also documents the annotations.
   `worker/tests/test_shared_rules.py` fails when the generated file is out
-  of date or when rules.ttl uses an rr: term Atlas cannot evaluate
-  (`shared_rules.gaps()`).
+  of date or when rules.ttl uses an rr: term Atlas does not read
+  (`shared_rules.gaps()`) and `shared_rules.NOT_TAKEN` does not name with
+  a reason. A term may only be left out when the result without it is the
+  same or stricter, never "compatible"; otherwise the whole rule is left
+  out (#278).
 - The worker validates the rules against the facet shapes (`atlas
   check-shapes` lists them) and publishes them as JSON in `compat_def`; rule
   changes need no reindex. The API compiles a profile to SQL over
@@ -254,6 +258,15 @@ PostGIS is read.
   track and with an ETCS level 2 track without PZB. The per-track
   explanation then shows the other rule as "Not needed: compatible through
   …", with its own result in `own_result`.
+- A track that says "None" for class B has no class B system, which is not
+  the same as asking the vehicle for a system called "None" (#278, decision
+  0002). `atlas:trackNoneValue` names those values (`rr:trackNoneReason` with
+  `compat:noneValue` in rules.ttl). Next to a real system they do not count.
+  A track with only "None" and only ETCS level N, 0 or NTC asks for no train
+  protection: compatible with every vehicle. With another ETCS level, or
+  none stated, the ETCS rules decide, and the track is unknown when the
+  vehicle's ETCS level is not filled in. A track that says nothing about
+  class B stays unknown. "None" on a vehicle is no system.
 - An alternative can be several rules that must all pass (`atlas:allOf`):
   ETCS counts only when the track's ETCS level **and** its ETCS system
   compatibility (ESC) are among the vehicle's, as TSI OPE Appendix D1 asks;

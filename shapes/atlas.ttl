@@ -61,6 +61,10 @@
 #                       sh:path ; sh:datatype ] (e.g. the number and spacing of
 #                       raised pantographs at a speed). Read by the vehicle
 #                       check and shown in the detail panel, not a filter.
+#   atlas:identifier    true: the code that identifies the element in RINF (UOPID,
+#                       track ID). The detail panel shows it first, with a copy
+#                       button, also when it equals the title. It changes nothing
+#                       for search, filters and exports
 #   sh:datatype         optional; used for range formatting
 #   sh:order            facet order in the panel
 #   atlas:colorBy       integer; suggest the facet in the map's "Colour by"
@@ -95,6 +99,12 @@
 #                       and since the vehicle can do without the system, so is
 #                       every other track for this rule and the rules naming it
 #                       in noneFrom (a mismatch or missing value never fails)
+#   atlas:trackNoneValue  track value(s) that say the track has no such system
+#                       (class B "None"), with atlas:trackNoneReason, the text
+#                       shown: a track with only these does not ask for it,
+#                       whatever the vehicle has; whether it asks for another
+#                       system of the atlas:anyOf group is up to that system's
+#                       rules. On a vehicle such a value is no system
 #   atlas:noneFrom      characteristic key of the rule with atlas:noneValue that
 #                       tells whether the system is absent; whenMissing and
 #                       noneValue then apply only where it is absent, a missing

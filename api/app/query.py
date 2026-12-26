@@ -5,6 +5,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+# In a list of filter values: the elements without a value ("Not given in RINF"), next to those that have
+# one of the other values (web/src/tt.ts NODATA).
+NODATA = "__nodata__"
+
 # Elements by their era:validity period (app2/validity2.py): valid today or without a period, not
 # valid yet, no longer valid, or every one.
 Validity = Literal["today", "not_yet", "no_longer", "all"]

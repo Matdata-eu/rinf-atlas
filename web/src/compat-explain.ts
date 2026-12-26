@@ -10,6 +10,7 @@ const TOPICS: Record<string, string> = {
   missing: 'When there is no value',
   none: 'Vehicles that can do without it',
   without: 'Vehicles without the system',
+  trackNone: 'Tracks without the system',
   implied: 'Values implied by other data',
   alias: 'Vehicle values that stand for others',
   alsoFits: 'Vehicle values that also fit others',
@@ -52,6 +53,7 @@ function facts(r: CompatRule, rules: CompatRules | null): HTMLElement {
     r.any_of && r.all_of ? row('Together with', rules?.rules.filter((x) => x.any_of === r.any_of && x.key !== r.key && branch(x) === branch(r)).map((x) => x.label).join(', ') ?? r.all_of) : null,
     r.without_matches?.length ? row('Without matches', (r.without_matches).map((x) =>
       r.values?.find((v) => v.value === x)?.label ?? x.replace(/\/$/, '').split('/').pop()).join(', ')) : null,
+    r.track_none_reason ? row('Track without it', r.track_none_reason) : null,
     r.section_facets?.length ? row('Section fallback', r.section_facets.join(', ')) : null,
   ];
   return h('table', { class: 'kv explain-facts' }, h('tbody', {}, ...rows));

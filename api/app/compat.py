@@ -179,6 +179,12 @@ def is_empty(v: Any) -> bool:
     return v is None or v == "" or (isinstance(v, list) and not [x for x in v if x is not None and x != ""])
 
 
+def stands_for(rule: dict, v: Any) -> list:
+    """What a vehicle value is compared as: the values it stands for (atlas:valueAlias), else itself."""
+    found = (rule.get("aliases") or {}).get(v) if isinstance(v, str) else None
+    return [v] if not found else [found] if isinstance(found, str) else list(found)
+
+
 def option_sets(rule: dict, picked: list) -> tuple[list[str], list[str]]:
     """The track values the vehicle's option(s) of a rule are compatible with, and those that
     make the result unknown (e.g. "allowed under conditions"). Several options (a train
@@ -187,8 +193,7 @@ def option_sets(rule: dict, picked: list) -> tuple[list[str], list[str]]:
     ok: set[str] | None = None
     maybe: set[str] | None = None
     every = {x for o in by_value.values() for x in o["matches"] + o["maybe"]}
-    al = rule.get("aliases") or {}  # a saved profile's old value (atlas:valueAlias, #188)
-    for v in dict.fromkeys(al.get(v, v) for v in picked):
+    for v in dict.fromkeys(y for v in picked for y in stands_for(rule, v)):  # a saved profile's old value (#188)
         o = by_value.get(v)
         if o is None:
             raise ProfileError(f"{rule['key']}: {v!r} is not one of the options")
@@ -779,6 +784,20 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
                         f"do without it: every {where} is then compatible for this characteristic, whatever its "
                         f"values (the detail says: Compatible in {nl} mode).")
 
+    # a track that says it has no such system (e.g. class B "None")
+    if rule.get("track_none_values"):
+        nl = _join(list(dict.fromkeys(_quote(labels.get(x) or _local_name(x)) for x in rule["track_none_values"])), "or")
+        levels = [x for x in by_key.values() if x["key"] != rule["key"] and x.get("without_matches")
+                  and rule.get("any_of") and x.get("any_of") == rule["any_of"]]
+        name = {x["key"]: _quote(x.get("label") or x["key"]) for x in levels}
+        say("trackNone", f"{rule['track_none_reason']}: a {where} whose only value is {nl} does not ask for this "
+                         f"system, whatever the vehicle has. Next to another value, that other value counts. "
+                         f"{nl} on the vehicle is no system." + "".join(
+                             f" The {where} then asks for no protection at all when its {name[x['key']]} is "
+                             f"{_join([_quote(labels.get(y) or _local_name(y)) for y in x['without_matches']], 'or')}. "
+                             f"Otherwise {name[x['key']]} decides, and the {where} is unknown when the "
+                             f"vehicle has no value for it." for x in levels))
+
     # values implied by another facet (e.g. ETCS not applicable -> level N)
     for x in rule.get("implied") or []:
         val = x["value"]
@@ -788,9 +807,9 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
                        f"{_quote(labels.get(x['when']) or compact(x['when']))} counts as having {_quote(vl)}.")
 
     # vehicle values that stand for others (e.g. ERATV's axle counters)
-    for a, b in sorted((rule.get("aliases") or {}).items()):
+    for a in sorted(rule.get("aliases") or {}):
         say("alias", f"The vehicle's {_quote(labels.get(a) or _local_name(a))} counts as "
-                     f"{_quote(labels.get(b) or _local_name(b))}.")
+                     f"{_join([_quote(labels.get(b) or _local_name(b)) for b in stands_for(rule, a)], 'or')}.")
 
     # vehicle values that also fit other track values (e.g. gauging GA also fits GB and GC)
     for a, bs in sorted((rule.get("also_fits") or {}).items()):
@@ -1036,8 +1055,7 @@ def _norm(rule: dict, v: Any) -> Any:
         return _number(v, rule["key"])
     vals = _terms(v, rule["key"], rule["kind"])
     # a value that stands for another one (atlas:valueAlias): the train combines the one it stands for
-    al = rule.get("aliases") or {}
-    return also_fits(rule, list(dict.fromkeys(al.get(y, y) if isinstance(y, str) else y for y in vals)))
+    return also_fits(rule, list(dict.fromkeys(x for y in vals for x in stands_for(rule, y))))
 
 
 def _apply(by: str, vals: list) -> Any:
