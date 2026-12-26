@@ -534,7 +534,7 @@ export function initThematic(mapWrap: HTMLElement) {
   PHONE.addEventListener('change', () => { collapsed = PHONE.matches; renderLegend(); });
   onThemeChange(() => { renderLegend(); onStyle?.(); });
   store.subscribe((s, prev) => {
-    if (changed(s, prev, 'colorBy')) { focusKey = null; showOthers = false; if (!s.colorBy) { ctl?.abort(); stopAsking('colours'); loading = askingAgain = false; error = null; } }
+    if (changed(s, prev, 'colorBy')) { focusKey = null; showOthers = false; if (!s.colorBy) { ctl?.abort(); stopAsking('colours'); loading = askingAgain = false; error = null; backText = ''; } }
     if (changed(s, prev, 'colorBy', 'meta', 'theme')) renderControl();
     if (changed(s, prev, 'env', 'meta', 'colorBy', 'classes', 'filters', 'validity', 'graphs', 'q', 'limitToView') || (s.colorBy && s.limitToView && changed(s, prev, 'bbox'))) {
       if (s.colorBy) loadSoon(); else if (s.theme) store.set({ theme: null });

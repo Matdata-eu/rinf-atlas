@@ -185,6 +185,26 @@ test('colours that could not be computed come by themselves (#362)', async ({ pa
   expect(st.asked).toBe(done);
 });
 
+test('colours that come by themselves leave the focus in the filters (#362)', async ({ page, errors: _ }) => {
+  const st = await failColours(page);
+  await page.clock.install();
+  await openApp(page, 'vw=corridors&col=tent.all');
+  await expect(page.locator('#legend')).toContainText('Atlas tries again by itself.');
+  const summary = page.locator('#view-facets .facet[data-facet="tent.all"]');
+  await expect(summary).toContainText('Could not be computed');
+  const boxes = page.locator('#view-facets .terms input');
+  await boxes.first().focus();
+  st.ok = true;
+  await page.clock.fastForward(31_000);
+  await expect(page.locator('#legend .lg-row').first()).toBeVisible();
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(700);
+  await expect(boxes.nth(1)).toBeFocused();
+  await expect(summary).toContainText('Could not be computed');
+  await page.locator('#q').focus();
+  await expect(summary).not.toContainText('Could not be computed');
+});
+
 test('the app stops asking for colours nobody waits for, and after a quarter of an hour (#362)', async ({ page, errors: _ }) => {
   const st = await failColours(page);
   await page.clock.install();

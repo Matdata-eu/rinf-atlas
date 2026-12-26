@@ -492,8 +492,14 @@ export function initFacets() {
     if (data?.facets[k]?.kind !== 'failed') return;
     // Drawing the filters again must not take the focus from someone who is in them.
     const side = document.getElementById('side')!;
-    if (side.contains(document.activeElement)) side.addEventListener('focusout', () => loadSoon(), { once: true });
-    else loadSoon();
+    if (!side.contains(document.activeElement)) { loadSoon(); return; }
+    const left = (e: FocusEvent) => {
+      // null when the window loses the focus: then it comes back to the same control
+      if (side.contains(e.relatedTarget as Node | null) || side.contains(document.activeElement)) return;
+      side.removeEventListener('focusout', left);
+      loadSoon();
+    };
+    side.addEventListener('focusout', left);
   });
   validitySel.addEventListener('change', () => store.set({ validity: validitySel.value as Validity }));
   limitView.addEventListener('change', () => store.set({ limitToView: limitView.checked }));
