@@ -250,6 +250,16 @@ def check_hits(rule: dict, facets: dict[str, list]) -> list:
     return [v for fk in chk["facets"] for v in facets.get(fk) or [] if json.dumps(v) not in ignore]
 
 
+def maybe_message(rule: dict, edge: list, vehicle: Any) -> str:
+    """The text of a rule whose vehicle value may work with the track's (atlas:messageWhenMaybe); values
+    as <IRI>, for their label. Which vehicle of a train sets it is shown next to it."""
+    def names(vals: list) -> str:
+        return _join([f"<{x}>" if str(x).startswith("http") else str(x) for x in vals])
+    own = [x for x in (vehicle if isinstance(vehicle, list) else [vehicle]) if not is_empty(x)]
+    return (rule["maybe_message"].replace(", set by {setBy}", "").replace("{edge}", names(edge))
+            .replace("{vehicle}", names(own)))
+
+
 def check_message(rule: dict, hits: list, labels: dict[str, str] | None = None) -> str:
     """The specific check's message, {check} replaced by the values that call for it."""
     labels = labels or {}
@@ -817,6 +827,39 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         say("alsoFits", f"A vehicle with {_quote(labels.get(a) or _local_name(a))} also fits "
                         f"{', '.join(more[:-1]) + ' and ' + more[-1] if len(more) > 1 else more[0]}.")
 
+    # vehicle values that fit others in some countries (PZB 90 on INDUSI I60 in Romania)
+    def named(vals: list, last: str = "and") -> str:
+        return _join([_quote(labels.get(x) or _local_name(x)) for x in vals], last)
+    for fc in rule.get("fits_in_country") or []:
+        say("alsoFits", f"A vehicle with {named([fc['value']])} also fits {named(fc['fits'])}, but only on a {where} "
+                        f"in {_join([labels.get(x) or _local_name(x) for x in fc['countries']], 'or')}.")
+
+    # vehicle values that may work with others (PZB of a version not said on PZB 90)
+    if rule.get("may_match"):
+        say("mayMatch", f"Some values do not say enough to be sure. A {where} that offers nothing better is then unknown "
+                        "instead of not compatible: " + "; ".join(
+                            f"{named([a])} on {named(bs, 'or')}" for a, bs in sorted(rule["may_match"].items())) + ".")
+
+    # one raised pantograph is not limited by the rows for two
+    alone = next((fx for fx in (rule.get("record") or {}).get("fields", []) if fx.get("no_limit_for") is not None), None)
+    if alone:
+        n = alone["no_limit_for"]
+        say("notApplicable", f"A row with a {_quote(alone['field'])} of more than {n:g} says nothing about a vehicle with "
+                             f"{n:g}: such rows are then left out, and the {where} is compatible when none is left.")
+
+    # a row without a speed (RINF: 0)
+    sel0 = (rule.get("record") or rule.get("record_filter") or {}).get("select") or {}
+    if sel0.get("unknown_values"):
+        zero = _join([f"{x:g}" for x in sel0["unknown_values"]], "or")
+        say("unknown", f"A row with a {sel0['field']} of {zero} does not say for which {sel0['field']} it holds. When only "
+                       f"such a row allows the vehicle, the {where} is unknown, never compatible.")
+
+    # not checked where another rule gives a result (axle load, line category)
+    if rule.get("not_applicable_rule"):
+        ol = _quote((by_key.get(rule["not_applicable_rule"]) or {}).get("label") or rule["not_applicable_rule"])
+        say("notApplicable", f"Where {ol} is filled in for the vehicle and gives a result on the {where}, this is not checked "
+                             f"({rule['not_applicable_reason']}). Where it gives none, this is still checked.")
+
     # rules that do not concern some trains (e.g. the freight length for a passenger train)
     for na in rule.get("not_applicable_when") or []:
         src = by_key.get(na["characteristic"]) or {}
@@ -922,6 +965,8 @@ def _reads(rule: dict) -> set[str]:
         out.add(rule.get("length_from") or "trainLength")
     if rule.get("technical_unless"):
         out.add(rule["technical_unless"])
+    if rule.get("not_applicable_rule"):
+        out.add(rule["not_applicable_rule"])
     out |= {na["characteristic"] for na in rule.get("not_applicable_when") or []}
     return out - {rule["key"]}
 

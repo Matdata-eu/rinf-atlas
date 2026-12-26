@@ -138,6 +138,15 @@ class CompatRule:
     # [ atlas:value ; atlas:fits ], transitive): {value: [values it fits directly]}, e.g. a
     # vehicle built to gauging GA also fits GB and GC lines (rr:alsoFits in rinf-routing).
     also_fits: dict[str, list[str]] = field(default_factory=dict)
+    # A vehicle value that fits other track values only in some countries (atlas:fitsInCountry), where
+    # `facet` holds the track's country: [{"value", "fits": [IRI], "facet": key, "countries": [IRI]}],
+    # e.g. PZB 90 on INDUSI I60 in Romania. One way, and a track without a country does not count.
+    fits_in_country: list[dict] = field(default_factory=list)
+    # A vehicle value that may work with other track values (atlas:mayMatch [ atlas:value ; atlas:maybe ]):
+    # {value: [track values]}. A track that only offers those is unknown instead of not compatible, with
+    # maybe_message (atlas:messageWhenMaybe; {edge} the track's values, {vehicle} the vehicle's).
+    may_match: dict[str, list[str]] = field(default_factory=dict)
+    maybe_message: str | None = None
     # A numeric rule compared with a facet of concepts: the number each concept stands
     # for (atlas:termValue, e.g. the axle load limit of an EN 15528 line category).
     term_values: dict[str, float] = field(default_factory=dict)
@@ -156,16 +165,19 @@ class CompatRule:
     # (maybe, e.g. "allowed under conditions"): [{"value": IRI, "label", "matches": [IRI],
     # "maybe": [IRI], "path_value": value written on sh:path in Turtle or None, "order"}].
     options: list[dict] = field(default_factory=list)
-    # constraint "record": {"fields": [{"field", "constraint", "characteristic"}], "select":
-    # {"field", "characteristic", "cap_facets"} | None}: the rows of the record facet that apply
+    # constraint "record": {"fields": [{"field", "constraint", "characteristic", "no_limit_for"}], "select":
+    # {"field", "characteristic", "cap_facets", "unknown_values"} | None}: the rows of the record facet that apply
     # (select field >= the characteristic's value, capped by the track's highest cap_facets
     # value) must satisfy every field constraint, each with the value of its characteristic
-    # (the first one is this rule's own).
+    # (the first one is this rule's own). no_limit_for (atlas:noLimitFor): a train with this value is
+    # not limited by the rows with a higher one (a limit for two raised pantographs says nothing about
+    # one). unknown_values (atlas:unknownValue in atlas:selectBy): the select field says nothing there
+    # (a speed of 0), so such a row can make a track unknown, never compatible.
     record: dict | None = None
     # A rule compared by value or number that reads one field of a record facet instead of
     # its facets when the select characteristic is filled in (e.g. the line categories whose
     # load capability speed is at least the vehicle's maximum speed):
-    # {"facet", "field", "select": {"field", "characteristic", "cap_facets"}}.
+    # {"facet", "field", "select": as in record}.
     record_filter: dict | None = None
     # constraint "brakingDistance": the vehicle value is a mean deceleration (m/s²); the
     # distance from min(speed_from characteristic, highest speed_facets value) must not
@@ -224,6 +236,9 @@ class CompatRule:
     # track without a value is compatible too, with missing_reason.
     not_applicable_when: list[dict] = field(default_factory=list)
     not_applicable_reason: str | None = None
+    # atlas:notApplicableWhen [ atlas:rule ]: the key of another rule. On a track where that rule gives a
+    # result, this one does not apply, for the same reason text (axle load where the line category is judged).
+    not_applicable_rule: str | None = None
 
 
 @dataclass
@@ -681,7 +696,9 @@ def _select_by(r: _Reader, node, names: set[str], what: str) -> dict | None:
     out = {"field": r.lit(sel, ATLAS + "name"), "characteristic": r.lit(sel, ATLAS + "characteristic"),
            # atlas:speedFacet: the track's highest value of these facets caps the vehicle's value (a
            # train never runs faster than the track allows)
-           "cap_facets": sorted(o.value for o in r.objs(sel, ATLAS + "speedFacet") if isinstance(o, ox.Literal))}
+           "cap_facets": sorted(o.value for o in r.objs(sel, ATLAS + "speedFacet") if isinstance(o, ox.Literal)),
+           # values of the field that say nothing (a speed of 0)
+           "unknown_values": sorted(float(o.value) for o in r.objs(sel, ATLAS + "unknownValue") if isinstance(o, ox.Literal))}
     if out["field"] not in names or not out["characteristic"]:
         raise ShapeError(f"{what}: atlas:selectBy needs an atlas:name of a field and an atlas:characteristic")
     return out
@@ -788,7 +805,9 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             for fn in r.objs(prop, ATLAS + "recordField"):
                 c = _iri(r.one(fn, ATLAS + "constraint")) or ""
                 fx = {"field": r.lit(fn, ATLAS + "name"), "constraint": c[len(SH):] if c.startswith(SH) else None,
-                      "characteristic": r.lit(fn, ATLAS + "characteristic") or key}
+                      "characteristic": r.lit(fn, ATLAS + "characteristic") or key,
+                      "no_limit_for": _number_or_error(r.lit(fn, ATLAS + "noLimitFor"),
+                                                       f"compatibility.{key}: atlas:noLimitFor")}
                 if fx["field"] not in names or fx["constraint"] not in COMPAT_NUMERIC:
                     raise ShapeError(f"compatibility.{key}: atlas:recordField needs an atlas:name of a field of "
                                      f"{facets[0]!r} and a numeric atlas:constraint")
@@ -874,11 +893,15 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             raise ShapeError(f"compatibility.{key}: atlas:whenMissing must be atlas:Unknown, atlas:Incompatible "
                              f"or atlas:NotApplicable")
         # the rule does not concern a train whose input has this value (e.g. a passenger train)
-        not_applicable_when = []
+        not_applicable_when, not_applicable_rule = [], None
         for na in r.objs(prop, ATLAS + "notApplicableWhen"):
+            if r.lit(na, ATLAS + "rule"):  # another rule is checked instead
+                not_applicable_rule = r.lit(na, ATLAS + "rule")
+                continue
             ch, val = r.lit(na, ATLAS + "characteristic"), r.one(na, ATLAS + "value")
             if not ch or val is None:
-                raise ShapeError(f"compatibility.{key}: atlas:notApplicableWhen needs atlas:characteristic and atlas:value")
+                raise ShapeError(f"compatibility.{key}: atlas:notApplicableWhen needs atlas:characteristic and atlas:value, "
+                                 f"or atlas:rule")
             not_applicable_when.append({"characteristic": ch, "value": _term(val)})
         none_value = _iri(r.one(prop, ATLAS + "noneValue"))
         if r.one(prop, ATLAS + "noneValue") is not None and (not none_value or kind != "terms"):
@@ -911,6 +934,28 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
                                  f"on a rule compared by value")
             also_fits.setdefault(a, []).append(b)
         also_fits = {a: sorted(bs) for a, bs in sorted(also_fits.items())}
+        iris = lambda n, p: sorted(x for x in (_iri(o) for o in r.objs(n, ATLAS + p)) if x)  # noqa: E731
+        fits_in_country = []
+        for fc in r.objs(prop, ATLAS + "fitsInCountry"):
+            x = {"value": _iri(r.one(fc, ATLAS + "value")), "fits": iris(fc, "fits"),
+                 "facet": r.lit(fc, ATLAS + "facet"), "countries": iris(fc, "inCountry")}
+            if not all(x.values()) or kind != "terms" or constraint != "hasValue" or linked_class:
+                raise ShapeError(f"compatibility.{key}: atlas:fitsInCountry needs an atlas:value IRI, atlas:fits and "
+                                 f"atlas:inCountry IRIs and an atlas:facet, on a sh:hasValue rule compared by value")
+            if x["facet"] not in known or known[x["facet"]].kind != "terms":
+                raise ShapeError(f"compatibility.{key}: atlas:fitsInCountry facet {x['facet']!r} is not a terms "
+                                 f"facet of {applies} classes")
+            fits_in_country.append(x)
+        may_match: dict[str, list[str]] = {}
+        for mm in r.objs(prop, ATLAS + "mayMatch"):
+            a, bs = _iri(r.one(mm, ATLAS + "value")), iris(mm, "maybe")
+            if not a or not bs or kind != "terms" or constraint != "hasValue":
+                raise ShapeError(f"compatibility.{key}: atlas:mayMatch needs an atlas:value IRI and atlas:maybe IRIs, "
+                                 f"on a sh:hasValue rule compared by value")
+            may_match[a] = sorted({*may_match.get(a, []), *bs})
+        maybe_message = r.label(prop, ATLAS + "messageWhenMaybe")
+        if bool(may_match) != bool(maybe_message):
+            raise ShapeError(f"compatibility.{key}: atlas:mayMatch and atlas:messageWhenMaybe go together")
         combine_over = {None: "all", ATLAS + "AllVehicles": "all", ATLAS + "RaisedPantographs": "pantograph",
                         ATLAS + "LeadingCab": "leading", ATLAS + "TailVehicle": "tail",
                         ATLAS + "Train": "train"}.get(_iri(r.one(prop, ATLAS + "combineOver")))
@@ -949,7 +994,8 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             track_none_reason=track_none_reason, section_facets=section_facets,
             without_value=without_value, without_label=r.label(prop, ATLAS + "withoutLabel"),
             without_matches=without_matches if without_value else [], term_values=term_values, implied=implied,
-            aliases=aliases, also_fits=also_fits,
+            aliases=aliases, also_fits=also_fits, fits_in_country=sorted(fits_in_country, key=str),
+            may_match=dict(sorted(may_match.items())), maybe_message=maybe_message,
             path_factor=float(r.lit(prop, ATLAS + "pathFactor")) if r.lit(prop, ATLAS + "pathFactor") else None,
             options=options, record=record, record_filter=record_filter, braking=braking, linked_class=linked_class,
             combine_over=combine_over, combine_by=combine_by, group=r.label(prop, ATLAS + "group"),
@@ -963,6 +1009,7 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             estimate_without=r.lit(prop, ATLAS + "estimateWithout"), estimate_note=r.lit(prop, ATLAS + "estimateNote"),
             not_applicable_when=not_applicable_when,
             not_applicable_reason=r.label(prop, ATLAS + "notApplicableReason"),
+            not_applicable_rule=not_applicable_rule,
             source=rule_turtle(st, node, prop)))
     by_rule = {x.key: x for x in rules}
     for x in rules:
@@ -978,6 +1025,11 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             if src is None or src.constraint != "input" or na["value"] not in {o["value"] for o in src.options}:
                 raise ShapeError(f"compatibility.{x.key}: atlas:notApplicableWhen must name an atlas:input "
                                  f"with atlas:option and one of its values")
+        nar = x.not_applicable_rule
+        if nar and (nar == x.key or nar not in by_rule or by_rule[nar].constraint == "input"
+                    or by_rule[nar].not_applicable_rule):
+            raise ShapeError(f"compatibility.{x.key}: the atlas:rule of atlas:notApplicableWhen must name another "
+                             f"rule, that is always checked itself")
         if x.estimate_without and x.estimate_without not in by_rule:
             raise ShapeError(f"compatibility.{x.key}: atlas:estimateWithout must name a rule")
         tu = x.technical_unless

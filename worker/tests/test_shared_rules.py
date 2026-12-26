@@ -112,3 +112,39 @@ def test_class_b_none_is_about_the_track():
     assert r.none_value is None and r.track_none_reason
     assert r.track_none_values == [c + "other-protection-control-warning/100", c + "train-protection-legacy-systems/00"]
     assert all(isinstance(v, list) and v for v in r.aliases.values())
+
+
+def test_the_terms_that_make_atlas_less_strict_are_taken_over():
+    """rinf-atlas#363: what the shared rules call compatible or maybe is not "not compatible" in Atlas."""
+    rules = {r.key: r for r in load_shapes(ROOT / "shapes").compat.rules}
+    b = "http://data.europa.eu/949/concepts/train-protection-legacy-systems/"
+    country = "http://publications.europa.eu/resource/authority/country/"
+    class_b = rules["protectionLegacySystem"]
+    assert class_b.fits_in_country == [{"value": b + "56", "fits": [b + "53"], "facet": "country",
+                                        "countries": [country + c for c in ("HRV", "ROU", "SVN")]}]
+    assert b + "56" in class_b.may_match[b + "eratv/PZB"] and "{edge}" in class_b.maybe_message
+    assert rules["contactStripMaterial"].may_match and rules["contactStripMaterial"].maybe_message
+    number, spacing = rules["raisedPantographs"].record["fields"]
+    assert (number["no_limit_for"], spacing["no_limit_for"]) == (1, None)
+    assert rules["raisedPantographs"].record["select"]["unknown_values"] == [0]
+    assert rules["lineCategory"].record_filter["select"]["unknown_values"] == [0]
+    assert rules["axleLoad"].not_applicable_rule == "lineCategory" and rules["axleLoad"].not_applicable_reason
+    assert rules["axleLoad"].not_applicable_when == []
+
+
+@pytest.mark.parametrize("term, broken, message", [
+    ("rr:messageWhenMaybe", "rdfs:seeAlso", "atlas:messageWhenMaybe go together"),
+    ("[ rr:rule rule:lineCategory ]", "[ rr:rule rule:axleLoad ]", "must name another rule"),
+])
+def test_a_term_that_is_not_complete_is_an_error(tmp_path, term, broken, message):
+    import shutil
+
+    shutil.copytree(ROOT / "shapes", tmp_path / "shapes")
+    shutil.copytree(VENDOR, tmp_path / "vendor")
+    rules = tmp_path / "vendor" / "rules.ttl"
+    assert term in rules.read_text()
+    rules.write_text(rules.read_text().replace(term, broken))
+    with pytest.raises(ShapeError, match=message):
+        (tmp_path / "shapes" / "compatibility.ttl").write_text(
+            shared_rules.generate(tmp_path / "shapes", tmp_path / "vendor"))
+        load_shapes(tmp_path / "shapes")

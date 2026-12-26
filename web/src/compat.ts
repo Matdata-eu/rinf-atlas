@@ -39,11 +39,13 @@ const STATUS_TEXT: Record<CompatColour, string> = {
 };
 const STATUS_HELP: Record<CompatColour, string> = {
   green: 'at least one running track meets every filled-in characteristic',
-  yellow: 'no track fails, but some characteristics could not be checked (no data on the section)',
+  yellow: 'no track fails, but some characteristics are not certain (RINF has no data, or what it has does not settle it)',
   orange: 'the best running track fails only operational characteristics (a condition the railway undertaking handles in its planning) or limits the infrastructure manager can accept on request (an exceptional transport)',
   red: 'every running track fails at least one technical characteristic (an electric vehicle fails on a track without a contact line)',
 };
 const RESULT_TEXT: Record<CompatCheck['result'], string> = { ok: 'Compatible', unknown: 'No data', conditions: 'With conditions', fail: 'Not compatible' };
+/** Unknown next to a value of the track is not a gap in the data: the value does not settle it. */
+const resultText = (c: CompatCheck) => (c.result === 'unknown' && c.values.length ? 'Not certain' : RESULT_TEXT[c.result]);
 const RESULT_ICON: Record<CompatCheck['result'], string> = { ok: '✓', unknown: '?', conditions: '!', fail: '✗' };
 /** The kinds of rule, in the order the detail lists them (rinf-atlas#163). */
 const KIND_TEXT = {
@@ -1214,7 +1216,7 @@ function checkRow(c: CompatCheck, byKey: Map<string, CompatRule>): HTMLElement {
     : v.value !== null && typeof v.value === 'object' ? v.label : RETIRED.test(v.label ?? '') ? v.label : valueLabel(v.value, v.label));
   return h('tr', {},
     h('th', {}, r?.label ?? c.key, r?.explanation ? explainButton(r, rules, 'icon') : null),
-    h('td', {}, h('span', { class: `compat-result ${c.result}` }, `${RESULT_ICON[c.result]} ${RESULT_TEXT[c.result]}`),
+    h('td', {}, h('span', { class: `compat-result ${c.result}` }, `${RESULT_ICON[c.result]} ${resultText(c)}`),
       c.condition ? h('div', { class: 'compat-condition small' }, c.condition) : null,
       c.note ? h('div', { class: 'compat-note-reason small' }, c.note) : null,
       vals.length ? h('div', { class: 'muted small' }, `Track: ${vals.join(', ')}`) : null,
