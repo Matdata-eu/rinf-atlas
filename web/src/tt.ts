@@ -164,7 +164,9 @@ export async function facets(st: QueryState, signal?: AbortSignal): Promise<Face
   for (const key of want) {
     const f = find(r, key);
     const error = failure(r, key);
-    if (error) out[key] = { kind: 'failed', error };
+    // The values of the classes that did answer are still there to filter on.
+    const some = !!f && (!!f.values?.length || f.min != null || f.max != null);
+    if (error && !some) out[key] = { kind: 'failed', error };
     else if (f && !f.text) out[key] = convert(key, f, facetMeta(st.env, key)?.kind);
   }
   const by: Record<string, number> = {};

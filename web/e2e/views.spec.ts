@@ -123,3 +123,18 @@ test('colours by a check that could not be computed say so, and can be tried aga
   await expect(page.locator('#legend-status')).toBeEmpty();
 });
 
+test('with one class that could not be counted, the filters keep the values of the others (#350)', async ({ page, errors: _ }) => {
+  await page.route('**/tt/prod/tiles/facets?*', async (route) => {
+    const r = await route.fetch();
+    const d = await r.json();
+    const c = d.collections.find((x: { collection: string }) => x.collection === 'running-track');
+    if (c) Object.assign(c, { counted: false, error: 'needs more memory', facets: [], features: null, unlocated: null });
+    await route.fulfill({ response: r, json: d });
+  });
+  await openApp(page);
+  const country = page.locator('#facets .facet[data-facet="country"]');
+  await expect(country).not.toContainText('Could not be computed');
+  await country.locator('.terms input').first().check();
+  await expect(page.locator('#chips')).toContainText('Country');
+});
+
