@@ -37,3 +37,16 @@ test('the app opens while the data is being prepared, and fills in by itself', a
   // every tile that failed is asked again, without a move of the map
   await expect.poll(() => [...failed].filter((t) => !loaded.has(t))).toEqual([]);
 });
+
+test('a filter says that it is loading until its values are there', async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route('**/tt/*/tiles/facets?*', async (route) => { await held; await route.continue().catch(() => {}); });
+  await page.goto('/#env=prod');
+  const country = page.locator('#facets .facet[data-facet="country"]');
+  await expect(country).toContainText('Loading…');
+  await expect(page.locator('#facets')).not.toContainText('No values');
+  answer();
+  await expect(country.locator('.terms li').first()).toBeVisible();
+  await expect(country).not.toContainText('Loading…');
+});
