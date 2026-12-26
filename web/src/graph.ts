@@ -11,6 +11,10 @@ import { offThemeChange, onThemeChange } from './theme';
 export interface GraphHandle {
   back(): void;
   forward(): void;
+  /** Zooms by this factor around the middle of the view. */
+  zoom(by: number): void;
+  /** Fits the whole graph in the view. */
+  showAll(): void;
   destroy(): void;
 }
 
@@ -21,6 +25,10 @@ type GNode = Node & { kind: 'uri' | 'literal' | 'bnode'; expanded?: boolean };
 const URI_COLOR = { background: '#97C2FC', border: '#2B7CE9', highlight: { background: '#D2E5FF', border: '#2B7CE9' } };
 const LIT_COLOR = { background: '#E5E5E5', border: '#A0A0A0', highlight: { background: '#F2F2F2', border: '#808080' } };
 const LOADING_BORDER = '#FFA500';
+
+/** The graph opens at this scale at least, so its labels (13 px) can be read: a large one starts
+ *  bigger than the panel, with the element itself in the middle. */
+const READABLE = 0.85;
 
 const truncate = (s: string, n = 40) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
@@ -53,6 +61,7 @@ export function mountGraph(
   const past: Step[] = [];
   let future: Step[] = [];
   let busy = false;
+  let gone = false; // destroyed: vis-network throws on every call after that
   const notify = () => onHistory(past.length > 0 && !busy, future.length > 0 && !busy);
 
   // Ids added by the merge in progress, recorded into its Step.
@@ -90,7 +99,7 @@ export function mountGraph(
   const focus = (iri: string) => {
     if (!nodes.get(iri)) return;
     network.selectNodes([iri]);
-    network.focus(iri, { scale: network.getScale(), animation: reducedMotion() ? false : { duration: 300, easingFunction: 'easeInOutQuad' } });
+    network.focus(iri, { scale: network.getScale(), animation: animation() });
   };
 
   /** Lays the graph out again after a change. It moves into place on its own; with reduced motion the
@@ -102,13 +111,19 @@ export function mountGraph(
     network.stabilize(150);
   };
 
+  const animation = () => (reducedMotion() ? false : { duration: 300, easingFunction: 'easeInOutQuad' as const });
+  const zoom = (by: number) => network.moveTo({ scale: Math.min(4, Math.max(0.1, network.getScale() * by)), animation: animation() });
+  const showAll = () => network.fit({ animation: animation() });
+
   const expand = async (iri: string, record = true) => {
     const n = nodes.get(iri);
     if (busy || !n || n.kind !== 'uri' || n.expanded) return;
     busy = true; notify();
     nodes.update({ id: iri, color: { ...URI_COLOR, border: LOADING_BORDER }, borderWidth: 3 });
     try {
-      merge(await describe(iri, 'out'));
+      const found = await describe(iri, 'out');
+      if (gone) return;
+      merge(found);
       if (record) settle(); // the first layout: below
       nodes.update({ id: iri, expanded: true });
       if (record) {
@@ -118,8 +133,10 @@ export function mountGraph(
     } catch (e) {
       console.warn('describe failed', e);
     } finally {
-      if (nodes.get(iri)) nodes.update({ id: iri, color: URI_COLOR, borderWidth: 1 });
-      busy = false; notify();
+      if (!gone) {
+        if (nodes.get(iri)) nodes.update({ id: iri, color: URI_COLOR, borderWidth: 1 });
+        busy = false; notify();
+      }
     }
   };
 
@@ -161,9 +178,11 @@ export function mountGraph(
 
   uriNode(rootIri, {});
   expand(rootIri, false).then(() => {
+    if (gone) return; // the panel was drawn again, or closed, before the answer came
     network.once('stabilizationIterationsDone', () => {
       if (reducedMotion()) network.setOptions({ physics: { enabled: false } });
       network.fit({ animation: false });
+      if (network.getScale() < READABLE) network.focus(rootIri, { scale: READABLE, animation: false });
     });
     network.stabilize(150);
   });
@@ -175,7 +194,7 @@ export function mountGraph(
   };
   onThemeChange(recolor);
   return {
-    back, forward,
-    destroy: () => { offThemeChange(recolor); container.removeEventListener('keydown', onKey); network.destroy(); },
+    back, forward, zoom, showAll,
+    destroy: () => { gone = true; offThemeChange(recolor); container.removeEventListener('keydown', onKey); network.destroy(); },
   };
 }

@@ -381,16 +381,23 @@ const rank = (t: Triple) => (t.p.endsWith('#type') ? 0 : t.p.endsWith('#label') 
 
 function renderGraph(body: HTMLElement) {
   const iri = stackNow().at(-1)!;
-  const holder = h('div', { class: 'graph' });
+  const holder = h('div', { class: 'graph', role: 'group', 'aria-label': 'Graph', 'aria-describedby': 'graph-same' });
+  const touch = window.matchMedia('(pointer: coarse)').matches;
   body.classList.add('graph-body');
-  const navBtn = (label: string, title: string, go: (g: GraphHandle) => void) =>
-    h('button', { class: 'btn btn-small', title, 'aria-label': title, disabled: true, onclick: () => graph && go(graph) }, label);
-  const backBtn = navBtn('← Back', 'Undo the last expansion (Alt+←)', (g) => g.back());
-  const fwdBtn = navBtn('Forward →', 'Redo the expansion (Alt+→)', (g) => g.forward());
+  const toolBtn = (label: string, title: string, go: (g: GraphHandle) => void, disabled = false) =>
+    h('button', { class: 'btn btn-small', type: 'button', title, 'aria-label': title, disabled, onclick: () => graph && go(graph) }, label);
+  const backBtn = toolBtn('← Back', 'Undo the last expansion (Alt+←)', (g) => g.back(), true);
+  const fwdBtn = toolBtn('Forward →', 'Redo the expansion (Alt+→)', (g) => g.forward(), true);
   body.append(
     h('div', { class: 'graph-tools' },
       h('div', { class: 'hist-nav', role: 'group', 'aria-label': 'Graph history' }, backBtn, fwdBtn),
-      h('p', { class: 'muted small graph-help' }, 'Double-click a blue node to expand it. Drag to rearrange.')),
+      h('div', { class: 'hist-nav', role: 'group', 'aria-label': 'Zoom of the graph' },
+        toolBtn('+', 'Zoom in on the graph', (g) => g.zoom(1.4)), toolBtn('−', 'Zoom out of the graph', (g) => g.zoom(1 / 1.4)),
+        toolBtn('Show all', 'Show all of the graph', (g) => g.showAll())),
+      h('p', { class: 'muted small graph-help' }, touch
+        ? 'Double-tap a blue node to expand it. Drag to rearrange, pinch to zoom.'
+        : 'Double-click a blue node to expand it. Drag to rearrange, scroll to zoom.'),
+      h('p', { class: 'sr-only', id: 'graph-same' }, 'The same links are listed under Describe.')),
     holder);
   const onHistory = (canBack: boolean, canForward: boolean) => {
     backBtn.disabled = !canBack;
