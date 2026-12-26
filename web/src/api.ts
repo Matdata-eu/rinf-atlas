@@ -262,6 +262,9 @@ export interface FacetsResponse {
   facets: Record<string, FacetResult>;
 }
 
+/** The validity period of an element; null: RINF gives no such date. */
+export interface Period { from: string | null; until: string | null }
+
 /** lon/lat are null when the feature has no geometry. `v`: display value when the search asked for a `color` key. */
 export interface SearchItem {
   id: string; iri: string; class: string; label: string; lon: number | null; lat: number | null;
@@ -329,7 +332,7 @@ export interface Feature {
   geometry: GeoJSON.Geometry | null;
   quality?: FeatureQuality;
   /** Its validity period(s) in RINF; a missing side is open. */
-  validity?: { status: Exclude<Validity, 'all'>; periods: { from: string | null; until: string | null }[] };
+  validity?: { status: Exclude<Validity, 'all'>; periods: Period[] };
   /** How the map position was found: `path` (the element's own coordinates in RINF), `from`
    *  (copied from the elements it belongs to), `line` (straight line between two elements), or null. */
   geometry_source?: GeometrySource | null;
@@ -366,7 +369,7 @@ export interface ProfileValue { value: TermValue; label: string }
 export type ProfileCell = { min?: number; max?: number; values?: (ProfileValue & { n: number })[] };
 export interface ProfileTrack { iri: string; label: string; direction: string | null; values: Record<string, ProfileValue[]> }
 export interface ProfileSection {
-  id: string | number; iri: string; label: string; graph_iri: string;
+  id: string | number; iri: string; label: string; period?: Period | null; graph_iri: string;
   from: string | null; to: string | null; reversed: boolean;
   start_km: number; end_km: number; length_km: number; length_estimated: boolean;
   gap_before: boolean; gap_km: number | null;
@@ -374,7 +377,7 @@ export interface ProfileSection {
   cells: Record<string, ProfileCell>;
   tracks: ProfileTrack[];
 }
-export interface ProfilePoint { iri: string | null; id: string | number | null; label: string | null; km: number; lon: number | null; lat: number | null }
+export interface ProfilePoint { iri: string | null; id: string | number | null; label: string | null; period?: Period | null; km: number; lon: number | null; lat: number | null }
 export interface ProfileResponse {
   env: string; mode: 'line' | 'sections' | 'route';
   line: { id: string; graph_iri: string | null; provider: string | null; alternatives: { graph_iri: string; provider: string | null; sections: number }[] } | null;
@@ -641,6 +644,9 @@ export const api = {
     post<{ env: string; points: Record<string, CompatPoint | null> }>('/compatibility/points', { env, ...input, iris }, signal),
   /** A train's vehicles combined into the values the check uses, and where each comes from. */
   compatCombine: (train: Train, signal?: AbortSignal) => post<CompatCombined>('/compatibility/combine', { train }, signal),
+  /** The country and the infrastructure manager of features, by IRI. */
+  places: (env: string, iris: string[], signal?: AbortSignal) =>
+    post<{ features: Record<string, { country: string[]; infrastructureManager: string[] }> }>('/places', { env, iris }, signal),
   lines: (env: string, q: string, validity: Validity, signal?: AbortSignal) => request<LineHit[]>(`/lines?${qs({ env, q, validity })}`, { signal }),
   profile: (env: string, spec: ProfileSpec, params: string[] | null, validity: Validity, signal?: AbortSignal) => {
     const { mode: _mode, ...rest } = spec;

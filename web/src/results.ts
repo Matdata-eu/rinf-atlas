@@ -17,6 +17,8 @@ let items: SearchItem[] = [];
 let total = 0;
 let unlocated = 0;
 let ctl: AbortController | null = null;
+/** The country and infrastructure manager by IRI, for the second line of a result. */
+let places = new Map<string, string>();
 
 async function load(reset: boolean) {
   const s = store.get();
@@ -30,13 +32,30 @@ async function load(reset: boolean) {
     total = r.total;
     setResultTotal(total);
     unlocated = r.unlocated ?? 0;
+    if (reset) places = new Map();
     render(reset);
+    void loadPlaces(s.env, r.items, ctl.signal);
   } catch (e) {
     if (!isAbort(e)) { console.error(e); none.replaceChildren(); list.replaceChildren(preparing() ? h('li', { class: 'muted empty' }, PREPARING_TEXT) : h('li', { class: 'error' }, `Search failed: ${(e as Error).message}`)); }
   } finally {
     more.disabled = false;
   }
 }
+
+/** Comes after the names, which don't wait for it; without an answer a result just has its class. */
+async function loadPlaces(env: string, page: SearchItem[], signal: AbortSignal) {
+  if (!page.length) return;
+  try {
+    const { features } = await api.places(env, page.map((x) => x.iri), signal);
+    for (const [iri, p] of Object.entries(features)) places.set(iri, [...p.country, ...p.infrastructureManager].join(' · '));
+    for (const el of list.querySelectorAll<HTMLElement>('.result')) el.querySelector('small')!.textContent = secondLine(el.dataset.cls!, el.dataset.iri!);
+  } catch (e) {
+    if (!isAbort(e)) console.error(e);
+  }
+}
+const secondLine = (cls: string, iri: string) =>
+  [store.get().meta?.classes.find((c) => c.class === cls)?.label ?? cls, places.get(iri)].filter(Boolean).join(' · ');
+
 const reload = debounce(() => load(true), 50);
 
 function render(reset: boolean) {
@@ -60,7 +79,7 @@ function render(reset: boolean) {
     zoom.innerHTML = ZOOM_ICON;
     return h('li', { class: 'result-row' },
       h('button', {
-        class: 'result' + (it.iri === s.selected ? ' selected' : ''), 'data-iri': it.iri,
+        class: 'result' + (it.iri === s.selected ? ' selected' : ''), 'data-iri': it.iri, 'data-cls': it.class, title: it.iri,
         onclick: (ev: Event) => {
           const describe = (ev as MouseEvent).ctrlKey || (ev as MouseEvent).metaKey;
           store.set({ selected: it.iri, detailTab: describe ? 'describe' : 'properties' });
@@ -68,7 +87,7 @@ function render(reset: boolean) {
         },
       },
       h('span', { class: 'swatch', style: `background:${c?.color ?? '#888'}` }),
-      h('span', { class: 'result-text' }, h('span', { class: 'lbl' }, it.label || it.id), h('small', {}, `${c?.label ?? it.class} · ${it.id}`))),
+      h('span', { class: 'result-text' }, h('span', { class: 'lbl' }, it.label || it.id), h('small', {}, secondLine(it.class, it.iri)))),
       zoom);
   });
   none.replaceChildren(...(items.length ? [] : nothingFound(s)));

@@ -805,7 +805,7 @@ def describe(env: str, iri: str, direction: str = Query("out", pattern="^(out|in
 from app import layers as extra_layers  # noqa: E402
 from app.sandbox import with_storage_shim  # noqa: E402
 
-from . import compat2, eratv2, exports2, profile2, quick2, validity2, views2  # noqa: E402
+from . import compat2, eratv2, exports2, profile2, quick2, results2, validity2, views2  # noqa: E402
 
 app.include_router(extra_layers.router)
 app.include_router(profile2.router)
@@ -815,4 +815,5 @@ STARTUP.append(profile2.warm)  # the national lines and their sections, for line
 app.include_router(views2.router)
 app.include_router(exports2.router)
 app.include_router(quick2.router)
+app.include_router(results2.router)
 app.include_router(eratv2.router)
