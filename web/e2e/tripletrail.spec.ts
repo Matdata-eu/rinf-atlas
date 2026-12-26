@@ -122,8 +122,13 @@ test('search finds a station by name', async ({ page, errors: _ }) => {
 
 test('speed colours: the fixed bands, counted by TripleTrail', async ({ page, errors: _ }) => {
   // The facets count each band (tripletrail#590): the legend asks no feature counts of its own.
+  // The filter on the manager does ask one, of the tracks without a manager (#352).
   const counted: string[] = [];
-  page.on('request', (r) => { if (r.url().includes(`${TT}/tiles/features`) && r.url().includes('limit=0')) counted.push(r.url()); });
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (u.pathname.endsWith(`${TT}/tiles/features`) && u.searchParams.get('limit') === '0'
+      && !u.searchParams.has('infrastructureManager.missing')) counted.push(r.url());
+  });
   await openApp(page, 'c=running-track&col=running-track/maximumPermittedSpeed');
   const legend = page.locator('#legend');
   await expect(legend).toBeVisible();
