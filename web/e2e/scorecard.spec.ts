@@ -42,15 +42,18 @@ test('the requirements table counts every check per corridor', async ({ page, er
 
 /** The api's answer with one check that could not be computed, in the total and in the first group. */
 async function failCheck(page: Page, key: string) {
+  const st = { asked: 0, ok: false };
   await page.route('**/api/scorecard', async (route) => {
     const r = await route.fetch();
     const d = await r.json();
-    for (const g of [d.total, d.groups[0]]) {
+    st.asked++;
+    if (!st.ok) for (const g of [d.total, d.groups[0]]) {
       g.errors = { [key]: 'timed out' };
       for (const c of Object.values(g.checks[key]) as { count: number | null; km: number | null }[]) c.count = c.km = null;
     }
     await route.fulfill({ response: r, json: d });
   });
+  return st;
 }
 
 test('a check that could not be computed says so in the table and the CSV (#350)', async ({ page, errors: _ }) => {
@@ -69,3 +72,38 @@ test('a check that could not be computed says so in the table and the CSV (#350)
   expect(csv.at(-1)).toMatch(/^"All","",("could not be computed",){8}[\d.]+,/);
 });
 
+
+test('a requirement that could not be computed comes by itself while the table is open (#362)', async ({ page, errors: _ }) => {
+  const st = await failCheck(page, 'tent.all');
+  await page.clock.install();
+  await openApp(page, 'vw=corridors');
+  await page.locator('#scorecard-btn').click();
+  const dlg = page.getByRole('dialog', { name: /requirements/ });
+  const cell = dlg.locator('tbody tr').last().locator('td').first();
+  await expect(cell).toHaveText('could not be computed');
+  await expect(dlg).toContainText('Atlas tries again by itself.');
+  await expect(dlg.getByRole('status')).toContainText('Some requirements could not be computed.');
+  // closed: nobody waits for it
+  await dlg.getByRole('button', { name: 'Close' }).click();
+  await page.clock.fastForward(120_000);
+  await page.waitForTimeout(500);
+  expect(st.asked).toBe(1);
+
+  await page.locator('#scorecard-btn').click();
+  await expect(cell).toHaveText('could not be computed');
+  const csv = dlg.getByRole('button', { name: 'Download CSV' });
+  await csv.focus();
+  await page.clock.fastForward(31_000);
+  await expect.poll(() => st.asked).toBe(3);
+  await page.waitForTimeout(300);
+  await expect(csv).toBeFocused();
+  st.ok = true;
+  await page.clock.fastForward(31_000);
+  await expect(cell).toHaveText(/%|n\/a/);
+  await expect(csv).toBeFocused();
+  await expect(dlg.getByRole('status')).toHaveText('Every requirement is computed now.');
+  await expect(dlg.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await page.clock.fastForward(120_000);
+  await page.waitForTimeout(500);
+  expect(st.asked).toBe(4);
+});

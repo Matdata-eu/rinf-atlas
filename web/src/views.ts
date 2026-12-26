@@ -7,6 +7,7 @@ import {
   api, isAbort, type CheckResult, type Scorecard, type ScorecardCell, type TermCount, type TermValue,
   type ViewMeta,
 } from './api';
+import { askAgain, stopAsking } from './ask-again';
 import { CHECK_COLOURS, viewKeys, viewMeta } from './checks';
 import { fitBbox } from './map';
 import { openShapes } from './shapes';
@@ -149,27 +150,53 @@ function groupPicker(s: AppState, v: ViewMeta): HTMLElement {
 
 // ---------- scorecard ----------
 const dlg = h('dialog', { class: 'datasets-dialog scorecard-dialog', 'aria-labelledby': 'scorecard-title' });
+const dlgBody = h('div', { class: 'sc-body' });
+/** Outside the part that is made again, so that a screen reader hears each text once. */
+const cardSaid = h('p', { class: 'sr-only', role: 'status', id: 'scorecard-status' });
+dlg.append(dlgBody, cardSaid);
 dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+dlg.addEventListener('close', () => { sctl?.abort(); stopAsking('table'); });
 let card: Scorecard | null = null;
 let unit: 'km' | 'count' = 'km';
 let sctl: AbortController | null = null;
+/** Some checks could not be computed, and the app asks for them again by itself. */
+let askingAgain = false;
 
-async function openScorecard() {
-  const s = store.get();
-  const v = viewMeta(s);
+function openScorecard() {
+  const v = viewMeta(store.get());
   if (!v) return;
   if (!dlg.isConnected) document.body.append(dlg);
-  card = null;
-  renderScorecard(v, 'Loading…');
-  dlg.showModal();
+  cardSaid.textContent = '';
+  if (!dlg.open) { dlgBody.replaceChildren(); dlg.showModal(); }
+  void loadScorecard(v);
+}
+
+const hasErrors = (c: Scorecard) => [c.total, ...c.groups].some((g) => Object.keys(g.errors ?? {}).length > 0);
+
+/** `quiet`: asked again by the app itself, so the table stays as it is until there is another answer. */
+async function loadScorecard(v: ViewMeta, quiet = false) {
+  if (!dlg.open) { stopAsking('table'); return; } // closed, before the browser said so
   sctl?.abort();
   sctl = new AbortController();
-  try {
-    card = await api.scorecard(queryState(s, false), v.key, sctl.signal);
-    renderScorecard(v);
-  } catch (e) {
-    if (!isAbort(e)) renderScorecard(v, `Could not load the table: ${(e as Error).message}`);
+  const failed = !!card && hasErrors(card);
+  if (!quiet) {
+    stopAsking('table');
+    askingAgain = false;
+    if (!failed || !dlgBody.hasChildNodes()) { card = null; renderScorecard(v, 'Loading…'); }
   }
+  const before = JSON.stringify([card, askingAgain]);
+  try {
+    card = await api.scorecard(queryState(store.get(), false), v.key, sctl.signal);
+    askingAgain = hasErrors(card) && askAgain('table', () => loadScorecard(v, true));
+    if (!hasErrors(card)) stopAsking('table');
+  } catch (e) {
+    if (isAbort(e)) return;
+    if (!quiet) { card = null; renderScorecard(v, `Could not load the table: ${(e as Error).message}`); return; }
+    askingAgain = askAgain('table', () => loadScorecard(v, true));
+  }
+  if (card && hasErrors(card)) cardSaid.textContent ||= 'Some requirements could not be computed. Atlas tries again by itself for a while.';
+  else if (failed) cardSaid.textContent = 'Every requirement is computed now.';
+  if (!quiet || JSON.stringify([card, askingAgain]) !== before) renderScorecard(v);
 }
 
 const pct = (n: number, d: number) => (d > 0 ? `${Math.round((100 * n) / d)} %` : '–');
@@ -197,7 +224,7 @@ function renderScorecard(v: ViewMeta, msg?: string) {
   const label = v.group_label ?? 'Group';
   const head = h('div', { class: 'dlg-head' }, h('h2', { id: 'scorecard-title' }, `${v.label}: requirements`),
     h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => dlg.close() }, '×'));
-  if (!card || msg) { dlg.replaceChildren(head, h('p', { class: msg?.startsWith('Could') ? 'error small pad' : 'muted small pad' }, msg ?? 'Loading…')); return; }
+  if (!card || msg) { dlgBody.replaceChildren(head, h('p', { class: msg?.startsWith('Could') ? 'error small pad' : 'muted small pad' }, msg ?? 'Loading…')); return; }
   const c = card;
   const checks = c.keys.map((k) => k === v.summary_key
     ? { key: k, label: v.summary_label ?? 'Every requirement', deadline: null as string | null, comment: 'Worst result of the requirements that apply' }
@@ -223,11 +250,20 @@ function renderScorecard(v: ViewMeta, msg?: string) {
   const notes = h('details', { class: 'sc-notes' }, h('summary', {}, 'How each requirement is checked'),
     h('ul', {}, ...v.checks.map((x) => h('li', {}, h('b', {}, x.label), x.deadline ? ` (${x.deadline})` : '', x.comment ? `: ${x.comment}` : ''))));
   const filtered = Object.entries(s.filters).some(([k, f]) => k !== v.group_by && !isFilterEmpty(f)) || s.q || s.graphs.length;
-  dlg.replaceChildren(head,
+  const buttons = () => [...dlgBody.querySelectorAll<HTMLElement>('button, summary')];
+  const text = (el: Element | null) => el?.getAttribute('aria-label') ?? el?.textContent;
+  const at = dlgBody.contains(document.activeElement) ? text(document.activeElement) : null;
+  const scroll = dlgBody.querySelector('.dlg-scroll')?.scrollTop ?? 0;
+  if (dlgBody.querySelector<HTMLDetailsElement>('.sc-notes')?.open) notes.setAttribute('open', '');
+  dlgBody.replaceChildren(head,
     h('div', { class: 'dlg-tools' }, c.total.km == null ? null : units,
       h('button', { type: 'button', class: 'btn btn-small', onclick: () => downloadCsv(v, checks) }, 'Download CSV'),
       filtered ? h('span', { class: 'muted small' }, 'For the current filters.') : null),
+    hasErrors(c) ? h('p', { class: 'small pad sc-again' }, 'Some requirements could not be computed. ', askingAgain ? 'Atlas tries again by itself. ' : '',
+      h('button', { type: 'button', class: 'link', onclick: () => void loadScorecard(v) }, 'Try again')) : '',
     h('div', { class: 'dlg-scroll' }, legend, table, notes));
+  dlgBody.querySelector('.dlg-scroll')!.scrollTop = scroll;
+  if (at != null) (buttons().find((b) => text(b) === at) ?? buttons()[0]).focus();
 }
 
 function downloadCsv(v: ViewMeta, checks: { key: string; label: string }[]) {
