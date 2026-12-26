@@ -108,3 +108,48 @@ test('a link that is valid stays as it is', async ({ page, errors: _ }) => {
   await page.waitForTimeout(300); // the address is written a moment after a change
   expect(new URL(page.url()).hash).toBe(`#${hash}`);
 });
+
+// A link that is opened wins from what was still waiting (#330).
+test('a link opened right after typing a search keeps its own search, also after a reload', async ({ page, errors: _ }) => {
+  await openApp(page, 'c=tunnel');
+  await page.locator('#q').pressSequentially('typed');
+  await paste(page, 'env=prod&c=siding&q=linked');
+  await expect(page.locator('#q')).toHaveValue('linked');
+  await expect(classBox(page, 'siding')).toBeChecked();
+  await page.waitForTimeout(600); // the typed text was due after 350 ms, and the address bar 150 ms later
+  await expect(page.locator('#q')).toHaveValue('linked');
+  expect(param(page, 'q')).toBe('linked');
+  await page.reload();
+  await expect(classBox(page, 'siding')).toBeChecked();
+  await expect(page.locator('#q')).toHaveValue('linked');
+});
+
+test('a link opened right after a filter was set wins from the write to the address bar', async ({ page, errors: _ }) => {
+  await openApp(page, 'c=tunnel');
+  // in one go, so that the write is overdue when the link comes in
+  await page.evaluate(() => {
+    document.querySelector<HTMLInputElement>('#class-list input[data-class="section-of-line"]')!.click();
+    const start = performance.now();
+    while (performance.now() - start < 200);
+    location.hash = 'env=prod&c=siding';
+  });
+  await expect(classBox(page, 'siding')).toBeChecked();
+  await expect.poll(() => param(page, 'map')).toBe(INITIAL); // written since
+  expect(param(page, 'c')).toBe('siding');
+  await page.goBack();
+  await expect(classBox(page, 'tunnel')).toBeChecked();
+});
+
+test('a link opened while the app is still starting is shown', async ({ page, errors: _ }) => {
+  let release = () => {};
+  const held = new Promise<void>((r) => { release = r; });
+  await page.route('**/api/envs', async (route) => { await held; await route.continue(); });
+  await page.goto('/#env=prod&c=tunnel');
+  await expect(page.locator('#q')).toBeVisible();
+  await paste(page, 'env=prod&c=siding');
+  release();
+  await expect(classBox(page, 'siding')).toBeChecked();
+  await expect(classBox(page, 'tunnel')).not.toBeChecked();
+  await expect.poll(() => param(page, 'map')).toBe(INITIAL);
+  expect(param(page, 'c')).toBe('siding');
+});

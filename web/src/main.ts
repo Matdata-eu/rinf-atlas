@@ -88,9 +88,10 @@ function initTopBar(envs: Env[]) {
   envSelect.addEventListener('change', () => store.set({ env: envSelect.value, selected: null, meta: null, graphs: [], profile: null }));
 
   // Long enough for a typed word to settle: each change asks TripleTrail for the results and facets.
-  const setQ = debounce((v: string) => store.set({ q: v }), 350);
+  // reads the field when it is due: a link opened in the meantime has put its own text there (onUrl)
+  const setQ = debounce(() => store.set({ q: qInput.value }), 350);
   qInput.value = store.get().q;
-  qInput.addEventListener('input', () => setQ(qInput.value));
+  qInput.addEventListener('input', () => setQ());
   qInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') store.set({ q: qInput.value }); });
 
   statusEl.addEventListener('click', () => openDatasets());
@@ -307,7 +308,8 @@ async function main() {
   // A link (any state in the hash) is self-contained: it also decides the vehicle check and the
   // line profile rows, which otherwise come from this browser's own settings.
   const fromLink = location.hash.length > 1;
-  const fromHash = parseHash(location.hash);
+  const startHash = location.hash;
+  const fromHash = parseHash(startHash);
   store.set({ ...fromHash, env: '' });
   initMap($('map'));
   initFacets();
@@ -347,12 +349,14 @@ async function main() {
     if (!envs.some((e) => e.key === next.env)) next.env = cur.env;
     if (next.env !== cur.env) next.meta = null; // loadMeta drops the unknown classes then
     else if (next.meta) Object.assign(next, dropUnknownClasses(next, next.meta));
+    qInput.value = next.q; // also while the user types there: a link wins from text still waiting (setQ)
     fromUrl(() => store.set(next), store.get.bind(store));
     persist(); // also when nothing changed: the address bar may still name what was dropped
     if (link.view) jumpToView(link.view);
   };
   window.addEventListener('popstate', onUrl);
   window.addEventListener('hashchange', onUrl);
+  if (location.hash !== startHash) onUrl(); // a link opened while the environments were loading
   maybeOpenTour();
 }
 

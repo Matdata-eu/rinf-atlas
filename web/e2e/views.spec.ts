@@ -78,8 +78,10 @@ test('a requirement check names its results in the filters, the chips, the legen
   for (const text of await labels.allTextContents()) expect(Object.values(names)).toContain(text);
   // a link with a value that no element has shows its name too, checked with 0
   for (const [value, name] of Object.entries(names)) {
+    // From an empty page: a goto in the open app can end on the app's own write of the last link, and a
+    // reload then cancels the new one before the browser has opened it (#330).
+    await page.goto('about:blank');
     await page.goto(`/#${filter(value)}`);
-    await page.reload();
     await expect(page.locator('#chips')).toContainText(`: ${name}`);
     await expect(page.locator('#view-facets .terms input:checked').first()).toBeVisible();
     await expect(page.locator('#view-facets .terms label:has(input:checked) .lbl')).toHaveText(name);
