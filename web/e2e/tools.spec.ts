@@ -184,6 +184,6 @@ test('vehicle check offers to load a type from ERATV', async ({ page, errors: _ 
   const field = panel.getByLabel('ERATV Type ID or the link to the type’s page');
   await field.fill('not a type');
   await panel.getByRole('button', { name: 'Load', exact: true }).click();
-  await expect(panel.locator('.eratv [role=status]')).toContainText('Enter a Type ID');
+  await expect(panel.locator('.eratv-msg')).toContainText('Enter a Type ID');
   await expect(panel.getByRole('button', { name: 'Upload XML…' })).toBeEnabled();
 });

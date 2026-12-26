@@ -13,6 +13,7 @@ upload the XML export instead (downloaded by hand from the type's ERATV page).
 from __future__ import annotations
 
 import logging
+import math
 import time
 from collections import deque
 
@@ -27,10 +28,16 @@ RECENT = 3600            # a refresh within this many seconds of the last fetch 
 CAPTCHA_PAUSE = 3600
 BLOCKED_PAUSE = 900
 
+# per reason: what a lookup says that ran into it, and what the ones after it say during the pause
 MSG = {
-    "captcha": "ERATV asked for a CAPTCHA, which RINF Atlas does not answer. Open the type in ERATV, "
-               "download its XML export and upload it here.",
-    "blocked": "ERATV is not answering at the moment. Try again later, or upload the type's XML export.",
+    "captcha": ("ERATV asked for a CAPTCHA, which RINF Atlas does not answer. Lookups are paused for {left}. Open "
+                "the type in ERATV, download its XML export and upload it here.",
+                "ERATV asked for a CAPTCHA a while ago, which RINF Atlas does not answer, so lookups are paused for "
+                "everybody. Try again in {left}, or open the type in ERATV, download its XML export and upload it here."),
+    "blocked": ("ERATV did not answer. Lookups are paused for {left}. Try again after that, or upload the type's XML "
+                "export.",
+                "ERATV did not answer a moment ago, so lookups are paused for everybody. Try again in {left}, or upload "
+                "the type's XML export."),
 }
 
 
@@ -127,7 +134,7 @@ class Lookups:
         vocab = self.vocab(b)
         now = self.clock()
         if now < self.paused_until:
-            raise Failed(self.paused_reason, MSG[self.paused_reason])
+            raise self._paused(tried=False)
         while self.fetches and self.fetches[0] < now - 3600:
             self.fetches.popleft()
         if len(self.fetches) >= self.cfg.eratv.lookups_per_hour:
@@ -146,15 +153,21 @@ class Lookups:
                 ex = client.export(iid, viewed=True)
         except CaptchaRequired:
             self._pause("captcha", CAPTCHA_PAUSE)
-            raise Failed("captcha", MSG["captcha"]) from None
+            raise self._paused(tried=True) from None
         except Blocked:
             self._pause("blocked", BLOCKED_PAUSE)
-            raise Failed("blocked", MSG["blocked"]) from None
+            raise self._paused(tried=True) from None
         b.note_id(iid, ex.type_id, ex.state)
         if ex.state != "PUBLISHED" or not ex.xml:
             raise Failed("not_public", f"ERATV did not export {tid} as a published type ({ex.state or 'nothing'})")
         got, _ = b.store(vocab, ex.xml, iid, source="eratv")
         return got, None
+
+    def _paused(self, tried: bool) -> Failed:
+        """Why there is no answer, with the time left of the pause (whole minutes, at least 1)."""
+        n = max(1, math.ceil((self.paused_until - self.clock()) / 60))
+        return Failed(self.paused_reason, MSG[self.paused_reason][0 if tried else 1].format(
+            left=f"{n} minute{'' if n == 1 else 's'}"))
 
     def _pause(self, reason: str, seconds: float) -> None:
         self.paused_until = self.clock() + seconds

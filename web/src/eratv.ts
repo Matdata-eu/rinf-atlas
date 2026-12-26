@@ -27,12 +27,17 @@ let loaded: { type: EratvType; configs: V.EratvConfiguration[]; picked: Set<numb
 let ctxRef: EratvCtx | null = null;
 let run = 0;                                // a newer lookup makes older ones stop
 
-const rerender = () => ctxRef?.rerender();
+// The panel is drawn again with every message, and a screen reader can miss a status that is new in the
+// page, so this one stays.
+const said = h('p', { class: 'sr-only', role: 'status', id: 'eratv-said' });
+
+const rerender = () => { ctxRef?.rerender(); said.textContent = msg?.text ?? ''; };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function init() {
   if (info !== undefined) return;
   info = null;
+  document.body.append(said);
   eratvApi.info().then((i) => { info = i; return i.stored ? eratvApi.list() : []; })
     .then((l) => { known = l; rerender(); })
     .catch(() => { info = null; });
@@ -195,7 +200,7 @@ export function eratvSection(ctx: EratvCtx): HTMLElement {
       h('button', { class: 'btn btn-small', type: 'button', disabled: busy || !ctx.rules, onclick: () => load() }, busy ? 'Loading…' : 'Load'),
       h('button', { class: `btn btn-small${stuck ? ' btn-primary' : ''}`, type: 'button', disabled: busy || !ctx.rules,
         title: 'Upload the XML export of a type, downloaded from its page in ERATV', onclick: () => file.click() }, 'Upload XML…'), file),
-    msg ? h('p', { class: `small ${msg.error ? 'error' : 'muted'}${busy ? ' loading-text' : ''}`, role: 'status' }, msg.text) : null,
+    msg ? h('p', { class: `eratv-msg small ${msg.error ? 'error' : 'muted'}${busy ? ' loading-text' : ''}` }, msg.text) : null,
     stuck && m ? h('p', { class: 'small' }, h('a', { href: `https://eratv.era.europa.eu/Eratv/Home/View/${m[0]}`, target: '_blank', rel: 'noopener' },
       `Open ${m[0]} in ERATV`), ', choose the XML export, then upload the file here.') : null,
     result());
