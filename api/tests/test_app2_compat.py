@@ -583,10 +583,12 @@ def test_a_vehicle_fits_larger_gauging_profiles():
     train = cx.Train.model_validate({"vehicles": [{"values": {"gaugingProfile": [ga]}},
                                                   {"values": {"gaugingProfile": [gb]}}]})
     profile, _ = cx.combine(rules, train)
-    assert profile["gaugingProfile"] == [gb, gc]
+    # every profile that both fit: not the smaller ones, and the national ones that GB fits too
+    assert {gb, gc} <= set(profile["gaugingProfile"]) and not {g1, ga} & set(profile["gaugingProfile"])
     rule = next(r for r in rules if r["key"] == "gaugingProfile")
     steps = cx.explain_rule(rule, {r["key"]: r for r in rules}, ["track"], "section")["steps"]
-    assert "also fits \u201c20\u201d and \u201c30\u201d" in next(s["text"] for s in steps if s["topic"] == "alsoFits")
+    text = next(s["text"] for s in steps if s["topic"] == "alsoFits")
+    assert "A vehicle with \u201c10\u201d also fits \u201c20\u201d" in text and "\u201c30\u201d" in text
 
 
 def test_a_saved_profile_with_an_old_value_still_runs():
@@ -767,3 +769,77 @@ def test_only_what_is_valid_today_is_checked(client, monkeypatch):
     assert ix.tracks_of["http://ex/S1"] == [("running-track", "http://ex/T2")]
     # T3 has no period of its own, so it counts for S2 whatever S2's period is
     assert [t for _, t in ix.tracks_of["http://ex/S2"]] == ["http://ex/T3"]
+
+
+NONE_B, NONE_O = C + "train-protection-legacy-systems/00", C + "other-protection-control-warning/100"
+L1 = C + "etcs-levels/20"
+
+
+def _protection(profile, class_b, levels):
+    """(result, note of the class B rule) for a track with these class B systems and ETCS levels."""
+    from app2 import compat2 as c2
+    checks, _ = c2.compile_profile(_defs()["compat"]["rules"], profile)
+    x = c2.Feat({"protectionLegacySystem": class_b, "etcs.etcsLevelType": levels}, {}, {})
+    results = [c.run(x)[0] for c in checks]
+    note = next((c.note(x) for c in checks if c.key == "protectionLegacySystem" and c.note), None)
+    return c2.combined(checks, results), note
+
+
+@pytest.mark.parametrize("none", [NONE_B, NONE_O])  # "None" is in two of ERA's code lists
+def test_a_track_that_says_it_has_no_class_b_system(none):
+    """rinf-atlas#278, decision 0002: "None" is not a system that the vehicle must have. With no ETCS
+    on the track either it asks for no train protection; else the ETCS rules decide."""
+    from app2.compat2 import FAIL, OK, UNKNOWN
+    both, pzb = {"etcsLevel": [L1, L2], "protectionLegacySystem": [PZB]}, {"protectionLegacySystem": [PZB]}
+    without = {"etcsLevel": [LN], "protectionLegacySystem": [PZB]}  # "No ETCS installed"
+    nothing = {"protectionLegacySystem": [none]}
+
+    def res(profile, class_b, levels):
+        return _protection(profile, class_b, levels)[0]
+    # a real system next to "None": compared on that system
+    assert [res(p, [none, PZB], [LN]) for p in (both, pzb, without, nothing)] == [OK, OK, OK, FAIL]
+    assert [res(p, [none, KVB], [LN]) for p in (both, pzb, without, nothing)] == [FAIL] * 4
+    # only "None", and no ETCS: any vehicle
+    for level in ("10", "50", "60"):
+        assert [res(p, [none], [C + f"etcs-levels/{level}"]) for p in (both, pzb, without, nothing)] == [OK] * 4
+    # only "None", and ETCS: the ETCS rules decide, unknown without an ETCS level of the vehicle
+    assert [res(p, [none], [L2]) for p in (both, pzb, without, nothing)] == [OK, UNKNOWN, FAIL, UNKNOWN]
+    assert res({**both, "etcsLevel": [L1]}, [none], [L2]) == FAIL
+    # only "None", and no ETCS level given
+    assert [res(p, [none], []) for p in (both, pzb, without, nothing)] == [UNKNOWN] * 4
+    # the track says nothing about class B: as before
+    assert [res(p, [], [L2]) for p in (both, pzb, without)] == [OK, UNKNOWN, FAIL]
+    assert [res(p, [], [LN]) for p in (both, pzb, without, nothing)] == [UNKNOWN] * 4
+
+
+def test_a_vehicle_with_only_an_etcs_compatibility_is_not_known_to_have_etcs():
+    from app2.compat2 import UNKNOWN
+    profile = {"etcsSystemCompatibility": [ESC_A], "protectionLegacySystem": [PZB]}
+    result, note = _protection(profile, [NONE_B], [L2])
+    assert result == UNKNOWN and note.endswith("fill in ETCS level on board")
+
+
+def test_the_reason_of_a_track_without_class_b():
+    both = {"etcsLevel": [L2], "protectionLegacySystem": [PZB]}
+    assert _protection(both, [NONE_B], [LN])[1] == "The track has no class B train protection, so it asks for none in the cab"
+    assert _protection(both, [NONE_B, KVB], [LN])[1] is None
+
+
+def test_a_pantograph_row_without_a_speed_does_not_hide_a_limit():
+    """rinf-atlas#278: a row with speed 0 may apply. It never makes a track compatible, and next to a
+    row that allows the train it makes the result unknown when it does not."""
+    from app2.compat2 import Rec
+    rows = [Rec(speed=160, number=2, distance=35)]
+    f = {"trackRaisedPantographsDistanceAndSpeed": rows}
+    p = {"raisedPantographs": 2, "maxSpeed": 100}
+    assert _run(p, f) == {"raisedPantographs": 0}
+    rows.append(Rec(speed=0, number=1, distance=0))
+    assert _run(p, f) == {"raisedPantographs": 1}
+    rows[1] = Rec(speed=0, number=2, distance=20)
+    assert _run(p, f) == {"raisedPantographs": 0}
+
+
+def test_a_value_that_stands_for_several_matches_any_of_them():
+    from app import compat as cx
+    rule = {"aliases": {"a": ["b", "c"], "d": "e"}}
+    assert [cx.stands_for(rule, x) for x in ("a", "d", "f")] == [["b", "c"], ["e"], ["f"]]

@@ -9,6 +9,8 @@ so the SQL compiler, the API and the web keep working unchanged.
 - A rule's compat:edgePath becomes the atlas:compareTo facet whose sh:path is the same path
   (the branches of an sh:alternativePath each their own facet). A path no indexed facet has is
   a ShapeError.
+- What Atlas does not take over is in NOT_TAKEN: whole rules, and single terms of a rule. A test
+  compares it with gaps(), so that nothing is left out without a word (rinf-atlas#278).
 - What only Atlas needs (facet keys of record fields, the speed facets that cap a selected
   speed, the units it shows, the option values its saved profiles use) comes from an overlay:
   the compatibility shape itself, with atlas:sharedRules and one sh:property per characteristic
@@ -17,7 +19,6 @@ so the SQL compiler, the API and the web keep working unchanged.
 
 from __future__ import annotations
 
-import re
 import shutil
 from pathlib import Path
 
@@ -159,34 +160,106 @@ def _nested(st, r: _Reader, term) -> str:
     return "[ " + " ; ".join(sorted(parts)) + " ]"
 
 
-# rr: terms of rules.ttl that Atlas's evaluator has no counterpart for yet. compat_turtle leaves
-# them out, and gaps() names them per rule, so the parity test lists each one (rinf-atlas#176).
-_NOT_YET: dict[str, str] = {}
+# What Atlas does not take over from rules.ttl, with the reason (rinf-atlas#278, decision 0002): a
+# whole rule (key -> reason), or terms of a rule (key -> {place: reason}, a place as in gaps()). A
+# term may only be left out when the result without it is the same or stricter: leaving it out must
+# never make a track compatible that is not, or that is unknown. Otherwise leave out the whole rule.
+_LATER = "a rule of its own, with facets Atlas does not have yet (rinf-atlas#278, step 3)"
+_FAILS = "a system or material that may match counts as one that does not match: not compatible instead of unknown"
+_SPEED_0 = ("a row with a speed of 0 (no speed given) never makes a track compatible: it counts as a row for no "
+            "speed, and next to a row that allows the train it makes the result unknown when it does not")
+NOT_TAKEN: dict[str, str | dict[str, str]] = {
+    "snowIceHail": _LATER,
+    "standstillCurrent": _LATER,
+    "contactForce": _LATER,
+    "hotAxleBox": _LATER,
+    "trafficCode": "freight on high-speed lines: not asked for in Atlas yet",
+    "wheelSetGauge": {
+        "whenNotApplicable": "the same: a track without a value is unknown, whatever it says is not applicable",
+    },
+    "energySupplySystem": {
+        "whenNotApplicable": "the same: a track without a value is unknown, whatever it says is not applicable",
+        "impliedValue/over": "the same: Atlas always counts an implied value, next to what the track states",
+        "noneReason": "text only: Atlas says \"Compatible in ... mode\"",
+    },
+    "contactLineSystemType": {"noneReason": "text only: Atlas says \"Compatible in ... mode\""},
+    "contactStripMaterial": {"mayMatch": _FAILS, "messageWhenMaybe": "text of mayMatch"},
+    "protectionLegacySystem": {
+        "mayMatch": _FAILS,
+        "messageWhenMaybe": "text of mayMatch",
+        "fitsInCountry": "PZB 90 on an INDUSI I60 track in Croatia, Romania and Slovenia stays not compatible",
+    },
+    "raisedPantographs": {
+        "field/noLimitFor": "a limit for several raised pantographs also counts for a train with one",
+        "selectBy/unknownValue": _SPEED_0,
+    },
+    "lineCategory": {"selectBy/unknownValue": _SPEED_0},
+    "massPerMetre": {"selectBy/unknownValue": _SPEED_0},
+    "axleLoad": {
+        "selectBy/unknownValue": _SPEED_0,
+        "notApplicableWhen/rule": "the axle load is also checked where the line category is",
+        "notApplicableReason": "text of notApplicableWhen/rule",
+    },
+}
 
 
-# rr: terms of rules.ttl that only RINF Routing's planner reads (its finding categories,
-# mitigations and messages): Atlas has its own, so leaving them out is no gap.
-_PLANNER_ONLY = {RR + t for t in ("category", "derogable", "mitigation", "group", "messageWhenMissing")}
+# terms of rules.ttl that only RINF Routing's planner reads (its finding categories, mitigations
+# and messages): Atlas has its own, so leaving them out is no gap.
+_PLANNER_ONLY = {"mitigation", "group", "messageWhenMissing", "selectBy/messageWhenMissing"}
 
-# every rr: term this adapter maps, read from its own source: a term rules.ttl gains later and
-# nobody maps is a gap too, rather than left out without a word (rinf-atlas#197)
-_HANDLED = {RR + t for t in re.findall(r'RR \+ "(\w+)"', Path(__file__).read_text())} - set(_NOT_YET)
+# every place this adapter reads: the terms on the path from the rule. A term rules.ttl gains
+# later, or uses in another place, is a gap (rinf-atlas#197, #278).
+_READ = {place for under, terms in {
+    "": "allOf alsoFits anyOf brakingDistance category checkIgnore checkMessage checkPath combineBy constraint "
+        "datatype derogable edgePath estimateNote estimateWithout field impliedValue key lengthFrom linked "
+        "missingReason noneFrom noneValue notApplicableReason notApplicableWhen option order paramGroup requires "
+        "scope selectBy technicalUnless trackNoneReason unit unknownValue valueAlias vehicleDefault vehiclePath "
+        "whenMissing withoutLabel withoutMatches withoutValue",
+    "alsoFits/": "fits value",
+    "brakingDistance/": "caveatPath declaredFrom gradientPath responseDefault responseFrom speedFrom speedPath "
+                        "stoppingDistanceFrom stoppingSpeedFrom",
+    "field/": "constraint edgePath factor key rank vehiclePath",
+    "impliedValue/": "path value when",
+    "linked/": "featureClass path valuePath",
+    "notApplicableWhen/": "key value",
+    "option/": "anyTrack choice matches maybe pathValue",
+    "selectBy/": "capPath constraint edgePath key vehiclePath",
+    "valueAlias/": "sameAs value",
+}.items() for place in (under + t for t in terms.split())}
 
 
 def gaps(rules_ttl: str) -> dict[str, list[str]]:
-    """Per rule key, the rr: terms Atlas leaves out: _NOT_YET, and any rr: term on the rule or
-    its braking node the adapter does not map."""
+    """Per rule key, the rr: and compat: terms the adapter does not read, each by its place in the
+    rule (`impliedValue/over`), nested nodes included. NOT_TAKEN says why for each."""
     rr = _Rules(rules_ttl)
-    out: dict[str, list[str]] = {}
-    for n in rr.rules():
-        nodes = [n, *rr.r.objs(n, RR + "brakingDistance")]
-        found = sorted({q.predicate.value.removeprefix(RR) for x in nodes
-                        for q in rr.st.quads_for_pattern(x, None, None)
-                        if q.predicate.value.startswith(RR)
-                        and q.predicate.value not in _HANDLED | _PLANNER_ONLY})
+    out: dict[str, set[str]] = {}
+
+    def look(node, under: str, found: set[str]) -> None:
+        for q in rr.st.quads_for_pattern(node, None, None):
+            term = q.predicate.value
+            if not term.startswith((RR, COMPAT)):
+                continue
+            place = under + term.removeprefix(RR).removeprefix(COMPAT)
+            if place in _PLANNER_ONLY:
+                continue
+            if place == "notApplicableReason" and not _not_applicable(rr.r, rr_node):
+                found.add(place)
+            elif place not in _READ:
+                found.add(place)  # what is below it is left out with it
+            elif isinstance(q.object, ox.BlankNode) and not place.endswith(("Path", "/path")):
+                look(q.object, place + "/", found)
+
+    for rr_node in rr.rules():
+        found: set[str] = set()
+        look(rr_node, "", found)
         if found:
-            out[rr.key_of(n)] = found
-    return out
+            out[rr.key_of(rr_node)] = found
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def _not_applicable(r: _Reader, rule) -> list:
+    """The rule's rr:notApplicableWhen that name an input's value (not those that name a rule)."""
+    return [na for na in r.objs(rule, RR + "notApplicableWhen") if r.one(na, RR + "rule") is None]
 
 
 def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
@@ -206,6 +279,8 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
     props = []
     for n in rr.rules():
         key = rr.key_of(n)
+        if isinstance(NOT_TAKEN.get(key), str):
+            continue
         what = f"rules.ttl {key}"
         p: dict[str, list[str]] = {}
 
@@ -279,10 +354,10 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
             put(ATLAS + "whenMissing", f"<{ATLAS}Incompatible>")
         if (wm := r.one(n, RR + "whenMissing")) is not None and wm.value == RR + "NotApplicable":
             put(ATLAS + "whenMissing", f"<{ATLAS}NotApplicable>")
-        for na in r.objs(n, RR + "notApplicableWhen"):
+        for na in _not_applicable(r, n):
             put(ATLAS + "notApplicableWhen", f"[ <{ATLAS}characteristic> {_lit(r.lit(na, RR + 'key'))} ; "
                                              f"<{ATLAS}value> {_t(r.one(na, RR + 'value'))} ]")
-        if (nr := r.label(n, RR + "notApplicableReason")) is not None:
+        if ATLAS + "notApplicableWhen" in p and (nr := r.label(n, RR + "notApplicableReason")) is not None:
             put(ATLAS + "notApplicableReason", _lit(nr))
 
         for pred in (SH + "path", ATLAS + "option", ATLAS + "notApplicableWhen"):  # vehicle paths and values Atlas stores
@@ -376,8 +451,12 @@ def _compared(rr: _Rules, n, put, tracks: _Facets, shapes, class_of: dict, what:
     else:
         put(ATLAS + "constraint", f"<{constraint.value}>")
 
+    # with rr:trackNoneReason the "none" values are about the track, which then asks for nothing
+    track_none = r.label(n, RR + "trackNoneReason")
     for nv in r.objs(n, COMPAT + "noneValue"):
-        put(ATLAS + "noneValue", _t(nv))
+        put(ATLAS + ("noneValue" if track_none is None else "trackNoneValue"), _t(nv))
+    if track_none is not None:
+        put(ATLAS + "trackNoneReason", _lit(track_none))
     if (wv := r.one(n, RR + "withoutValue")) is not None:
         put(ATLAS + "withoutValue", _t(wv))
         put(ATLAS + "withoutMatches", *(_t(x) for x in r.objs(n, RR + "withoutMatches")))
@@ -400,7 +479,8 @@ def _compared(rr: _Rules, n, put, tracks: _Facets, shapes, class_of: dict, what:
     for af in r.objs(n, RR + "alsoFits"):
         put(
             ATLAS + "alsoFits",
-            f"[ <{ATLAS}value> {_t(r.one(af, RR + 'value'))} ; <{ATLAS}fits> {_t(r.one(af, RR + 'fits'))} ]",
+            *(f"[ <{ATLAS}value> {_t(r.one(af, RR + 'value'))} ; <{ATLAS}fits> {_t(x)} ]"
+              for x in r.objs(af, RR + "fits")),
         )
     _options(r, n, put)
 
@@ -444,6 +524,7 @@ def _record(rr: _Rules, n, own: list, fields: list, put, tracks: _Facets, what: 
         parts = [f"<{ATLAS}name> {_lit(field_name(s))}", f"<{ATLAS}characteristic> {_lit(r.lit(s, RR + 'key'))}"]
         # rr:capPath: the track's value there caps the selecting speed (atlas:speedFacet)
         parts += [f"<{ATLAS}speedFacet> {_lit(tracks.key(r.path(c), what))}" for c in r.objs(s, RR + "capPath")]
+        parts += [f"<{ATLAS}unknownValue> {_t(u)}" for u in r.objs(s, RR + "unknownValue")]
         return "[ " + " ; ".join(parts) + " ]"
 
     ranks = r.objs(own[0], COMPAT + "rank") if own else []

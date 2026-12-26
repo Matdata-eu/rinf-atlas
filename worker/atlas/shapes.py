@@ -112,6 +112,12 @@ class CompatRule:
     none_value: str | None = None
     none_from: str | None = None
     missing_reason: str | None = None  # atlas:missingReason, shown for such a track
+    # Track values that say the track has no such system (atlas:trackNoneValue, e.g. class B "None"):
+    # a track with only these does not ask for it, for this reason, whatever the vehicle has. On a
+    # vehicle they are no system either. Whether the track asks for another system of the same
+    # atlas:anyOf group (ETCS) is up to that system's rules (rinf-atlas#278).
+    track_none_values: list[str] = field(default_factory=list)
+    track_none_reason: str | None = None
     # A vehicle option meaning "does not have the system" (atlas:withoutValue, e.g. no ETCS),
     # labelled without_label. In the comparison it stands for without_matches: the track
     # values such a vehicle runs on (e.g. no ETCS, level 0, NTC); other values fail.
@@ -123,9 +129,9 @@ class CompatRule:
     # era:notApplicable era:etcs counts as ETCS level N.
     implied: list[dict] = field(default_factory=list)
     # A vehicle value that stands for another one in the comparison (atlas:valueAlias
-    # [ atlas:value ; atlas:sameAs ]): {value: same_as}, e.g. ERATV's "axle counters" is
-    # RINF's "wheel detector".
-    aliases: dict[str, str] = field(default_factory=dict)
+    # [ atlas:value ; atlas:sameAs ]): {value: [same_as]}, e.g. ERATV's "axle counters" is
+    # RINF's "wheel detector". A value can stand for several: any of them matches.
+    aliases: dict[str, list[str]] = field(default_factory=dict)
     # A vehicle value that also fits on tracks with other values (atlas:alsoFits
     # [ atlas:value ; atlas:fits ], transitive): {value: [values it fits directly]}, e.g. a
     # vehicle built to gauging GA also fits GB and GC lines (rr:alsoFits in rinf-routing).
@@ -541,6 +547,7 @@ def compact_path(path: str) -> str:
 
 _ORDER = [SH + "path", ATLAS + "characteristic", RDFS + "label", RDFS + "comment", ATLAS + "compareTo",
           ATLAS + "constraint", ATLAS + "appliesTo", ATLAS + "whenMissing", ATLAS + "noneValue",
+          ATLAS + "trackNoneValue", ATLAS + "trackNoneReason",
           ATLAS + "noneFrom", ATLAS + "missingReason", ATLAS + "withoutValue", ATLAS + "withoutLabel",
           ATLAS + "withoutMatches", ATLAS + "impliedValue", ATLAS + "anyOf", ATLAS + "allOf", ATLAS + "unknownValue", ATLAS + "termValue", ATLAS + "category", ATLAS + "derogable", SH + "datatype", ATLAS + "unit", SH + "order"]
 
@@ -668,7 +675,9 @@ def _select_by(r: _Reader, node, names: set[str], what: str) -> dict | None:
     out = {"field": r.lit(sel, ATLAS + "name"), "characteristic": r.lit(sel, ATLAS + "characteristic"),
            # atlas:speedFacet: the track's highest value of these facets caps the vehicle's value (a
            # train never runs faster than the track allows)
-           "cap_facets": sorted(o.value for o in r.objs(sel, ATLAS + "speedFacet") if isinstance(o, ox.Literal))}
+           "cap_facets": sorted(o.value for o in r.objs(sel, ATLAS + "speedFacet") if isinstance(o, ox.Literal)),
+           # atlas:unknownValue: values of the field that say nothing (a speed of 0)
+           "unknown": sorted((_term(o) for o in r.objs(sel, ATLAS + "unknownValue")), key=str)}
     if out["field"] not in names or not out["characteristic"]:
         raise ShapeError(f"{what}: atlas:selectBy needs an atlas:name of a field and an atlas:characteristic")
     return out
@@ -870,19 +879,26 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
         none_value = _iri(r.one(prop, ATLAS + "noneValue"))
         if r.one(prop, ATLAS + "noneValue") is not None and (not none_value or kind != "terms"):
             raise ShapeError(f"compatibility.{key}: atlas:noneValue must be an IRI, on a rule compared by value")
+        track_none = sorted(x for x in (_iri(o) for o in r.objs(prop, ATLAS + "trackNoneValue")) if x)
+        track_none_reason = r.label(prop, ATLAS + "trackNoneReason")
+        if bool(track_none) != bool(track_none_reason) or track_none and (none_value or constraint != "hasValue"
+                                                                          or kind != "terms"):
+            raise ShapeError(f"compatibility.{key}: atlas:trackNoneValue needs atlas:trackNoneReason, IRIs, and a "
+                             f"sh:hasValue rule compared by value without atlas:noneValue")
         without_value = _iri(r.one(prop, ATLAS + "withoutValue"))
         without_matches = sorted(x for x in (_iri(o) for o in r.objs(prop, ATLAS + "withoutMatches")) if x)
         if r.one(prop, ATLAS + "withoutValue") is not None and (not without_value or kind != "terms"
                                                                or constraint != "hasValue" or not without_matches):
             raise ShapeError(f"compatibility.{key}: atlas:withoutValue must be an IRI, on a sh:hasValue rule "
                              f"compared by value, with atlas:withoutMatches IRIs")
-        aliases = {}
+        aliases: dict[str, list[str]] = {}
         for an in r.objs(prop, ATLAS + "valueAlias"):
             a, b = _iri(r.one(an, ATLAS + "value")), _iri(r.one(an, ATLAS + "sameAs"))
             if not a or not b or kind != "terms":
                 raise ShapeError(f"compatibility.{key}: atlas:valueAlias needs atlas:value and atlas:sameAs IRIs, "
                                  f"on a rule compared by value")
-            aliases[a] = b
+            aliases.setdefault(a, []).append(b)
+        aliases = {a: sorted(bs) for a, bs in sorted(aliases.items())}
         also_fits: dict[str, list[str]] = {}
         for af in r.objs(prop, ATLAS + "alsoFits"):
             a, b = _iri(r.one(af, ATLAS + "value")), _iri(r.one(af, ATLAS + "fits"))
@@ -925,7 +941,8 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             facets=facets, applies_to=applies, kind=kind, datatype=dt, unit=r.lit(prop, ATLAS + "unit"),
             comment=r.label(prop, RDFS + "comment", SH + "description"), order=int(r.lit(prop, SH + "order", "100")),
             when_missing=when_missing, none_value=none_value, none_from=r.lit(prop, ATLAS + "noneFrom"),
-            missing_reason=r.label(prop, ATLAS + "missingReason"), section_facets=section_facets,
+            missing_reason=r.label(prop, ATLAS + "missingReason"), track_none_values=track_none,
+            track_none_reason=track_none_reason, section_facets=section_facets,
             without_value=without_value, without_label=r.label(prop, ATLAS + "withoutLabel"),
             without_matches=without_matches if without_value else [], term_values=term_values, implied=implied,
             aliases=aliases, also_fits=also_fits,
