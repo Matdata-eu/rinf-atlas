@@ -105,6 +105,24 @@
 #                       whatever the vehicle has; whether it asks for another
 #                       system of the atlas:anyOf group is up to that system's
 #                       rules. On a vehicle such a value is no system
+#   atlas:mayMatch      [ atlas:value v ; atlas:maybe t, ... ]: a vehicle with v may
+#                       work on a track with t, but the data does not say so: a
+#                       track that offers nothing better is unknown, not
+#                       "not compatible", with atlas:messageWhenMaybe
+#   atlas:fitsInCountry [ atlas:value v ; atlas:fits t, ... ; atlas:facet key ;
+#                       atlas:inCountry c, ... ]: v also fits t on a track whose
+#                       country (that facet) is one of these (PZB 90 on INDUSI
+#                       I60 in Croatia, Romania and Slovenia)
+#   atlas:notApplicableWhen  [ atlas:characteristic input ; atlas:value v ]: the
+#                       rule does not concern a train with that value;
+#                       [ atlas:rule key ]: nor a track on which that rule gives
+#                       a result (axle load where the line category is judged).
+#                       With atlas:notApplicableReason, the text shown
+#   atlas:noLimitFor    in atlas:recordField: a train with this value is not
+#                       limited by rows with a higher one (one raised pantograph)
+#   atlas:unknownValue  track value(s) that say nothing. In atlas:selectBy: the
+#                       row does not say for which speed it holds (a speed of
+#                       0), so it can make a track unknown, never compatible
 #   atlas:noneFrom      characteristic key of the rule with atlas:noneValue that
 #                       tells whether the system is absent; whenMissing and
 #                       noneValue then apply only where it is absent, a missing

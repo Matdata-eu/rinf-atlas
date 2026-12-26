@@ -826,9 +826,9 @@ def test_the_reason_of_a_track_without_class_b():
 
 
 def test_a_row_with_speed_0_never_makes_a_track_compatible():
-    """RINF has a speed of 0 where none is given. shared_rules.NOT_TAKEN says that such a row counts
-    for no speed: a pass on the other rows stands, as in the shared rules, and the row alone gives no
-    pass, where the shared rules may (rinf-atlas#278)."""
+    """RINF has a speed of 0 where none is given (atlas:unknownValue in atlas:selectBy). Such a row can make
+    a track unknown, never compatible: the shared rules let it pass when the track has no other row
+    (rinf-atlas#363)."""
     from app2.compat2 import FAIL, OK, UNKNOWN, Rec
     c2_, d4 = C + "load-capability-line-categories/40", C + "load-capability-line-categories/90"  # 20 t, 22.5 t
 
@@ -839,20 +839,131 @@ def test_a_row_with_speed_0_never_makes_a_track_compatible():
     keys = ("lineCategory", "axleLoad", "massPerMetre")
     # the row at the train's speed allows it: the row without a speed changes nothing
     assert load({**heavy, "maxSpeed": 100}, (d4, 120), (c2_, 0)) == dict.fromkeys(keys, OK)
-    # only the row without a speed allows it: not compatible at the speed of the other row, else unknown
-    assert load({**heavy, "maxSpeed": 100}, (c2_, 120), (d4, 0)) == dict.fromkeys(keys, FAIL)
+    # only the row without a speed allows it: whether that holds at the train's speed is unknown
+    assert load({**heavy, "maxSpeed": 100}, (c2_, 120), (d4, 0)) == dict.fromkeys(keys, UNKNOWN)
+    assert load({**heavy, "maxSpeed": 100}, (c2_, 120), (c2_, 0)) == {
+        "lineCategory": FAIL, "axleLoad": OK, "massPerMetre": FAIL}
     assert load({**heavy, "maxSpeed": 140}, (c2_, 120), (d4, 0)) == dict.fromkeys(keys, UNKNOWN)
-    # no other row
-    assert load({**heavy, "maxSpeed": 100}, (d4, 0)) == dict.fromkeys(keys, UNKNOWN)
-    assert load({**heavy, "maxSpeed": 100}, (c2_, 0)) == dict.fromkeys(keys, FAIL)
+    # no other row: the shared rules give a result for the line category, so the axle load is not asked
+    assert load({**heavy, "maxSpeed": 100}, (d4, 0)) == {"lineCategory": UNKNOWN, "axleLoad": OK, "massPerMetre": UNKNOWN}
+    assert load({**heavy, "maxSpeed": 100}, (c2_, 0)) == {"lineCategory": FAIL, "axleLoad": OK, "massPerMetre": FAIL}
 
     def pantographs(*rows):
         return _run({"raisedPantographs": 2, "pantographSpacing": 20, "maxSpeed": 100},
                     {"trackRaisedPantographsDistanceAndSpeed": [Rec(speed=s, number=n, distance=d) for s, n, d in rows]}
                     )["raisedPantographs"]
     assert pantographs((130, 2, 8), (0, 2, 35)) == OK
-    assert pantographs((130, 1, 8), (0, 2, 8)) == FAIL
+    assert pantographs((130, 1, 8), (0, 2, 35)) == FAIL  # 20 m apart, where the row without a speed asks 35
+    assert pantographs((130, 1, 8), (0, 2, 8)) == UNKNOWN
     assert pantographs((0, 2, 8)) == UNKNOWN
+
+
+def _noted(profile, key, facets):
+    """The result and the note of one rule of a profile, on a track with these facets."""
+    from app2 import compat2 as c2
+    checks, _ = c2.compile_profile(_defs()["compat"]["rules"], profile)
+    c = next(c for c in checks if c.key == key)
+    x = c2.Feat(facets)
+    return c.run(x)[0], c.note(x) if c.note else None
+
+
+INDUSI, PZB_ANY = C + "train-protection-legacy-systems/53", C + "train-protection-legacy-systems/eratv/PZB"
+PZB90 = C + "train-protection-legacy-systems/56"
+COUNTRY = "http://publications.europa.eu/resource/authority/country/"
+
+
+def test_a_class_b_system_that_may_match_is_unknown():
+    """rr:mayMatch (rinf-atlas#363): PZB is the family of PZB 90, and does not say which version."""
+    from app2.compat2 import FAIL, OK, UNKNOWN
+    track = lambda *v: {"protectionLegacySystem": list(v)}  # noqa: E731
+    profile = {"protectionLegacySystem": [PZB_ANY]}
+    result, note = _noted(profile, "protectionLegacySystem", track(PZB90))
+    assert result == UNKNOWN
+    assert note == (f"The track uses <{PZB90}> and the leading cab has <{PZB_ANY}>: the same family of systems, but the "
+                    "vehicle's value does not say enough to be sure that it works here.")
+    assert _noted(profile, "protectionLegacySystem", track(KVB)) == (FAIL, None)
+    assert _noted(profile, "protectionLegacySystem", {})[0] == UNKNOWN
+    # another system of the vehicle fits: nothing is in doubt
+    assert _noted({"protectionLegacySystem": [PZB_ANY, KVB]}, "protectionLegacySystem", track(KVB, PZB90)) == (OK, None)
+
+
+def test_a_class_b_system_that_fits_in_some_countries():
+    """rr:fitsInCountry: PZB 90 runs on INDUSI I60 in Croatia, Romania and Slovenia, one way only."""
+    from app2.compat2 import FAIL, OK
+    def on(vehicle, track, *countries):
+        return _noted({"protectionLegacySystem": [vehicle]}, "protectionLegacySystem",
+                      {"protectionLegacySystem": [track], "country": [COUNTRY + c for c in countries]})
+    assert on(PZB90, INDUSI, "ROU") == (OK, f"The vehicle's system also runs on <{INDUSI}> in <{COUNTRY}ROU>")
+    assert on(PZB90, INDUSI, "ITA")[0] == FAIL
+    assert on(PZB90, INDUSI)[0] == FAIL  # as if the rule did not say it
+    assert on(INDUSI, PZB90, "ROU")[0] == FAIL
+
+
+def test_the_country_is_read_for_the_countries_a_rule_names_only():
+    from app2 import compat2 as c2
+    rules = _defs()["compat"]["rules"]
+    by_key = {r["key"]: r for r in rules}
+    assert "country" in c2._rule_keys(by_key["protectionLegacySystem"], by_key)
+    assert c2._implied_only(rules, by_key)["country"] == {COUNTRY + c for c in ("HRV", "ROU", "SVN")}
+
+
+def test_a_contact_strip_the_tsi_permits_is_unknown():
+    from app2.compat2 import FAIL, OK, UNKNOWN
+    copper, plain, additive = (f"{C}contact-strip-materials/{n}" for n in (10, 20, 60))
+    on = lambda own, *track: _noted({"contactStripMaterial": [own]}, "contactStripMaterial",  # noqa: E731
+                                    {"contactStripMaterial": list(track)})
+    result, note = on(plain, additive)
+    assert result == UNKNOWN and note.startswith(f"RINF lists only <{additive}> here, not <{plain}>. The TSI permits")
+    assert on(plain, plain, additive) == (OK, None)
+    assert on(copper, additive)[0] == FAIL
+    # ERATV's name for the same material
+    assert on(C + "contact-strip-materials/eratv/plain-carbon", additive)[0] == UNKNOWN
+
+
+def test_a_limit_for_two_raised_pantographs_says_nothing_about_one():
+    """rr:noLimitFor, with the cases of the shared rules' own tests."""
+    from app2.compat2 import FAIL, OK, UNKNOWN, Rec
+
+    def on(profile, *rows):
+        return _noted(profile, "raisedPantographs", {"trackRaisedPantographsDistanceAndSpeed": [
+            Rec(speed=s, number=n, distance=d) for s, n, d in rows]})
+    one = {"raisedPantographs": 1, "maxSpeed": 160}
+    result, note = on(one, (130, 2, 8), (0, 2, 35))  # Belgium
+    assert result == OK and "more than 1" in note
+    assert on({**one, "maxSpeed": 230}, (250, 1, 0), (160, 2, 16))[0] == OK  # Austria
+    # a limit for one stands: Atlas says up to which speed, and the limit for two does not lift it
+    result, note = on(one, (100, 1, 0), (80, 2, 35))
+    assert result == UNKNOWN and note.startswith("Compatible up to 100")
+    # two raised pantographs are limited as before, and without a value nothing is known
+    assert on({**one, "raisedPantographs": 2, "pantographSpacing": 5}, (160, 2, 8))[0] == FAIL
+    assert on(one)[0] == UNKNOWN
+
+
+def test_a_line_category_fits_on_every_higher_one():
+    """One of the track's categories is at least the train's, in axle load and in mass per metre."""
+    from app2.compat2 import FAIL, OK, UNKNOWN
+    c2, c4, d2, d4 = (f"{C}load-capability-line-categories/{n}" for n in (40, 60, 70, 90))
+    on = lambda own, *track: _noted({"lineCategory": [own]}, "lineCategory",  # noqa: E731
+                                    {"trackLoadCapability.loadCapabilityLineCategory": list(track)})[0]
+    assert on(c2, d4) == on(c2, d2) == on(c2, c4) == on(d2, d4) == on(d2, d2) == OK
+    assert on(d4, d2) == FAIL
+    assert on(c4, d2) == FAIL  # more axle load, but less mass per metre
+    assert on(c2) == UNKNOWN
+
+
+def test_the_axle_load_is_not_asked_where_the_line_category_is_judged():
+    """rr:notApplicableWhen with a rule: the line category holds the axle load and the mass per metre."""
+    from app2.compat2 import FAIL, OK, UNKNOWN
+    d2, d4 = C + "load-capability-line-categories/70", C + "load-capability-line-categories/90"
+    on = lambda profile, *v: {k: _noted(profile, k, {"trackLoadCapability.loadCapabilityLineCategory": list(v)})  # noqa: E731
+                              for k in profile}
+    heavy = {"lineCategory": [d2], "axleLoad": 23, "massPerMetre": 6.4}
+    got = on(heavy, d4)
+    assert got["lineCategory"][0] == OK and got["axleLoad"] == (OK, "The train's line category is checked instead")
+    assert got["massPerMetre"][0] == OK  # on its own: no category allows 23 t
+    # no line category filled in, or none on the track: the axle load is asked
+    assert on({"axleLoad": 23}, d4)["axleLoad"][0] == FAIL
+    assert on(heavy)["axleLoad"][0] == UNKNOWN
 
 
 def test_a_value_that_stands_for_several_matches_any_of_them():

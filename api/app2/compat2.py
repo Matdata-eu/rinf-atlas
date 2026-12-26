@@ -55,6 +55,10 @@ CONDITIONS = 3
 # The track does not ask for this system (atlas:trackNoneValue, class B "None"): the result of the check
 # alone, which says nothing about the other systems of its atlas:anyOf group. `alternatives` settles it.
 NOT_ASKED = 4
+# How the rows of a record were selected, in _compile_rule: only a row that gives no speed (0) allows the
+# vehicle, next to rows that do give one, or on a track where no row does.
+NO_SPEED, ONLY_NO_SPEED = "no speed", "only no speed"
+_NAMED = re.compile(r"<(https?://[^<>\s]+)>")  # a value in a note, replaced by its label
 RANK = {OK: 0, UNKNOWN: 1, CONDITIONS: 2, FAIL: 3}
 STATUS = {**cx.STATUS, CONDITIONS: "orange"}
 RESULT = {**cx.RESULT, CONDITIONS: "conditions"}
@@ -398,7 +402,7 @@ def _rule_keys(r: dict, by_key: dict[str, dict]) -> set[str]:
     if r.get("record_filter"):
         keys.add(r["record_filter"]["facet"])
     keys |= set(_caps(r))
-    keys |= {x["facet"] for x in r.get("implied") or []}
+    keys |= {x["facet"] for x in [*(r.get("implied") or []), *(r.get("fits_in_country") or [])]}
     nr = cx.none_rule(r, by_key)
     if nr is not None and nr is not r:
         keys |= set(nr["facets"]) | set(nr.get("section_facets") or [])
@@ -406,15 +410,18 @@ def _rule_keys(r: dict, by_key: dict[str, dict]) -> set[str]:
 
 
 def _implied_only(rules: list[dict], by_key: dict[str, dict]) -> dict[str, set[str]]:
-    """Facets the rules read only through `implied` (atlas:impliedValue), with the values they
-    look for (`when`): reading their other values is of no use."""
+    """Facets the rules read only through `implied` (atlas:impliedValue) or `fits_in_country`
+    (atlas:fitsInCountry), with the values they look for (`when`, the countries): reading their
+    other values is of no use, and gives more distinct combinations of values to check."""
     direct: set[str] = set()
     whens: dict[str, set[str]] = defaultdict(set)
     for r in rules:
         imp = r.get("implied") or []
-        direct |= _rule_keys({**r, "implied": []}, by_key)
+        direct |= _rule_keys({**r, "implied": [], "fits_in_country": []}, by_key)
         for x in imp:
             whens[x["facet"]].add(x["when"])
+        for x in r.get("fits_in_country") or []:
+            whens[x["facet"]] |= set(x["countries"])
     return {k: v for k, v in whens.items()
             if k not in direct and all(isinstance(w, str) and w.startswith(("http://", "https://")) for w in v)}
 
@@ -615,6 +622,8 @@ class PyCheck:
     # vehicle has a value for the systems that decide then (its ETCS level)
     asks_none: Callable[[Feat], bool] | None = None
     others_known: bool = True
+    # whether the track's data gave a result, for the rules it replaces (atlas:notApplicableWhen [ atlas:rule ])
+    judged: Callable[[Feat], bool] | None = None
 
 
 def _pooled(x: Feat, keys: list[str], fallback: set[str], track: bool) -> list:
@@ -642,13 +651,18 @@ def _within(own: list, allowed: list) -> bool:
 def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[PyCheck], list[str]]:
     """app/compat.py compile_profile, as Python functions of a Feat (see its docstring)."""
     by_key = {r["key"]: r for r in rules}
-    allowed: dict[tuple, set[str]] = {}
-    for r in rules:
-        if r.get("term_values") and not cx.is_empty(profile.get(r["key"])) and r["constraint"] in cx._VIOLATES:
-            num, bad = cx._number(profile[r["key"]], r["key"]), cx._VIOLATES[r["constraint"]]
-            ok = {t for t, lim in r["term_values"].items() if not bad(lim, num)}
-            g = tuple(sorted(r["facets"]))
-            allowed[g] = allowed[g] & ok if g in allowed else ok
+
+    def terms_allowed(but: str | None = None) -> dict[tuple, set[str]]:
+        out: dict[tuple, set[str]] = {}
+        for r in rules:
+            if (r.get("term_values") and r["key"] != but and not cx.is_empty(profile.get(r["key"]))
+                    and r["constraint"] in cx._VIOLATES):
+                num, bad = cx._number(profile[r["key"]], r["key"]), cx._VIOLATES[r["constraint"]]
+                ok = {t for t, lim in r["term_values"].items() if not bad(lim, num)}
+                g = tuple(sorted(r["facets"]))
+                out[g] = out[g] & ok if g in out else ok
+        return out
+    allowed = terms_allowed()
     ignored = sorted(k for k in profile if k not in by_key)
     checks: list[PyCheck] = []
     for r in rules:
@@ -664,6 +678,14 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
             checks.append(PyCheck(r["key"], r["applies_to"], lambda x: (OK, None), note=lambda x, s=reason: s))
             continue
         c = _compile_rule(r, v, profile, by_key, allowed)
+        # rules compared with the same categories, of which another one does not apply on some tracks
+        # (the axle load, where the line category is checked): there it does not count for this one either
+        for o in rules:
+            judged = _judged(o, profile, by_key, allowed)
+            if c is not None and judged and o is r:
+                c = _with_other_rule(c, r, judged)
+            elif c is not None and judged and r.get("term_values") and sorted(o["facets"]) == sorted(r["facets"]):
+                c = _either(judged, _compile_rule(r, v, profile, by_key, terms_allowed(but=o["key"])), c)
         if c is not None and r.get("check") and not r.get("linked_class"):
             c = _with_check(c, r)
         ew = r.get("estimate_without")
@@ -674,6 +696,31 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
             c = replace(c, category=cat, derogable=der)
         checks.append(c)
     return [c for c in checks if c is not None], ignored
+
+
+def _judged(r: dict, profile: dict[str, Any], by_key: dict[str, dict], allowed: dict) -> Callable[[Feat], bool] | None:
+    """For a rule with atlas:notApplicableWhen [ atlas:rule ]: whether that other rule gives a result on
+    a track. None when the train has no value for one of them."""
+    other = by_key.get(r.get("not_applicable_rule") or "")
+    if other is None or cx.is_empty(profile.get(r["key"])) or cx.is_empty(profile.get(other["key"])):
+        return None
+    c = _compile_rule(other, profile[other["key"]], profile, by_key, allowed)
+    return c.judged
+
+
+def _with_other_rule(c: PyCheck, r: dict, judged: Callable[[Feat], bool]) -> PyCheck:
+    """Where the other rule gives a result, this one does not apply, and the detail says why."""
+    run, note = c.run, c.note
+    return replace(c, run=lambda x: (OK, None) if judged(x) else run(x),
+                   note=lambda x: r["not_applicable_reason"] if judged(x) else note(x) if note else None)
+
+
+def _either(which: Callable[[Feat], bool], a: PyCheck, b: PyCheck) -> PyCheck:
+    """Check a on the tracks where `which` holds, else b (both of one rule)."""
+    def note(x: Feat) -> str | None:
+        n = (a if which(x) else b).note
+        return n(x) if n else None
+    return replace(b, run=lambda x: (a if which(x) else b).run(x), note=note)
 
 
 def _category(r: dict, profile: dict[str, Any]) -> tuple[str, bool]:
@@ -736,6 +783,12 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
     caps = (sel or {}).get("cap_facets") or []
     cap_fb = (fb | set(caps)) if track else set()
 
+    # a speed of 0 is no speed (atlas:unknownValue in atlas:selectBy): for which speed the row holds is unknown
+    no_speed = {float(y) for y in (sel or {}).get("unknown_values") or []}
+
+    def speedless(row) -> bool:
+        return isinstance(row, dict) and _is_num(row.get(sel["field"])) and float(row[sel["field"]]) in no_speed
+
     def covers(row, s: float) -> bool:
         return not isinstance(row, dict) or sel["field"] not in row or (_is_num(row[sel["field"]]) and row[sel["field"]] >= s)
 
@@ -786,6 +839,10 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
     wv0 = r.get("without_value")
     alt = r.get("any_of") if not (wv0 and wv0 in (v if isinstance(v, list) else [v])) else None
 
+    def row_values(row) -> list:
+        """What a rule compares of one row of its record facet."""
+        return [row] if c == "record" else [row[rf["field"]]] if rf["field"] in row else []
+
     # track values that say nothing (atlas:unknownValue, e.g. "Not Defined") count as none
     uv = {_key(y) for y in r.get("unknown_values") or []}
 
@@ -799,7 +856,8 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
         def full(x: Feat) -> tuple[int, list | None, tuple | None]:
             """The result, the compared values when not the facets, and how the rows were
             selected: (speed, capped, slower) where slower is the speed of the slower row the
-            vehicle is compatible up to (0: none is) when no row reaches the speed."""
+            vehicle is compatible up to (0: none is) when no row reaches the speed, or NO_SPEED or
+            ONLY_NO_SPEED when only a row without a speed allows it."""
             if sel_speed is None:
                 res, vals, other = at(x, None)
                 return res, (vals if other else None), None
@@ -807,19 +865,36 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             rows = x.facets.get(sel_facet) or []
             if not rows or any(covers(row, s) for row in rows):
                 res, vals, other = at(x, s)
+                if res == FAIL and any(allows(row, x) for row in rows if speedless(row)):
+                    return UNKNOWN, (vals if other else None), (s, capped, NO_SPEED)
                 return res, (vals if other else None), (s, capped, None)
             # no row reaches the speed: the vehicle may still run there, slower (an operational
             # condition); at a higher speed the requirements are no looser, so when no slower
             # row allows it, it is not compatible
             f = sel["field"]
             results = []
-            for sp in sorted({row[f] for row in rows if isinstance(row, dict) and _is_num(row.get(f))}, reverse=True):
+            for sp in sorted({row[f] for row in rows if isinstance(row, dict) and _is_num(row.get(f)) and not speedless(row)},
+                             reverse=True):
                 res, vals, other = at(x, sp)
                 if res == OK:
                     return UNKNOWN, (vals if other else None), (s, capped, sp)
                 results.append(res)
+            silent = [row for row in rows if speedless(row)]
+            if any(allows(row, x) for row in silent):
+                return (UNKNOWN, ([row[rf["field"]] for row in silent if rf["field"] in row] if rf else None),
+                        (s, capped, ONLY_NO_SPEED if len(silent) == len(rows) else NO_SPEED))
+            results += [fn(row_values(row), x) for row in silent if row_values(row)]
             res = FAIL if results and all(y == FAIL for y in results) else UNKNOWN
             return res, ([] if rf or c == "record" else None), (s, capped, 0)
+
+        def allows(row, x: Feat) -> bool:
+            vals = row_values(row)
+            return bool(vals) and fn(vals, x) == OK
+
+        def judged(x: Feat) -> bool:
+            res, _, info = full(x)
+            slower = info[2] if info else None
+            return res in (OK, FAIL) or slower == ONLY_NO_SPEED or _is_num(slower) and slower > 0
 
         def note(x: Feat) -> str | None:
             info = full(x)[2]
@@ -828,6 +903,8 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             s, capped, slower = info
             why = " (the track's maximum permitted speed)" if capped else ""
             f = sel["field"]
+            if slower in (NO_SPEED, ONLY_NO_SPEED):
+                return f"Only a row with a {f} of 0 allows it: RINF does not say for which {f} that row holds"
             if slower == 0:
                 return f"No row covers a {f} of {s:g}{why}, and the rows for lower {f}s do not allow it either"
             if slower:
@@ -843,7 +920,7 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
                     else f"The row for a {f} up to {at_:g} applies (at {s:g}{why})")
 
         return PyCheck(key, r["applies_to"], lambda x: full(x)[:2], bypass, alt, note if sel_speed is not None else None,
-                       (r.get("all_of") or key) if alt else None)
+                       (r.get("all_of") or key) if alt else None, judged=judged)
 
     vl = v if isinstance(v, list) else [v]
     if c == "requires":
@@ -863,6 +940,12 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
         def row_ok(row) -> bool:
             row = row if isinstance(row, dict) else {}
             return all(f not in row or (_is_num(row[f]) and op(row[f], n)) for f, op, n in conds)
+        own_field = r["record"]["fields"][0]
+        limit = own_field.get("no_limit_for")
+        alone = limit is not None and cx._number(v, key) == limit
+
+        def rows_checked(pc: PyCheck) -> PyCheck:
+            return _without_limits_for_more(pc, r["facets"][0], own_field["field"], limit) if alone else pc
         if sel_speed is not None:
             sf = sel["field"]
 
@@ -871,12 +954,12 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
                 rows = sorted(vals, key=lambda row: (not (isinstance(row, dict) and sf in row),
                                                      row.get(sf, 0) if isinstance(row, dict) else 0))
                 return OK if row_ok(rows[0]) else FAIL
-            return check(at_speed)
+            return rows_checked(check(at_speed))
 
         def every(vals, x):
             oks = [row_ok(row) for row in vals]
             return OK if all(oks) else UNKNOWN if any(oks) else FAIL
-        return check(every)
+        return rows_checked(check(every))
     if c == "brakingDistance":
         b = r["braking"]
         decl = cx.declared_stop(r, profile)  # the declared stopping distance comes first (rinf-routing#316)
@@ -930,6 +1013,27 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
     vals_ = list(dict.fromkeys(vals_ + [z for y in vals_ for z in cx.stands_for(r, y)]))
     # a vehicle value that also fits other track values (atlas:alsoFits, e.g. gauging GA: GB and GC)
     vals_ = cx.also_fits(r, vals_)
+    # and those it may work with (atlas:mayMatch, e.g. PZB of a version not said on PZB 90)
+    maybe = {y for x in vals_ for y in (r.get("may_match") or {}).get(x, [])}
+
+    def here(x: Feat) -> set[str]:
+        """The track values the vehicle also fits in this track's country (atlas:fitsInCountry)."""
+        return {y for fc in r.get("fits_in_country") or [] if fc["value"] in vals_
+                and _strs(x.facets.get(fc["facet"]) or []) & set(fc["countries"]) for y in fc["fits"]}
+
+    def compared(vals: list, x: Feat, want: set[str]) -> int:
+        there = _strs(vals)
+        return OK if there & want or there & here(x) else UNKNOWN if there & maybe else FAIL
+
+    def value_note(x: Feat, want: set[str], but: set[str] = frozenset()) -> str | None:
+        """What the detail says where the values alone do not explain the result."""
+        there = {y for y in _strs(own(x)[0]) - but if _key(y) not in uv}
+        if there & want:
+            return None
+        if there & here(x):
+            country = next(iter(_strs(x.facets.get(r["fits_in_country"][0]["facet"]) or [])))
+            return f"The vehicle's system also runs on <{sorted(there & here(x))[0]}> in <{country}>"
+        return cx.maybe_message(r, sorted(there), v) if there & maybe else None
     if r.get("options"):
         ok_vals, maybe_vals = cx.option_sets(r, vals_)
         if all(o["any"] for o in r["options"] if o["value"] in vals_):
@@ -946,17 +1050,50 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
         own_vals = [y for y in vals_ if y != wv]
         vals_ = own_vals + [y for y in r.get("without_matches") or [] if y not in own_vals]
     if r.get("track_none_values"):
-        return _with_track_none(check, r, vals_, by_key, profile)
+        return _with_track_none(check, r, vals_, by_key, profile, compared, value_note)
     if c == "in":
         return check(lambda vals, x: OK if _within(vals, vals_) else FAIL)
     if all(isinstance(y, str) for y in vals_):
         want = set(vals_)
-        return check(lambda vals, x: OK if _strs(vals) & want else FAIL)
+        pc = check(lambda vals, x: compared(vals, x, want))
+        if not maybe and not r.get("fits_in_country"):
+            return pc
+        return replace(pc, note=lambda x: value_note(x, want) or (pc.note(x) if pc.note else None))
     want_k = {_key(y) for y in vals_}
     return check(lambda vals, x: OK if any(not isinstance(y, dict) and _key(y) in want_k for y in vals) else FAIL)
 
 
-def _with_track_none(check: Callable, r: dict, picked: list, by_key: dict, profile: dict) -> PyCheck:
+def _without_limits_for_more(c: PyCheck, facet: str, fld: str, n: float) -> PyCheck:
+    """atlas:noLimitFor: the train has n, and a row for more than n says nothing about it (a limit for
+    two raised pantographs). Such rows are left out; when none is left, nothing limits the train."""
+    def left(vals: list) -> list:
+        return [row for row in vals if not (isinstance(row, dict) and _is_num(row.get(fld)) and row[fld] > n)]
+
+    def seen(x: Feat) -> Feat | None:
+        rows = [*(x.facets.get(facet) or []), *(x.section.get(facet) or [])]
+        kept = left(rows)
+        if len(kept) == len(rows):
+            return x
+        if not kept:
+            return None
+        return replace(x, facets={**x.facets, facet: left(x.facets.get(facet) or [])},
+                       section={**x.section, facet: left(x.section.get(facet) or [])})
+
+    def run(x: Feat) -> tuple[int, list | None]:
+        y = seen(x)
+        return (OK, None) if y is None else c.run(y)
+
+    def note(x: Feat) -> str | None:
+        y = seen(x)
+        if y is None:
+            return f"The track only has limits for more than {n:g}: they say nothing about this train"
+        return c.note(y) if c.note else None
+    return replace(c, run=run, note=note)
+
+
+def _with_track_none(check: Callable, r: dict, picked: list, by_key: dict, profile: dict,
+                     compared: Callable[[list, Feat, set[str]], int],
+                     value_note: Callable[..., str | None]) -> PyCheck:
     """A rule with atlas:trackNoneValue (class B train protection). A track with a real system is
     compared on it. One that only says "None" does not ask for this system: compatible when it asks
     for no other system of the atlas:anyOf group either (its ETCS level is one a vehicle without ETCS
@@ -980,7 +1117,7 @@ def _with_track_none(check: Callable, r: dict, picked: list, by_key: dict, profi
     def compare(vals: list, x: Feat) -> int:
         real = _strs(vals) - none
         if real:
-            return OK if real & want else FAIL
+            return compared(sorted(real), x, want)
         return OK if nothing_else(x) else NOT_ASKED
 
     known = all(not cx.is_empty(profile.get(o["key"])) for o in others)
@@ -988,7 +1125,7 @@ def _with_track_none(check: Callable, r: dict, picked: list, by_key: dict, profi
 
     def why(x: Feat) -> str | None:
         if not asks_none(x):
-            return None
+            return value_note(x, want, none)
         more = "" if known or nothing_else(x) else f". Whether it asks for another system is unknown: fill in {ask}"
         return r["track_none_reason"] + more
     return replace(check(compare), note=why, asks_none=asks_none, others_known=known)
@@ -1231,7 +1368,7 @@ RULE_FIELDS = ("key", "label", "comment", "path", "constraint", "kind", "datatyp
                "when_missing", "none_value", "none_from", "missing_reason", "without_value", "without_label",
                "without_matches", "track_none_values", "track_none_reason", "term_values", "path_factor", "implied", "options", "record", "record_filter",
                "braking", "linked_class", "combine_over", "group", "vehicle_default", "length_from", "any_of",
-               "aliases", "also_fits", "all_of", "unknown_values", "check", "category", "derogable",
+               "aliases", "also_fits", "fits_in_country", "may_match", "maybe_message", "not_applicable_rule", "all_of", "unknown_values", "check", "category", "derogable",
                "technical_unless", "not_applicable_when", "not_applicable_reason", "estimate_without", "estimate_note")
 
 
@@ -1305,7 +1442,10 @@ def _rules(env: str, idx: Index) -> dict:
                           + [y for y in r.get("unknown_values") or [] if isinstance(y, str)]}
                        | {x for r in cdef["rules"] for a in r.get("aliases") or {} for x in [a, *cx.stands_for(r, a)]}
                        | {x for r in cdef["rules"] for x in r.get("track_none_values") or []}
-                       | {x for r in cdef["rules"] for a, bs in (r.get("also_fits") or {}).items() for x in [a, *bs]})
+                       | {x for r in cdef["rules"] for a, bs in (r.get("also_fits") or {}).items() for x in [a, *bs]}
+                       | {x for r in cdef["rules"] for a, bs in (r.get("may_match") or {}).items() for x in [a, *bs]}
+                       | {x for r in cdef["rules"] for f in r.get("fits_in_country") or []
+                          for x in [f["value"], *f["fits"], *f["countries"]]})
     class_labels = {c["class"]: c["label"] for c in d["classes"]}
     by_key = {r["key"]: r for r in cdef["rules"]}
     for r, item in zip(cdef["rules"], out):
@@ -1489,6 +1629,8 @@ def compatibility_explain(req: cx.ExplainRequest):
     vals |= {x["bypass"] for t in tracks for x in t["results"] if x.get("bypass")}
     vals |= {y for t in tracks for x in t["results"] for r in x["values"] if isinstance(r, dict)
              for y in r.values() if isinstance(y, str)}
+    # a note names a value by its IRI, as <IRI>
+    vals |= {y for x in [*(x for t in tracks for x in t["results"]), *sec] for y in _NAMED.findall(x.get("note") or "")}
     labels = p2.labels(env, vals)
 
     def record_label(rec: dict) -> str:
@@ -1504,6 +1646,8 @@ def compatibility_explain(req: cx.ExplainRequest):
         for x in res:
             if x.get("bypass"):
                 x["note"] = f"Compatible in “{labels.get(x['bypass'], m._local(x['bypass']))}” mode"
+            if x.get("note"):
+                x["note"] = _NAMED.sub(lambda y: labels.get(y[1], m._local(y[1])), x["note"])
             x["values"] = [{"value": dict(y) if isinstance(y, dict) else y,
                             "label": labels.get(y, m._local(y)) if isinstance(y, str)
                             else record_label(y) if isinstance(y, dict)

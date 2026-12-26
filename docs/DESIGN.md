@@ -295,7 +295,22 @@ PostGIS is read.
   A vehicle value also fits other track values with `atlas:alsoFits`,
   transitively (gauging G1 ⊂ GA ⊂ GB ⊂ GC, as RINF Routing's `rr:alsoFits`):
   the vehicle's values are widened before the train combines them and before
-  the check, so a GA vehicle passes on a GC line.
+  the check, so a GA vehicle passes on a GC line. The adapter also writes it for
+  the EN 15528 line categories, from their axle load and mass per metre: a C2
+  wagon passes on a D4 line, a C4 wagon not on a D2 line (less mass per metre).
+- What the shared rules call compatible or "maybe" is not "not compatible" in
+  Atlas (#363). `atlas:mayMatch` names track values that a vehicle value may
+  work with (PZB of a version not said on PZB 90, plain carbon strips where
+  only another TSI material is listed): unknown, with the rule's message.
+  `atlas:fitsInCountry` lets a value fit in some countries only (PZB 90 on
+  INDUSI I60 in Croatia, Romania and Slovenia), by the track's own country.
+  `atlas:noLimitFor` leaves out the limits for two raised pantographs for a
+  train with one. `atlas:notApplicableWhen [ atlas:rule ]` leaves out the axle
+  load on a track where the line category gives a result.
+- RINF has a speed of 0 where a row gives none (`atlas:unknownValue` in
+  `atlas:selectBy`). When only such a row allows the vehicle, the track is
+  unknown. Atlas is stricter than the shared rules in one case: they call a
+  track compatible when none of its rows gives a speed.
 - Rows picked by speed (load capability, raised pantographs: `atlas:selectBy`)
   are picked at the lower of the vehicle's maximum speed and the track's
   highest maximum permitted speed (`atlas:speedFacet`; a track without one
@@ -317,9 +332,8 @@ PostGIS is read.
   the data come first, with their counts.
 - Not every vehicle parameter is a compatibility constraint: maximum speed
   only limits the speed, so it is an input (`atlas:input true`) that other
-  rules read, not checked on its own. Ordered scales (gauging profiles,
-  EN 15528 line categories, ETCS baselines) are compared by set membership:
-  the user picks every value the vehicle is compatible with.
+  rules read, not checked on its own. ETCS levels are compared by set
+  membership: the user picks every value the vehicle is compatible with.
 - The map draws a separate vector source (sections of line only, independent
   of the current filters) and colours it with MapLibre feature-state from the
   `{green|yellow|red: [feature id]}` response, so recolouring never refetches
