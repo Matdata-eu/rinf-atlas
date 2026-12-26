@@ -23,4 +23,9 @@ shape:hot-axle-box-detector
     atlas:drawOrder 52 ;
     atlas:labelPath rdfs:label ;
     atlas:geometryPath [ sh:alternativePath ( ( era:netReference gsp:hasGeometry gsp:asWKT ) ( gsp:hasGeometry gsp:asWKT ) ) ] ;
-    atlas:geometryFrom [ sh:inversePath era:tracksideHabd ] .
+    atlas:geometryFrom [ sh:inversePath era:tracksideHabd ] ;
+    # Nearly all of RINF's detectors only say that the track has none, or that the data is not there
+    # yet (era:notApplicable, era:notYetAvailable). A value of one of these says something about a device.
+    atlas:presentWhen era:hotAxleBoxDetectorTSICompliant, era:hotAxleBoxDetectorLocation,
+        era:hotAxleBoxDetectorIdentification, era:hotAxleBoxDetectorGeneration,
+        era:hotAxleBoxDetectorDirection, era:netReference, gsp:hasGeometry .

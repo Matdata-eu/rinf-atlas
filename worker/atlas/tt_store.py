@@ -9,13 +9,17 @@ from __future__ import annotations
 
 import csv
 import logging
+import shutil
 import subprocess
 import tempfile
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
 import tripletrail as ox
+
+from .shapes import ATLAS
 
 log = logging.getLogger(__name__)
 
@@ -104,6 +108,29 @@ class TripleTrail:
         r.raise_for_status()
 
 
+# Up to this many changes go in one SPARQL update, which TripleTrail's map index follows;
+# more are written as a new graph.
+MAX_UPDATE = 20_000
+
+
+def change_graph(tt: TripleTrail, graph: str, gone: list[str], new: list[str], whole: list[str], tmp_dir: Path,
+                 max_update: int = MAX_UPDATE) -> None:
+    """Take the triples `gone` out of a graph and add `new`, or write it again as `whole` when that is
+    a lot. The triples are lines of N-Triples."""
+    if len(gone) + len(new) <= max_update:
+        parts = [f"DELETE DATA {{ GRAPH <{graph}> {{ {' '.join(gone)} }} }}"] if gone else []
+        parts.append(f"INSERT DATA {{ GRAPH <{graph}> {{ {' '.join(new)} }} }}")
+        tt.update(" ;\n".join(parts))
+        return
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    tmp = tmp_dir / f"graph-{uuid.uuid4().hex}.nt"
+    try:
+        tmp.write_text("\n".join(whole) + "\n", encoding="utf-8")
+        tt.put_graph(graph, tmp)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 OTHER_CLASSES_FILE = "_other-classes.ttl"
 
 
@@ -148,14 +175,32 @@ def describe_files(describe_dir: Path | None) -> dict[str, str]:
     return {DESCRIBE_PREFIX + f.name: f.read_text(encoding="utf-8") for f in sorted(describe_dir.glob("*.ttl"))}
 
 
-def atlas_pack(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None = None) -> dict[str, str]:
+def retarget(shapes_dir: Path, targets: dict[str, tuple[str, str, str]], dest: Path) -> Path:
+    """A copy of the facet shapes in `dest` with another `sh:targetClass` for some class shapes:
+    {class key: (its file, the class, the class instead)}."""
+    shutil.copytree(shapes_dir, dest)
+    for key, (name, old, new) in targets.items():
+        g = ox.Store()
+        g.load(path=str(dest / name), format=ox.RdfFormat.TURTLE)
+        node = next(q.subject for q in g.quads_for_pattern(None, ox.NamedNode(ATLAS + "key"), ox.Literal(key)))
+        p = ox.NamedNode(SH_TARGET_CLASS)
+        g.remove(ox.Quad(node, p, ox.NamedNode(old)))
+        g.add(ox.Quad(node, p, ox.NamedNode(new)))
+        (dest / name).write_bytes(g.dump(format=ox.RdfFormat.TURTLE, from_graph=ox.DefaultGraph()))
+    return dest
+
+
+def atlas_pack(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None = None,
+               targets: dict[str, tuple[str, str, str]] | None = None) -> dict[str, str]:
     """The facet shapes in TripleTrail's terms: `tripletrail shapes import-atlas`, plus the set file.
     With rinf-describe's shapes (`describe_dir`), the facet shapes are hidden from the describe pages
     (`--hidden-from describe`), which then show the rows and widgets of rinf-describe instead, and
-    rinf-describe's shapes are hidden from the map and the OGC API."""
+    rinf-describe's shapes are hidden from the map and the OGC API. `targets`: see `retarget`."""
     describe = describe_files(describe_dir)
     with tempfile.TemporaryDirectory(prefix="atlas-pack-") as tmp:
         out = Path(tmp) / "pack"
+        if targets:
+            shapes_dir = retarget(shapes_dir, targets, Path(tmp) / "shapes")
         cmd = [tripletrail_bin, "shapes", "import-atlas", str(shapes_dir), "--out", str(out)]
         if describe:
             cmd += ["--hidden-from", "describe"]

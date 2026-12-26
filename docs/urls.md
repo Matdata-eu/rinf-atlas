@@ -112,7 +112,8 @@ Examples: `'50` is the text "50", and `'era:x` is the literal text "era:x".
 `f` holds `key:value,value;key:min..max`:
 - The key is the facet key (`country`, `operational-point/opType`). A `:`
   inside a key is written `%3A`.
-- Terms and boolean facets list their items.
+- Terms and boolean facets list their items. The item `__nodata__` stands for
+  the elements that RINF gives no value for, next to the other items listed.
 - Range facets give `min..max`, either side may be empty (`1000..`, `..80`).
 
 ### Line profile

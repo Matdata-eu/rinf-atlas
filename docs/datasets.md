@@ -81,7 +81,9 @@ the worker runs one cycle per enabled environment:
    import-atlas`). TripleTrail derives the map, the facets and missing
    geometry from them itself: tracks, sidings and platforms take their position
    from the operational point or section of line they belong to, sections of
-   line without a geometry a line between their ends.
+   line without a geometry a line between their ends. Just before it, the worker
+   marks which elements of some classes really exist (see
+   [Placeholders](#placeholders)).
 9. **Validate the data quality** of each changed graph against the SHACL
    shapes ERA publishes (see below).
 
@@ -149,6 +151,29 @@ elements outside them into the named graph `urn:atlas:validity`
 (`atlas:NotValidYet` or `atlas:NoLongerValid`). An end date is the last valid
 day. Elements without a period are always shown. If this step fails, the previous
 result stays; before the first one, everything is shown.
+
+## Placeholders
+
+Some RINF elements only say that there is nothing. Of the 72,275 hot axle box
+detectors on PROD (26 December 2026), 70,703 have no more than
+`era:notApplicable` or `era:notYetAvailable` statements: the track has no
+detector, or the data is not there yet. Atlas does not count, draw, list or
+export these as detectors, and leaves them out of the number of features of a
+dataset. The other 1,572 have a value for at least one property, if only for
+whether they comply with the TSI. The label says nothing: real detectors are
+called "None" too.
+
+A placeholder stays in the data. It opens by its link, without a place on the
+map, and can be described.
+
+The class shape names the properties that show an element exists
+(`atlas:presentWhen` in `shapes/hot-axle-box-detector.ttl`), and only this class
+has the rule. The worker gives each element with a value for one of them the class
+`atlas:Present-hot-axle-box-detector`, in the named graph `urn:atlas:presence`,
+when a dataset or the rule changed. That class takes the place of `era:HABD` in
+the shapes installed in TripleTrail, so TripleTrail's results and OGC API are
+right as well, and name it as the class of a detector. If this step fails, the
+previous result stays; before the first one, every element is shown.
 
 ## Data quality
 

@@ -329,6 +329,8 @@ export interface Feature {
   label: string;
   classes: string[];
   graph_iri: string;
+  /** The codes that identify it in RINF (UOPID, track ID), in the order of the shapes; absent from an API before 2.6. */
+  identifiers?: { key: string; label: string; values: TermValue[] }[];
   facets: Record<string, { value: TermValue; label?: string }[]>;
   /** Facet label per key, including keys that are not filters (link facets). */
   facet_labels?: Record<string, string>;
@@ -632,6 +634,7 @@ export const api = {
     const { facets: _facets, bbox: _bbox, ...rest } = st;
     return post<Scorecard>('/scorecard', { ...rest, view }, signal);
   },
+  countNoData: (st: QueryState, key: string, signal?: AbortSignal) => tt.countNoData(st, key, signal),
   search: (st: QueryState, limit: number, offset: number, signal?: AbortSignal) => tt.search(st, limit, offset, signal),
   /** Legend of the map coloured by facet `key` (palette slots or classes, counts for the state). */
   theme: (st: QueryState, key: string, signal?: AbortSignal) => tt.theme(st, key, signal),

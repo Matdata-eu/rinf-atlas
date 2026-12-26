@@ -12,7 +12,7 @@ TripleTrail 0.3.1, tripletrail#591): the geodesic length of each feature's drawn
 from __future__ import annotations
 
 import httpx
-from app.query import QueryState, Range, split_key
+from app.query import NODATA, QueryState, Range, split_key
 from fastapi import APIRouter, HTTPException
 
 from . import main as m
@@ -43,6 +43,9 @@ def tt_params(st: QueryState, classes: list[str], skip: str | None = None) -> li
                 p.append((f"{tk}.max", repr(f.max)))
             continue
         for v in f:
+            if v == NODATA:
+                p.append((f"{tk}.missing", "true"))
+                continue
             v = QA_OUT.get(v, v) if key == "quality" else v
             p.append((tk, "true" if v is True else "false" if v is False else str(v)))
     p += validity2.params(st.validity, m.defs(st.env))

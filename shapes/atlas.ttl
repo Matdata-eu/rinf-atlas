@@ -20,6 +20,11 @@
 #   atlas:shared true   facets of this shape apply to every class; it has no
 #                       sh:targetClass of its own and is not drawn
 #   atlas:enabled false skip the shape without deleting it
+#   atlas:presentWhen   SHACL path, several allowed: only the elements of the class
+#                       with a value for one of them are features. The others are
+#                       placeholders ("there is none here"): not counted, drawn,
+#                       listed or exported, but they still open by their link.
+#                       Default: every element of the class is a feature.
 #
 # Geometry, tried in this order until one gives a result:
 #   atlas:geometryPath  SHACL path to a GeoSPARQL WKT literal
@@ -56,6 +61,10 @@
 #                       sh:path ; sh:datatype ] (e.g. the number and spacing of
 #                       raised pantographs at a speed). Read by the vehicle
 #                       check and shown in the detail panel, not a filter.
+#   atlas:identifier    true: the code that identifies the element in RINF (UOPID,
+#                       track ID). The detail panel shows it first, with a copy
+#                       button, also when it equals the title. It changes nothing
+#                       for search, filters and exports
 #   sh:datatype         optional; used for range formatting
 #   sh:order            facet order in the panel
 #   atlas:colorBy       integer; suggest the facet in the map's "Colour by"

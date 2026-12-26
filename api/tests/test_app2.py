@@ -28,7 +28,10 @@ DEFS = {"classes": [{"class": "operational-point", "class_iri": "http://data.eur
         "facets": [{"key": "country", "class": "*", "label": "Country", "kind": "terms", "datatype": None,
                     "unit": None, "position": 1, "color_by": None},
                    {"key": "name", "class": "operational-point", "label": "Name", "kind": "text", "datatype": None,
-                    "unit": None, "position": 2, "color_by": None}],
+                    "unit": None, "position": 2, "color_by": None},
+                   {"key": "uopid", "class": "operational-point", "label": "Unique OP ID", "kind": "text",
+                    "datatype": None, "unit": None, "position": 3, "color_by": None, "identifier": True,
+                    "path": "<http://data.europa.eu/949/uopid>"}],
         "views": [], "compat": None, "files": {"operational-point.ttl": 10}}
 
 
@@ -64,7 +67,8 @@ def client(tmp_path_factory):
      atlas:finishedAt "2026-11-29T22:00:00Z"^^<http://www.w3.org/2001/XMLSchema#dateTime> . }}""")
     _update(base, "prod", f"""INSERT DATA {{
   GRAPH <{G}> {{ <http://ex/op1> a <http://data.europa.eu/949/OperationalPoint> ;
-                   <http://www.w3.org/2000/01/rdf-schema#label> "Luxembourg" ; <http://ex/next> <http://ex/op2> .
+                   <http://www.w3.org/2000/01/rdf-schema#label> "Luxembourg" ; <http://data.europa.eu/949/uopid> "LU00001", "LU00002" ;
+                   <http://ex/next> <http://ex/op2> .
                  <http://ex/op2> <http://www.w3.org/2000/01/rdf-schema#label> "Bettembourg" . }}
   GRAPH <urn:atlas:quality:{G}> {{
     _:r1 a <{SH}ValidationResult> ; <{SH}focusNode> <http://ex/op1> ; <{SH}resultSeverity> <{SH}Violation> ;
@@ -331,6 +335,10 @@ def test_feature_from_sparql(client):
     assert r.status_code == 200, r.text
     f = r.json()
     assert (f["label"], f["classes"], f["graph_iri"], f["dataset"]) == ("Luxembourg", ["operational-point"], G, "LU")
+    # the codes that identify it come apart from its other values, which leave search text out
+    ids = [{**i, "values": sorted(i["values"])} for i in f["identifiers"]]
+    assert ids == [{"key": "uopid", "label": "Unique OP ID", "values": ["LU00001", "LU00002"]}]
+    assert "uopid" not in f["facets"]
     assert [(x["severity"], x["message"]) for x in f["quality"]["results"]] == [("violation", "missing")]
     assert f["quality"]["status"] == "ok" and f["quality"]["report"] is True
     assert client.get("/api/feature", params={"env": "prod", "iri": "http://ex/none"}).status_code == 404

@@ -21,14 +21,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import uuid
 from collections import defaultdict
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
 
 from .state import State
-from .tt_store import TripleTrail
+from .tt_store import MAX_UPDATE, TripleTrail, change_graph
 
 log = logging.getLogger(__name__)
 
@@ -40,9 +39,6 @@ NOT_YET = ATLAS + "NotValidYet"
 NO_LONGER = ATLAS + "NoLongerValid"
 LABELS = {NOT_YET: "Not valid yet", NO_LONGER: "No longer valid"}
 RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
-# Up to this many changes go in one SPARQL update, which TripleTrail's map index follows;
-# more are written as a new graph.
-MAX_UPDATE = 20_000
 
 PREFIXES = "PREFIX era: <http://data.europa.eu/949/>\nPREFIX time: <http://www.w3.org/2006/time#>\n"
 
@@ -120,29 +116,22 @@ def write(tt: TripleTrail, found: dict[str, str], tmp_dir: Path) -> int:
     if not changes:
         return 0
     labels = [f'<{s}> <{RDFS_LABEL}> "{text}"@en .' for s, text in LABELS.items()]
-    if len(gone) + len(new) <= MAX_UPDATE:
-        parts = []
-        if gone:
-            parts.append(f"DELETE DATA {{ GRAPH <{GRAPH}> {{ {' '.join(_triple(*x) for x in gone)} }} }}")
-        parts.append(f"INSERT DATA {{ GRAPH <{GRAPH}> {{ {' '.join(labels + [_triple(*x) for x in new])} }} }}")
-        tt.update(" ;\n".join(parts))
-        return changes
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    tmp = tmp_dir / f"validity-{uuid.uuid4().hex}.nt"
-    try:
-        tmp.write_text("\n".join(labels + [_triple(*x) for x in sorted(found.items())]) + "\n", encoding="utf-8")
-        tt.put_graph(GRAPH, tmp)
-    finally:
-        tmp.unlink(missing_ok=True)
+    change_graph(tt, GRAPH, [_triple(*x) for x in gone], labels + [_triple(*x) for x in new],
+                 labels + [_triple(*x) for x in sorted(found.items())], tmp_dir, MAX_UPDATE)
     return changes
+
+
+def loaded_data(state: State, env: str) -> str:
+    """Changes when one of the environment's provider graphs was loaded again."""
+    loaded = sorted(f"{g}={r['fingerprint']}" for g, r in state.datasets(env).items()
+                    if r["kind"] == "provider" and r["status"] == "loaded")
+    return hashlib.sha256("\n".join(loaded).encode()).hexdigest()[:16]
 
 
 def refresh(tt: TripleTrail, state: State, env: str, tmp_dir: Path, now: datetime | None = None) -> bool:
     """Work the graph out again when the day or the provider graphs changed. True when it did."""
     now = now or datetime.now(UTC)
-    loaded = sorted(f"{g}={r['fingerprint']}" for g, r in state.datasets(env).items()
-                    if r["kind"] == "provider" and r["status"] == "loaded")
-    data = hashlib.sha256("\n".join(loaded).encode()).hexdigest()[:16]
+    data = loaded_data(state, env)
     last = json.loads(state.setting(env, KEY) or "{}")
     if (last.get("date"), last.get("data")) == (now.date().isoformat(), data):
         return False
