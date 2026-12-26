@@ -259,8 +259,9 @@ colours from their 8 most frequent values over the whole environment, so
 filtering never repaints a value; range facets use the classes fixed by the
 shapes (`atlas:colorClasses`) or rounded quantiles. Sections of line are coloured
 from their tracks (TripleTrail's `tts:rollsUpTo`): the value all tracks agree on,
-"mixed" when they differ, the highest number for a range facet. The legend counts
-the tracks only, and lists "mixed" without a count.
+"mixed" when they differ or when one of them has several values, the highest
+number for a range facet. The legend counts the tracks only, and lists "mixed"
+without a count.
 
 ## Views
 

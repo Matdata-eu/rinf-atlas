@@ -288,7 +288,7 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
       ? `${r}: the highest value of its ${o} parts.`
       : t.rollupDiffer === 'least'
         ? `${r}: the value its ${o} parts share; the first of their values when they differ.`
-        : `${r}: the value its ${o} parts share; “Mixed” when they differ.`));
+        : `${r}: the value its ${o} parts share; “Mixed” when they differ, or when one of them has several values.`));
   }
   const meta = s.meta?.classes ?? [];
   const below = t.classes.map((c) => meta.find((m) => m.class === c)).filter((m) => m && m.min_zoom > s.view.zoom);
