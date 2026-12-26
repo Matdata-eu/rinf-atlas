@@ -961,6 +961,9 @@ def test_the_axle_load_is_not_asked_where_the_line_category_is_judged():
     got = on(heavy, d4)
     assert got["lineCategory"][0] == OK and got["axleLoad"] == (OK, "The train's line category is checked instead")
     assert got["massPerMetre"][0] == OK  # on its own: no category allows 23 t
+    # without a mass per metre the axle load is an estimate, but not where it is not asked
+    est = on({"lineCategory": [d2], "axleLoad": 23}, d4)["axleLoad"]
+    assert est == (OK, "The train's line category is checked instead")
     # no line category filled in, or none on the track: the axle load is asked
     assert on({"axleLoad": 23}, d4)["axleLoad"][0] == FAIL
     assert on(heavy)["axleLoad"][0] == UNKNOWN

@@ -690,7 +690,7 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
             c = _with_check(c, r)
         ew = r.get("estimate_without")
         if c is not None and ew and r.get("estimate_note") and cx.is_empty(profile.get(ew)):
-            c = _with_estimate(c, r["estimate_note"])
+            c = _with_estimate(c, r["estimate_note"], _judged(r, profile, by_key, allowed))
         if c is not None:
             cat, der = _category(r, profile)
             c = replace(c, category=cat, derogable=der)
@@ -754,14 +754,15 @@ def _with_check(c: PyCheck, r: dict) -> PyCheck:
     return replace(c, run=checked, note=why)
 
 
-def _with_estimate(c: PyCheck, text: str) -> PyCheck:
+def _with_estimate(c: PyCheck, text: str, judged: Callable[[Feat], bool] | None = None) -> PyCheck:
     """atlas:estimateWithout: without the train's value for the other rule the result is an
-    estimate, and the detail says so (axle load without mass per metre, rinf-atlas#166)."""
+    estimate, and the detail says so (axle load without mass per metre, rinf-atlas#166). Not where
+    another rule is `judged` instead: nothing was estimated there."""
     run, note = c.run, c.note
 
     def why(x: Feat) -> str | None:
         own = note(x) if note else None
-        if run(x)[0] not in (OK, FAIL):
+        if run(x)[0] not in (OK, FAIL) or (judged and judged(x)):
             return own
         return f"{own}. {text}" if own else text
     return replace(c, note=why)
