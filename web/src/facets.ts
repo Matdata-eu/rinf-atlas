@@ -3,6 +3,7 @@ import { api, isAbort, type FacetMeta, type FacetResult, type FacetsResponse, ty
 import { datasetLabel } from './datasets';
 import { setResultClasses } from './export';
 import { changed, debounce, fmt, h, isFilterEmpty, preparing, PREPARING_TEXT, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
+import { rollupOf } from './tt';
 import { PALETTE_ICON, setColorBy } from './thematic';
 import { CHECK_COLOURS, checkLabel, checkResult, viewFacets } from './checks';
 
@@ -11,6 +12,7 @@ const classList = document.getElementById('class-list') as HTMLUListElement;
 const facetsEl = document.getElementById('facets') as HTMLDivElement;
 const viewFacetsEl = document.getElementById('view-facets') as HTMLDivElement;
 const chipsEl = document.getElementById('chips') as HTMLDivElement;
+const chipNotesEl = document.getElementById('chip-notes') as HTMLDivElement;
 const limitView = document.getElementById('limit-view') as HTMLInputElement;
 const validityRow = document.getElementById('validity-row') as HTMLLabelElement;
 const validitySel = document.getElementById('validity') as HTMLSelectElement;
@@ -30,7 +32,9 @@ const openState = new Map<string, boolean>();
 /** Classes whose own facets are open under them in the class list. */
 const openClasses = new Set<string>();
 
-interface Block { root: HTMLElement; body: HTMLElement; filter?: HTMLInputElement; min?: HTMLInputElement; max?: HTMLInputElement }
+interface Block { root: HTMLElement; body: HTMLElement; reach: HTMLElement; filter?: HTMLInputElement; min?: HTMLInputElement; max?: HTMLInputElement;
+  /** What is wrong with the range as typed, and the filter there was then: it is not applied. */
+  problem?: HTMLElement; refused?: { filter: FilterValue | undefined } }
 const blocks = new Map<string, Block>();
 
 const key = (v: TermValue) => String(v);
@@ -81,6 +85,45 @@ function toggleTerm(k: string, v: TermValue) {
   const cur = (store.get().filters[k] as TermValue[] | undefined) ?? [];
   const exists = cur.some((x) => key(x) === key(v));
   setFilter(k, exists ? cur.filter((x) => key(x) !== key(v)) : [...cur, v]);
+}
+
+// ---------- filters of a class that isn't ticked (#293) ----------
+/** `env|class/key` -> the classes TripleTrail rolls that facet up to (sections of line from their tracks). */
+const rollups = new Map<string, string[]>();
+
+/** A class filter whose class isn't among the ticked ones: what it is about, and the ticked classes
+ *  that the same filter without its class (`key` instead of `class/key`) does narrow. */
+function outOfReach(s: AppState, k: string): { f: FacetMeta; owner: string; takers: { class: string; label: string }[] } | null {
+  if (!k.includes('/') || isFilterEmpty(s.filters[k])) return null;
+  const f = s.meta?.facets.find((x) => x.class !== '*' && filterKey(x) === k);
+  if (!f || s.classes.includes(f.class)) return null;
+  const id = `${s.env}|${k}`;
+  const up = rollups.get(id);
+  if (!up && s.classes.length) {
+    rollups.set(id, []);
+    rollupOf(s.env, k).then((cs) => { rollups.set(id, cs); renderFacets(); renderChips(); }, () => rollups.delete(id));
+  }
+  const same = (c: string) => s.meta!.facets.some((x) => x.class === c && x.key === f.key && x.kind === f.kind && x.label === f.label);
+  const label = (c: string) => s.meta!.classes.find((x) => x.class === c)?.label ?? c;
+  return { f, owner: label(f.class), takers: s.classes.filter((c) => up?.includes(c) || same(c)).map((c) => ({ class: c, label: label(c) })) };
+}
+
+/** Says that the filter leaves the ticked classes as they are, with what does narrow them. */
+function reachNote(s: AppState, k: string): HTMLElement | null {
+  const o = outOfReach(s, k);
+  if (!o) return null;
+  const action = (text: string, onclick: () => void) => h('button', { type: 'button', class: 'link', onclick }, text);
+  const none = !s.classes.length;
+  const name = `${o.owner} · ${o.f.label}`;
+  return h('p', { class: 'reach-note small', 'data-filter': k },
+    none ? `${name} narrows ${o.owner} only. No class is ticked, so the other classes are shown without it. `
+      : `${name} does not apply to the ticked classes. `,
+    o.takers.length ? action(`Apply to ${o.takers.map((c) => c.label).join(', ')}`, () => {
+      const { [k]: v, ...filters } = store.get().filters;
+      store.set({ filters: { ...filters, [o.f.key]: v } });
+    }) : null,
+    o.takers.length ? ' ' : null,
+    action(none ? `Show ${o.owner} only` : `Tick ${o.owner}`, () => toggleClass(o.f.class)));
 }
 
 function toggleClass(c: string) {
@@ -247,9 +290,10 @@ function blockFor(f: FacetMeta): Block {
     onclick: () => setColorBy(store.get().colorBy === filterKey(f) ? null : filterKey(f)),
   });
   paint.innerHTML = PALETTE_ICON;
+  const reach = h('div', { class: 'facet-reach' });
   const root = h('section', { class: `facet facet-${f.kind}`, 'data-facet': filterKey(f) },
-    h('div', { class: 'facet-head-row' }, head, paint), body);
-  b = { root, body };
+    h('div', { class: 'facet-head-row' }, head, paint), body, reach);
+  b = { root, body, reach };
   if (f.kind === 'terms') {
     b.filter = h('input', { type: 'search', class: 'facet-filter', placeholder: `Filter ${f.label.toLowerCase()}…`, 'aria-label': `Filter ${f.label}` });
     b.filter.addEventListener('input', () => renderFacets());
@@ -258,10 +302,16 @@ function blockFor(f: FacetMeta): Block {
     const commit = () => {
       const num = (i: HTMLInputElement) => (i.value.trim() === '' ? null : Number(i.value));
       const r: RangeFilter = { min: num(b!.min!), max: num(b!.max!) };
-      setFilter(filterKey(f), r.min == null && r.max == null ? undefined : r);
+      const k = filterKey(f);
+      const wrong = r.min != null && r.max != null && r.min > r.max;
+      b!.refused = wrong ? { filter: store.get().filters[k] } : undefined;
+      if (wrong) renderFacets();
+      else setFilter(k, r.min == null && r.max == null ? undefined : r);
     };
-    b.min = h('input', { type: 'number', inputmode: 'decimal', 'aria-label': `${f.label} minimum`, onchange: commit });
-    b.max = h('input', { type: 'number', inputmode: 'decimal', 'aria-label': `${f.label} maximum`, onchange: commit });
+    const problem = `range-${blockId(f).replace(/\W/g, '-')}`;
+    b.problem = h('p', { class: 'range-problem small', id: problem, role: 'alert', hidden: true });
+    b.min = h('input', { type: 'number', inputmode: 'decimal', 'aria-label': `${f.label} minimum`, onchange: commit, 'aria-describedby': problem });
+    b.max = h('input', { type: 'number', inputmode: 'decimal', 'aria-label': `${f.label} maximum`, onchange: commit, 'aria-describedby': problem });
   }
   blocks.set(id, b);
   return b;
@@ -282,6 +332,8 @@ function renderBlock(s: AppState, f: FacetMeta): HTMLElement {
   paint.title = painted ? 'The map is coloured by this; click for class colours' : `Colour the map by ${f.label.toLowerCase()}`;
   paint.setAttribute('aria-label', painted ? `Stop colouring the map by ${f.label}` : `Colour the map by ${f.label}`);
   const r = data?.facets[filterKey(f)];
+  const note = reachNote(s, filterKey(f));
+  if (b.reach.textContent !== (note?.textContent ?? '')) b.reach.replaceChildren(...(note ? [note] : []));
   if (f.kind === 'range') renderRange(f, b, r);
   else renderTerms(f, b, r);
   return b.root;
@@ -309,12 +361,20 @@ function renderFacets() {
 function renderRange(f: FacetMeta, b: Block, r: FacetResult | undefined) {
   const cur = (store.get().filters[filterKey(f)] as RangeFilter | undefined) ?? {};
   const dom = r?.kind === 'range' ? r : null;
-  if (document.activeElement !== b.min) b.min!.value = cur.min != null ? String(cur.min) : '';
-  if (document.activeElement !== b.max) b.max!.value = cur.max != null ? String(cur.max) : '';
+  // A refused range stays in the fields until it is corrected or the filter is changed elsewhere.
+  if (b.refused && b.refused.filter !== store.get().filters[filterKey(f)]) b.refused = undefined;
+  if (!b.refused && document.activeElement !== b.min) b.min!.value = cur.min != null ? String(cur.min) : '';
+  if (!b.refused && document.activeElement !== b.max) b.max!.value = cur.max != null ? String(cur.max) : '';
+  const fromLink = cur.min != null && cur.max != null && cur.min > cur.max;
+  const text = b.refused ? 'The minimum is above the maximum, so this range is not applied.'
+    : fromLink ? 'The minimum is above the maximum, so nothing matches.' : '';
+  if (b.problem!.textContent !== text) b.problem!.textContent = text;
+  b.problem!.hidden = !text;
+  for (const i of [b.min!, b.max!]) i.setAttribute('aria-invalid', String(!!text));
   b.min!.placeholder = dom?.min != null ? `min ${fmt.format(dom.min)}` : 'min';
   b.max!.placeholder = dom?.max != null ? `max ${fmt.format(dom.max)}` : 'max';
   if (!b.body.childElementCount) {
-    b.body.append(h('div', { class: 'range' }, b.min!, h('span', { 'aria-hidden': 'true' }, '–'), b.max!));
+    b.body.append(h('div', { class: 'range' }, b.min!, h('span', { 'aria-hidden': 'true' }, '–'), b.max!), b.problem!);
   }
 }
 
@@ -374,10 +434,11 @@ function renderChips() {
   const s = store.get();
   const meta = new Map((s.meta?.facets ?? []).flatMap((f) => [[f.key, f], [filterKey(f), f]] as [string, FacetMeta][]));
   const classLabel = new Map((s.meta?.classes ?? []).map((c) => [c.class, c.label]));
-  const chip = (text: string, title: string, onRemove: () => void) =>
-    h('span', { class: 'chip', title }, h('span', {}, text),
+  const chip = (text: string, title: string, onRemove: () => void, tag?: string | null) =>
+    h('span', { class: `chip${tag ? ' chip-idle' : ''}`, title }, h('span', {}, text), tag ? h('small', { class: 'chip-tag' }, tag) : null,
       h('button', { class: 'chip-x', 'aria-label': `Remove ${title}`, onclick: onRemove }, '×'));
   const chips: HTMLElement[] = [];
+  const notes: HTMLElement[] = [];
   if (s.q) chips.push(chip(`“${s.q}”`, 'search text', () => store.set({ q: '' })));
   for (const g of s.graphs) {
     chips.push(chip(`Dataset: ${datasetLabel(g)}`, g, () => store.set({ graphs: store.get().graphs.filter((x) => x !== g) })));
@@ -394,15 +455,18 @@ function renderChips() {
     const fm = meta.get(k);
     const owner = fm && fm.class !== '*' && k.includes('/') ? classLabel.get(fm.class) : undefined;
     const label = owner ? `${owner} · ${fm!.label}` : fm?.label ?? k;
+    const note = reachNote(s, k);
+    if (note) notes.push(note);
+    const tag = note && (s.classes.length ? 'not applied' : 'this class only');
     if (Array.isArray(v)) {
       for (const x of v) {
         const vl = typeof x === 'boolean' ? (x ? 'Yes' : 'No') : checkLabel(x) ?? labelCache.get(k)?.get(key(x)) ?? key(x);
-        chips.push(chip(`${label}: ${vl}`, `${label} = ${key(x)}`, () => toggleTerm(k, x)));
+        chips.push(chip(`${label}: ${vl}`, `${label} = ${key(x)}`, () => toggleTerm(k, x), tag));
       }
     } else {
       const lo = v.min != null ? fmt.format(v.min) : '…', hi = v.max != null ? fmt.format(v.max) : '…';
       const unit = meta.get(k)?.unit;
-      chips.push(chip(`${label}: ${lo}–${hi}${unit ? ` ${unitLabel(unit)}` : ''}`, label, () => setFilter(k, undefined)));
+      chips.push(chip(`${label}: ${lo}–${hi}${unit ? ` ${unitLabel(unit)}` : ''}`, label, () => setFilter(k, undefined), tag));
     }
   }
   if (chips.length > 1) {
@@ -410,6 +474,8 @@ function renderChips() {
   }
   chipsEl.replaceChildren(...chips);
   chipsEl.hidden = chips.length === 0;
+  // only when they change: a screen reader reads them out
+  if (chipNotesEl.textContent !== notes.map((n) => n.textContent).join('')) chipNotesEl.replaceChildren(...notes);
 }
 
 export function initFacets() {

@@ -323,6 +323,59 @@ test('tiles still loading when the search changes are asked again with the new s
   }, { timeout: 20_000 }).toEqual([]);
 });
 
+// A filter on a class that isn't ticked has no effect: the app says so and offers the one that has (#293).
+const SPEED = 'running-track/maximumPermittedSpeed';
+test('a track filter with only sections ticked says so, and one click applies it to the sections', async ({ page, errors: _ }) => {
+  await openApp(page, 'c=section-of-line&f=maximumPermittedSpeed:130..');
+  const fast = await resultCount(page);
+  await page.goto('about:blank');
+  await openApp(page, `c=section-of-line&f=${SPEED}:130..`);
+  const all = await resultCount(page);
+  expect(fast).toBeLessThan(all);
+  await expect(page.locator('#chips .chip-idle')).toContainText('not applied');
+  const note = page.locator('#chip-notes .reach-note');
+  await expect(note).toContainText('does not apply to the ticked classes');
+  const apply = note.getByRole('button', { name: 'Apply to Section Of Line' });
+  await apply.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => resultCount(page)).toBe(fast);
+  await expect(note).toHaveCount(0);
+  await expect(page.locator('#chips .chip-idle')).toHaveCount(0);
+  await expect(page).toHaveURL(/f=maximumPermittedSpeed:130\.\.(&|$)/);
+  await page.goBack();
+  await expect.poll(() => resultCount(page)).toBe(all);
+  await expect(note).toBeVisible();
+});
+
+test('a class filter with no class ticked says that it narrows its own class only', async ({ page, errors: _ }) => {
+  await openApp(page, `f=${SPEED}:130..`);
+  await expect(page.locator('#chips .chip-idle')).toContainText('this class only');
+  const note = page.locator('#chip-notes .reach-note');
+  await expect(note).toContainText('narrows Running track only');
+  await note.getByRole('button', { name: 'Show Running track only' }).click();
+  await expect(classBox(page, 'running-track')).toBeChecked();
+  await expect(note).toHaveCount(0);
+});
+
+test('a range with its minimum above its maximum is not applied and says so', async ({ page, errors: _ }) => {
+  await openApp(page, `c=running-track&f=${SPEED}:100..`);
+  const before = await resultCount(page);
+  await page.locator('#class-list li:has(input[data-class="running-track"]) button[aria-expanded]').first().click();
+  const facet = page.locator(`.facet[data-facet="${SPEED}"]`);
+  const max = facet.getByLabel('Maximum permitted speed maximum');
+  await max.fill('50');
+  await max.blur();
+  await expect(facet.getByRole('alert')).toContainText('The minimum is above the maximum');
+  await expect(max).toHaveValue('50');
+  await expect(max).toHaveAttribute('aria-invalid', 'true');
+  await expect(page).toHaveURL(/maximumPermittedSpeed:100\.\.(&|$)/);
+  expect(await resultCount(page)).toBe(before);
+  await max.fill('120');
+  await max.blur();
+  await expect(facet.getByRole('alert')).toBeHidden();
+  await expect(page).toHaveURL(/maximumPermittedSpeed:100\.\.120/);
+});
+
 test('a search that finds nothing says what it covers', async ({ page, errors: _ }) => {
   await openApp(page, 'q=Channel%20Tunnel&side=results');
   const none = page.getByRole('status').filter({ hasText: 'Nothing matches' });

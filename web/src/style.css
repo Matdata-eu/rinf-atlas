@@ -305,6 +305,14 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip-x { border: 0; background: none; cursor: pointer; color: inherit; font-size: 15px; line-height: 1; padding: 0 5px; border-radius: 50%; }
 .chip-x:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.chip-idle { background: var(--surface-2); color: var(--text); }
+.chip-tag { flex: none; margin-left: 4px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; font-size: 11px; }
+.reach-note { margin: 0 0 10px; padding: 6px 10px; border-left: 3px solid var(--warn); background: var(--surface-2); }
+.reach-note .link { text-decoration: underline; margin-right: 8px; }
+.facet-reach .reach-note { margin: 6px 0; }
+.facet.collapsed .facet-reach { display: none; }
+.range-problem { margin: 6px 0 0; color: var(--danger); }
+.range input[aria-invalid="true"] { border-color: var(--danger); }
 
 .link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; text-align: left; }
 .link:hover { text-decoration: underline; }

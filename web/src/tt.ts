@@ -212,7 +212,7 @@ function rollupCandidates(env: string, key: string): string[] {
 
 /** The candidates TripleTrail does give the facet (one facets request per environment and key). */
 const rollupCache = new Map<string, Promise<string[]>>();
-function rollupOf(env: string, key: string): Promise<string[]> {
+export function rollupOf(env: string, key: string): Promise<string[]> {
   const cand = rollupCandidates(env, key);
   if (!cand.length) return Promise.resolve([]);
   const ck = `${env}|${key}`;
