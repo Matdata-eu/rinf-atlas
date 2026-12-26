@@ -84,6 +84,30 @@ test('a route that does not exist keeps both fields and says what RINF may lack'
   await expect(panel.getByLabel('To operational point')).toHaveValue(to.label);
 });
 
+test('a route from a point to itself says so and keeps both fields', async ({ page, errors: _ }) => {
+  const { from, to } = await sampleRoute(page);
+  // from a link
+  await openApp(page, `lp=route,${from.iri},${from.iri}`);
+  const panel = page.locator('#profile');
+  const said = panel.locator('.profile-summary[aria-live] .error');
+  const [a, b] = [panel.getByLabel('From operational point'), panel.getByLabel('To operational point')];
+  await expect(said).toHaveText('start and end are the same operational point');
+  await expect(a).toHaveValue(from.label);
+  await expect(b).toHaveValue(from.label);
+  // picked by hand
+  const pick = async (el: typeof a, name: string) => {
+    await el.fill(name);
+    await expect(page.locator(`#profile-ops option[value^="${name}"]`).first()).toBeAttached();
+    await el.press('Enter');
+  };
+  await pick(b, to.label);
+  await expect(said).toHaveCount(0);
+  await pick(a, to.label);
+  await expect(said).toHaveText('start and end are the same operational point');
+  await expect(a).toHaveValue(to.label);
+  await expect(b).toHaveValue(to.label);
+});
+
 test('a border point of a route shows the names of both countries', async ({ page, errors: _ }) => {
   // the sample has one country: the first point of the route gets another country's name here
   const { from, to, route } = await sampleRoute(page);

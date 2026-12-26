@@ -117,7 +117,7 @@ the border points that two infrastructure managers each publish count as one
 place when they have the same `era:referenceBorderPoint`, or the same EU code
 (`EU00090`) as UOPID. They are never joined by name or distance. Such a point
 has `same_as: {iri, label, period}`, the other manager's border point, and the
-kilometres go on over it. Without a route the answer is `404`. Lengths are `lengthOfSectionOfLine`, else the geometry's length
+kilometres go on over it. Without a route, or when start and end are the same place, the answer is `404`. Lengths are `lengthOfSectionOfLine`, else the geometry's length
 (`length_estimated: true`).
 
 Parameters are read from the section itself and from every track (running
