@@ -70,6 +70,11 @@ test('the number of results is announced once per search', async ({ page, errors
   await page.locator('#q').fill('Channel Tunnel');
   await page.keyboard.press('Enter');
   await expect(said).toContainText('Nothing matches “Channel Tunnel”.');
+  // moving the map searches again in the new view: that nothing is there is not news
+  const again = page.waitForResponse((r) => r.url().includes('/tiles/features') && r.url().includes('Channel'));
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await again;
+  await page.waitForTimeout(300);
   expect(await page.evaluate(() => (window as unknown as { said: string[] }).said.length)).toBe(2);
 });
 
