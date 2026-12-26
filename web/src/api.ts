@@ -142,14 +142,17 @@ export interface ViewMeta {
 
 export type CheckResult = 'meets' | 'no_data' | 'fails';
 
-/** km: null when the API cannot measure lengths (2.0 until TripleTrail's facets carry them). */
-export interface ScorecardCell { count: number; km: number | null }
+/** km: null when the API cannot measure lengths (2.0 until TripleTrail's facets carry them).
+ *  Both are null for a check that could not be computed (`errors` of the row). */
+export interface ScorecardCell { count: number | null; km: number | null }
 export interface ScorecardRow {
   value: TermValue | null;
   label: string | null;
   count: number;
   km: number | null;
   checks: Record<string, Record<CheckResult | 'not_applicable', ScorecardCell>>;
+  /** The checks that TripleTrail could not compute for this row, with why. */
+  errors: Record<string, string>;
 }
 export interface Scorecard {
   view: string;
@@ -252,7 +255,9 @@ export interface TermCount { value: TermValue; label?: string; count: number }
 export type FacetResult =
   | { kind: 'terms'; values: TermCount[]; more?: boolean }
   | { kind: 'range'; min: number | null; max: number | null }
-  | { kind: 'boolean'; values: (TermCount | TermValue)[] };
+  | { kind: 'boolean'; values: (TermCount | TermValue)[] }
+  /** TripleTrail could not compute it, such as a check past its time limit: not the same as no values. */
+  | { kind: 'failed'; error: string };
 
 export interface FacetsResponse {
   total: number;

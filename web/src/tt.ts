@@ -56,9 +56,11 @@ interface TTFacet {
   range?: boolean; min?: number | null; max?: number | null; count?: number; unit?: string;
   text?: boolean; classes?: TTColorClass[]; collections?: string[];
   withValue?: number; missing?: { count: number; km?: number | null };
+  /** Why a computed facet has no values: it could not be computed. */
+  error?: string;
 }
 interface TTFacets {
-  collections: { collection: string; facets: TTFacet[]; features: number; unlocated: number }[];
+  collections: { collection: string; facets: TTFacet[]; features: number; unlocated: number; counted?: boolean; error?: string }[];
   shared: TTFacet[]; features: number; unlocated: number;
 }
 interface TTFeatures {
@@ -138,6 +140,18 @@ function find(r: TTFacets, key: string): TTFacet | undefined {
   return r.shared.find((f) => f.key === k) ?? (r.collections.length === 1 ? r.collections[0].facets.find((f) => f.key === k) : undefined);
 }
 
+/** Why TripleTrail could not compute a facet, or could not count a class at all. A facet that several
+ *  classes share has the error in the answer of the class. */
+function failure(r: TTFacets, key: string): string | undefined {
+  const [c, k] = splitKey(key);
+  for (const x of r.collections) {
+    if (c && x.collection !== c) continue;
+    const e = x.counted === false ? x.error ?? 'not counted' : x.facets.find((f) => f.key === k)?.error;
+    if (e) return e;
+  }
+  return r.shared.find((f) => f.key === k)?.error;
+}
+
 async function rawFacets(st: QueryState, signal?: AbortSignal): Promise<TTFacets> {
   return get<TTFacets>(st.env, '/tiles/facets', params(st), signal);
 }
@@ -149,7 +163,9 @@ export async function facets(st: QueryState, signal?: AbortSignal): Promise<Face
   const out: Record<string, FacetResult> = {};
   for (const key of want) {
     const f = find(r, key);
-    if (f && !f.text) out[key] = convert(key, f, facetMeta(st.env, key)?.kind);
+    const error = failure(r, key);
+    if (error) out[key] = { kind: 'failed', error };
+    else if (f && !f.text) out[key] = convert(key, f, facetMeta(st.env, key)?.kind);
   }
   const by: Record<string, number> = {};
   const unl: Record<string, number> = {};
@@ -273,6 +289,9 @@ function facetsWith(st: QueryState, extra: Record<string, string>, signal?: Abor
   return get<TTFacets>(st.env, '/tiles/facets', p, signal);
 }
 
+/** TripleTrail could not compute the facet that the map is coloured by. */
+export class NotComputed extends Error {}
+
 export async function theme(st: QueryState, key: string, signal?: AbortSignal): Promise<Theme> {
   const fm = facetMeta(st.env, key);
   const [cls] = splitKey(key);
@@ -281,6 +300,8 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
   // (tripletrail#590) and the features without a value (`missing`, #591).
   const [r, rollup] = await Promise.all([facetsWith(q, { missing: 'true' }, signal), rollupOf(st.env, key)]);
   let f = find(r, key);
+  // Without an answer there are no colours: 0 for every value would read as "no data" (#350).
+  if (failure(r, key)) throw new NotComputed();
   const total = r.features + r.unlocated;
   const base = {
     key, label: fm?.label ?? f?.title ?? key, unit: fm?.unit ?? f?.unit ?? null, classes: cls ? [cls] : [], rollup,

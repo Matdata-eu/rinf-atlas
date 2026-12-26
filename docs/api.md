@@ -294,9 +294,15 @@ TripleTrail's facet counts:
 ```
 {view, group_by, classes, keys: [summary key, check keys...],
  groups: [{value, label, count, km,
-           checks: {key: {meets|no_data|fails|not_applicable: {count, km}}}}],
- total: {count, km, checks}}
+           checks: {key: {meets|no_data|fails|not_applicable: {count, km}}},
+           errors: {key: why}}],
+ total: {count, km, checks, errors}}
 ```
+
+`errors` names the checks that TripleTrail could not compute for that row, such as
+one past its time limit of 10 s; it is empty when all is well. Every `count` and
+`km` of such a check is null: it says nothing about the network. When the sections
+themselves could not be counted, the answer is `502`.
 
 Sections without a group value form one group with `value` null. `km` is the
 length of the sections.

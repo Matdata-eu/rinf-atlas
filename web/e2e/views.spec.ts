@@ -98,3 +98,28 @@ test('picking a corridor filters the map to it', async ({ page, errors: _ }) => 
   await search;
   await expect(page).toHaveURL(/corridor/);
 });
+
+test('colours by a check that could not be computed say so, and can be tried again (#350)', async ({ page, errors: _ }) => {
+  let failing = true;
+  await page.route('**/tt/prod/tiles/facets?*', async (route) => {
+    const r = await route.fetch();
+    const d = await r.json();
+    if (failing) for (const c of [...d.collections, { facets: d.shared }]) {
+      for (const f of c.facets) if (f.key === 'tent.all') Object.assign(f, { values: [], error: 'timed out' });
+    }
+    await route.fulfill({ response: r, json: d });
+  });
+  await openApp(page, 'vw=corridors&col=tent.all');
+  const legend = page.locator('#legend');
+  await expect(legend).toContainText('could not be computed');
+  await expect(page.locator('#legend-status')).toContainText('could not be computed');
+  await expect(page.locator('#colorby-btn')).toContainText('Meets every TEN-T requirement');
+  await expect(legend).not.toContainText(/No data|does not apply/);
+  await expect(page.locator('#view-facets .facet[data-facet="tent.all"]')).toContainText('Could not be computed');
+  failing = false;
+  await legend.getByRole('button', { name: 'Try again' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(legend.locator('.lg-row').first()).toBeVisible();
+  await expect(page.locator('#legend-status')).toBeEmpty();
+});
+

@@ -60,7 +60,11 @@ def tt_facets(env: str, params: list[tuple[str, str]]) -> dict:
         r.raise_for_status()
     except httpx.HTTPError as e:
         raise HTTPException(502, f"TripleTrail: {e}")
-    return r.json()
+    d = r.json()
+    for c in d.get("collections", []):
+        if c.get("counted") is False:  # no answer for the whole class, not an empty one
+            raise HTTPException(502, f"TripleTrail could not count {c['collection']}: {c.get('error')}")
+    return d
 
 
 def _km(x: dict) -> float | None:
@@ -72,8 +76,16 @@ def _add(a: float | None, b: float | None) -> float | None:
     return None if a is None or b is None else round(a + b, 3)
 
 
+def errors(r: dict, keys: list[str]) -> dict[str, str]:
+    """{key: why} for the checks that TripleTrail could not compute, such as one past its time limit.
+    It answers them without values, which is not the same as a check that applies to nothing."""
+    return {f["key"]: str(f["error"]) for c in r.get("collections", []) for f in c.get("facets", [])
+            if f["key"] in keys and f.get("error")}
+
+
 def cells(r: dict, keys: list[str]) -> tuple[dict, int, float | None]:
-    """{key: {result: {count, km}}}, the features counted and their km, over the response's collections."""
+    """{key: {result: {count, km}}}, the features counted and their km, over the response's collections.
+    The counts and km of a check that could not be computed are None."""
     out = {k: {res: {"count": 0, "km": 0.0} for res in (*m.CHECK_RESULTS, "not_applicable")} for k in keys}
     total, total_km = 0, 0.0
     for c in r.get("collections", []):
@@ -97,7 +109,14 @@ def cells(r: dict, keys: list[str]) -> tuple[dict, int, float | None]:
         for k in keys:
             for cell in out[k].values():
                 cell["km"] = None
+    for k in errors(r, keys):
+        out[k] = {res: {"count": None, "km": None} for res in out[k]}
     return out, total, total_km
+
+
+def _row(r: dict, keys: list[str]) -> dict:
+    checks, n, km = cells(r, keys)
+    return {"count": n, "km": km, "checks": checks, "errors": errors(r, keys)}
 
 
 @router.post("/api/scorecard")
@@ -116,22 +135,22 @@ def scorecard(req: ScorecardRequest):
     group = v.get("group_by")
     base = tt_params(req, classes, skip=group)
     top = tt_facets(req.env, base)
-    total_checks, total, total_km = cells(top, keys)
     out = []
     if group:
         values: dict[str, str | None] = {}
         for c in top.get("collections", []):
             for f in c.get("facets", []):
                 if f["key"] == group:
+                    if f.get("error"):
+                        raise HTTPException(502, f"TripleTrail could not list {group}: {f['error']}")
                     for x in f.get("values", []):
                         values.setdefault(x["value"], x.get("label"))
         for val, label in values.items():
             r = tt_facets(req.env, base + [(group, val)])
-            checks, n, km = cells(r, keys)
-            out.append({"value": val, "label": label or m._local(val), "count": n, "km": km, "checks": checks})
-        checks, n, km = cells(tt_facets(req.env, base + [(f"{group}.missing", "true")]), keys)
-        if n:
-            out.append({"value": None, "label": None, "count": n, "km": km, "checks": checks})
+            out.append({"value": val, "label": label or m._local(val), **_row(r, keys)})
+        none = _row(tt_facets(req.env, base + [(f"{group}.missing", "true")]), keys)
+        if none["count"]:
+            out.append({"value": None, "label": None, **none})
     out.sort(key=lambda g: (g["value"] is None, -(g["km"] if g["km"] is not None else g["count"]), str(g["label"])))
     return {"view": v["key"], "group_by": group, "classes": classes, "keys": keys, "groups": out,
-            "total": {"count": total, "km": total_km, "checks": total_checks}}
+            "total": _row(top, keys)}

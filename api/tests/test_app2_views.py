@@ -2,6 +2,10 @@
 import sys
 from pathlib import Path
 
+import httpx
+import pytest
+from fastapi import HTTPException
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app2.main  # noqa: E402,F401  (views2 is imported by main)
 from app.query import QueryState  # noqa: E402
@@ -80,3 +84,55 @@ def test_scorecard_has_a_row_for_the_features_without_a_group_value(monkeypatch)
     assert [(g["value"], g["count"], g["km"]) for g in out["groups"]] == [("c9", 3, 4.5), (None, 5, 7.5)]
     assert out["groups"][1]["checks"]["tent.all"]["no_data"]["count"] == 5
     assert len(asked) == 3
+
+
+def _failed(r, key="tent.all"):
+    """The answer with a check that ran past TripleTrail's time limit: no values, and an `error`."""
+    r["collections"][0]["facets"].insert(0, {"key": key, "values": [], "error": "timed out"})
+    return r
+
+
+def test_cells_of_a_check_that_could_not_be_computed_are_empty():
+    # rinf-atlas#350: not "does not apply" for every section
+    r = _failed(_resp(10, {"Meets": 4}, km=True), "tent.ertms")
+    out, n, km = v2.cells(r, ["tent.ertms", "tent.all"])
+    assert (n, km) == (10, 15.0)
+    assert set(out["tent.ertms"]) == set(out["tent.all"])
+    assert all(c == {"count": None, "km": None} for c in out["tent.ertms"].values())
+    assert out["tent.all"]["meets"] == {"count": 4, "km": 6.0} and out["tent.all"]["not_applicable"]["count"] == 6
+    assert v2.errors(r, ["tent.ertms", "tent.all"]) == {"tent.ertms": "timed out"}
+    # no values and no error: it applies to none of them
+    empty = _resp(10, {})
+    assert v2.cells(empty, ["tent.all"])[0]["tent.all"]["not_applicable"]["count"] == 10 and v2.errors(empty, ["tent.all"]) == {}
+
+
+@pytest.mark.parametrize("group", [None, "corridor"])
+def test_scorecard_marks_a_check_that_could_not_be_computed(monkeypatch, group):
+    from app2 import main as m
+    view = {"key": "corridors", "group_by": group, "section_class": "section-of-line",
+            "summary_key": "tent.ertms", "checks": [{"key": "tent.all"}]}
+    monkeypatch.setattr(m, "_env", lambda env: None)
+    monkeypatch.setattr(m, "defs", lambda env: {"views": [view]})
+
+    def facets(env, params):
+        if any(k.startswith("corridor") for k, _ in params):  # the groups are small enough to compute
+            return _resp(3, {"Meets": 3})
+        r = _failed(_resp(6, {"Meets": 6}), "tent.ertms")
+        r["collections"][0]["facets"].append({"key": "corridor", "values": [{"value": "c9", "count": 3}]})
+        return r
+
+    monkeypatch.setattr(v2, "tt_facets", facets)
+    out = v2.scorecard(v2.ScorecardRequest(env="prod", view="corridors"))
+    assert out["total"]["errors"] == {"tent.ertms": "timed out"} and out["total"]["checks"]["tent.all"]["meets"]["count"] == 6
+    assert out["total"]["checks"]["tent.ertms"]["not_applicable"]["count"] is None
+    assert [g["errors"] for g in out["groups"]] == ([{}, {}] if group else [])
+
+
+def test_sections_that_could_not_be_counted_are_an_error(monkeypatch):
+    answer = {"collections": [{"collection": "section-of-line", "counted": False, "features": None, "facets": [],
+                               "error": "needs more memory"}]}
+    monkeypatch.setattr(v2.m, "tt", lambda env: "http://tt/prod")
+    monkeypatch.setattr(v2.m, "_http", httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=answer))))
+    with pytest.raises(HTTPException) as e:
+        v2.tt_facets("prod", [])
+    assert e.value.status_code == 502 and "needs more memory" in e.value.detail
