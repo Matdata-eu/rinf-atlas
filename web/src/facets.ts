@@ -21,6 +21,8 @@ const VALIDITY: Record<Validity, string> = {
 };
 
 let data: FacetsResponse | null = null;
+/** The facets that `data` was asked for: another one has no values *yet*. */
+let answered = new Set<string>();
 /** facet key -> value -> label, so chips can show labels for values not in the current response. */
 const labelCache = new Map<string, Map<string, string>>();
 /** Block ids (`class|key`) whose term list is fully expanded. */
@@ -98,7 +100,9 @@ async function load() {
   ctl = new AbortController();
   document.getElementById('side')!.classList.add('loading');
   try {
-    data = await api.facets({ ...queryState(s), facets: wantedFacetKeys(s) }, ctl.signal);
+    const facets = wantedFacetKeys(s);
+    data = await api.facets({ ...queryState(s), facets }, ctl.signal);
+    answered = new Set(facets);
     setResultClasses(data.by_class);
     for (const [k, r] of Object.entries(data.facets)) {
       if (r.kind === 'range') continue;
@@ -329,7 +333,8 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
   const filt = store.get().filters[fk];
   const selected = new Set(Array.isArray(filt) ? filt.map(key) : []);
   let values: TermCount[] = r && r.kind !== 'range' ? normaliseValues(r) : [];
-  if (f.kind === 'boolean') {
+  const waiting = !answered.has(fk);
+  if (f.kind === 'boolean' && !waiting) {
     // Always offer yes/no; fill counts from the response when present.
     const by = new Map(values.map((v) => [key(v.value), v]));
     values = [true, false].map((v) => ({ value: v, label: v ? 'Yes' : 'No', count: by.get(String(v))?.count ?? 0 }));
@@ -337,7 +342,7 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
   // Selected values that the server no longer returns stay visible (with 0).
   for (const sv of selected) if (!values.some((v) => key(v.value) === sv)) {
     const orig = (filt as TermValue[]).find((x) => key(x) === sv)!;
-    values.unshift({ value: orig, label: labelCache.get(fk)?.get(sv), count: 0 });
+    values.unshift({ value: orig, label: labelCache.get(fk)?.get(sv), count: waiting ? NaN : 0 });
   }
   values = values.map((v) => ({ ...v, label: checkLabel(v.value) ?? v.label }));
   const needle = b.filter?.value.trim().toLowerCase() ?? '';
@@ -353,7 +358,8 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
   const parts: Node[] = [];
   if (b.filter && values.length > TOP_N) parts.push(b.filter);
   parts.push(ul);
-  if (!values.length) parts.push(h('p', { class: 'muted small' }, 'No values'));
+  if (waiting) parts.push(h('p', { class: 'muted small' }, preparing() ? PREPARING_TEXT : 'Loading…'));
+  else if (!values.length) parts.push(h('p', { class: 'muted small' }, 'No values'));
   if (r?.kind === 'terms' && r.more && (isExpanded || needle || shown.length <= TOP_N)) {
     parts.push(h('p', { class: 'muted small' }, 'Only the most frequent values are listed; type to narrow down.'));
   }
@@ -417,7 +423,7 @@ export function initFacets() {
   limitView.addEventListener('change', () => store.set({ limitToView: limitView.checked }));
   store.subscribe((s, prev) => {
     limitView.checked = s.limitToView;
-    if (changed(s, prev, 'env')) { data = null; blocks.clear(); rows.clear(); labelCache.clear(); openClasses.clear(); }
+    if (changed(s, prev, 'env')) { data = null; answered.clear(); blocks.clear(); rows.clear(); labelCache.clear(); openClasses.clear(); }
     if (changed(s, prev, 'meta')) rows.clear(); // class colours, labels and facet lists may differ
     if (changed(s, prev, 'meta', 'classes', 'filters', 'validity', 'graphs', 'q', 'colorBy', 'lens')) render(); // instant feedback, counts follow
     else if (s.view.zoom !== prev.view.zoom || changed(s, prev, 'allZoom')) renderClasses(); // min_zoom hints
