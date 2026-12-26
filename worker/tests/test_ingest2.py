@@ -16,6 +16,7 @@ import pytest
 import tripletrail as ox
 from atlas import era, ingest
 from atlas import state as state_mod
+from atlas.shapes import load_shapes
 from atlas.state import State, now
 from atlas.tt_store import TripleTrail
 
@@ -506,3 +507,30 @@ def test_export_records_are_claimed_once(st):
     assert (rec["status"], rec["done"], rec["total"], rec["claimed_by"].startswith("w1:")) == ("running", 5, 10, True)
     st.forget_export("a1")
     assert st.export("a1") is None and [r["iri"] for r in st.exports()] == [State.export_iri("b2")]
+
+
+@needs_tt
+def test_the_ogc_api_leaves_out_classes_that_only_eras_shapes_know(server, st, tmp_path):
+    """#339: era:NetPointReference has a geometry and a shape in ERA's validation shapes, but no facet shape."""
+    era_ns = "http://data.europa.eu/949/"
+    tt = TripleTrail(server, "prod")
+    tt.update("DROP ALL")
+    tt.update(f"""PREFIX era: <{era_ns}> PREFIX gsp: <http://www.opengis.net/ont/geosparql#> PREFIX sh: <{SHP}>
+INSERT DATA {{
+  GRAPH <{G1}> {{ <http://ex/net/1> a era:NetPointReference ; gsp:hasGeometry <http://ex/geo/1> .
+    <http://ex/op/1> a era:OperationalPoint ; gsp:hasGeometry <http://ex/geo/1> .
+    <http://ex/geo/1> gsp:asWKT "POINT(6.1 49.6)"^^gsp:wktLiteral }}
+  GRAPH <{SHAPES_G}> {{ <http://ex/NetShape> a sh:NodeShape ; sh:targetClass era:NetPointReference .
+    <http://ex/OpShape> a sh:NodeShape ; sh:targetClass era:OperationalPoint }} }}""")
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
+    assert ing.install_shapes(Env())
+    found = httpx.get(f"{server}/prod/ogc/collections", headers={"Accept": "application/json"}).json()["collections"]
+    assert sorted(c["id"] for c in found) == sorted(c.key for c in load_shapes(REPO / "shapes").classes)
+    layers = httpx.get(f"{server}/prod/tiles/style.json").json()["layers"]
+    assert {x["source-layer"] for x in layers if "source-layer" in x} <= {c["id"] for c in found}
+    assert len(httpx.get(f"{server}/prod/ogc/collections/operational-point/items").json()["features"]) == 1
+    assert not ing.install_shapes(Env())  # nothing changed
+
+    # a new release of ERA's shapes knows another class
+    tt.update(f"INSERT DATA {{ GRAPH <{SHAPES_G}> {{ <http://ex/New> a <{SHP}NodeShape> ; <{SHP}targetClass> <{era_ns}New> }} }}")
+    assert ing.install_shapes(Env())

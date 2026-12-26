@@ -19,10 +19,10 @@ import tripletrail as ox
 
 log = logging.getLogger(__name__)
 
-# Hides TripleTrail's generated shapes (NetPointReference, Point, ...) from its map, so the map
-# has the atlas's classes only; the OGC API and describe pages still have them.
+# Hides TripleTrail's generated shapes (NetPointReference, Point, ...) from its map and its OGC API,
+# so both have the atlas's classes only (#339); describe pages still have them.
 HIDE_GENERATED = """@prefix tts: <http://w3id.org/tripletrail/shapes#> .
-<https://rinf-atlas.matdata.eu/ns#ShapeSet> a tts:ShapeSet ; tts:hidesGenerated tts:Reader-Map .
+<https://rinf-atlas.matdata.eu/ns#ShapeSet> a tts:ShapeSet ; tts:hidesGenerated tts:Reader-Map, tts:Reader-OgcFeatures .
 """
 SET_FILE = "_atlas-set.ttl"
 SH_TARGET_CLASS = "http://www.w3.org/ns/shacl#targetClass"
@@ -104,21 +104,39 @@ class TripleTrail:
         r.raise_for_status()
 
 
+OTHER_CLASSES_FILE = "_other-classes.ttl"
+
+
+def shaped_in_data(tt: TripleTrail) -> list[str]:
+    """The classes that a SHACL shape in the dataset's own graphs targets: ERA's validation shapes."""
+    return sorted(c for (c,) in tt.select_csv(
+        f"SELECT DISTINCT ?c WHERE {{ GRAPH ?g {{ ?s <{SH_TARGET_CLASS}> ?c }} FILTER(isIRI(?c)) }}"))
+
+
+def hidden_classes(classes: list[str]) -> str:
+    """Turtle that hides `classes` from TripleTrail's map and OGC API. `tts:hidesGenerated` alone doesn't: a
+    class that a shape in the data targets, such as era:NetPointReference in ERA's validation shapes,
+    counts as declared. A refining shape changes whatever other shapes the class has."""
+    return ("@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix tts: <http://w3id.org/tripletrail/shapes#> .\n"
+            + "".join(f"<urn:rinf-atlas:hidden:{i}> a sh:NodeShape ; sh:targetClass <{c}> ; tts:refines true ; "
+                      "tts:hiddenFrom tts:Reader-Map, tts:Reader-OgcFeatures .\n" for i, c in enumerate(classes)))
+
+
 DESCRIBE_PREFIX = "describe-"
-DESCRIBE_MAP_FILE = "_describe-map.ttl"
+DESCRIBE_HIDDEN_FILE = "_describe-hidden.ttl"
 
 
-def hidden_from_map(files: dict[str, str]) -> str:
-    """Turtle that hides the node shapes of `files` that target a class from TripleTrail's map.
+def hidden_from_layers(files: dict[str, str]) -> str:
+    """Turtle that hides the node shapes of `files` that target a class from TripleTrail's map and OGC API.
 
     Since TripleTrail 0.7.0 a plain SHACL shape counts as declaring its class in a set that hides
-    the generated shapes (tripletrail#1481), so rinf-describe's shapes would each add a map layer,
-    era:InfrastructureElement's with every feature again."""
+    the generated shapes (tripletrail#1481), so rinf-describe's shapes would each add a map layer and a
+    collection, era:InfrastructureElement's with every feature again."""
     shapes = sorted({t.subject.value for text in files.values()
                      for t in ox.parse(text.encode(), format=ox.RdfFormat.TURTLE)
                      if t.predicate.value == SH_TARGET_CLASS and isinstance(t.subject, ox.NamedNode)})
     return "@prefix tts: <http://w3id.org/tripletrail/shapes#> .\n" + "".join(
-        f"<{s}> tts:hiddenFrom tts:Reader-Map .\n" for s in shapes)
+        f"<{s}> tts:hiddenFrom tts:Reader-Map, tts:Reader-OgcFeatures .\n" for s in shapes)
 
 
 def describe_files(describe_dir: Path | None) -> dict[str, str]:
@@ -134,7 +152,7 @@ def atlas_pack(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None
     """The facet shapes in TripleTrail's terms: `tripletrail shapes import-atlas`, plus the set file.
     With rinf-describe's shapes (`describe_dir`), the facet shapes are hidden from the describe pages
     (`--hidden-from describe`), which then show the rows and widgets of rinf-describe instead, and
-    rinf-describe's shapes are hidden from the map."""
+    rinf-describe's shapes are hidden from the map and the OGC API."""
     describe = describe_files(describe_dir)
     with tempfile.TemporaryDirectory(prefix="atlas-pack-") as tmp:
         out = Path(tmp) / "pack"
@@ -148,9 +166,8 @@ def atlas_pack(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None
             if line.startswith("left out"):
                 log.info("tripletrail import-atlas %s", line)
         files = {f.name: f.read_text(encoding="utf-8") for f in sorted(out.glob("*.ttl"))}
-    if "_set.ttl" not in files:  # TripleTrail 0.3.0 and later write it themselves
-        files[SET_FILE] = HIDE_GENERATED
+    files[SET_FILE] = HIDE_GENERATED  # import-atlas's own _set.ttl hides them from the map only
     if describe:
         files.update(describe)
-        files[DESCRIBE_MAP_FILE] = hidden_from_map(describe)
+        files[DESCRIBE_HIDDEN_FILE] = hidden_from_layers(describe)
     return files

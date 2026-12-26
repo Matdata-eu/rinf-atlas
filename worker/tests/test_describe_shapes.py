@@ -11,7 +11,8 @@ from pathlib import Path
 import httpx
 import pytest
 from atlas.ingest import shapes_digest
-from atlas.tt_store import TripleTrail, atlas_pack, describe_files, hidden_from_map
+from atlas.shapes import load_shapes
+from atlas.tt_store import TripleTrail, atlas_pack, describe_files, hidden_from_layers
 
 BIN = shutil.which("tripletrail")
 REPO = Path(__file__).resolve().parents[2]
@@ -107,9 +108,9 @@ def test_describe_page_has_rinf_describe_groups_and_widgets(tt):
     assert "Route" in labels and "Track characteristics" in labels
 
 
-def test_describe_shapes_are_hidden_from_the_map():
-    ttl = hidden_from_map(describe_files(DESCRIBE))
-    hidden = "<https://rinf-describe.matdata.eu/shapes/{}> tts:hiddenFrom tts:Reader-Map ."
+def test_describe_shapes_are_hidden_from_the_map_and_the_ogc_api():
+    ttl = hidden_from_layers(describe_files(DESCRIBE))
+    hidden = "<https://rinf-describe.matdata.eu/shapes/{}> tts:hiddenFrom tts:Reader-Map, tts:Reader-OgcFeatures ."
     assert hidden.format("infrastructure-element") in ttl and hidden.format("section-of-line") in ttl
 
 
@@ -118,3 +119,13 @@ def test_map_layers_and_facets_do_not_change(tt):
     assert style["plain"] == style["described"]
     for c in ("section-of-line", "operational-point", "track"):
         assert httpx.get(f"{tt}/plain/tiles/facets/{c}").json() == httpx.get(f"{tt}/described/tiles/facets/{c}").json()
+
+
+def test_the_ogc_api_lists_the_atlas_classes_only(tt):
+    """#339: not the generated Geometry, InfrastructureElement and the like, which hide the classes in a GIS."""
+    keys = sorted(c.key for c in load_shapes(REPO / "shapes").classes)
+    for ds in ("plain", "described"):
+        found = httpx.get(f"{tt}/{ds}/ogc/collections", headers={"Accept": "application/json"}).json()["collections"]
+        assert sorted(c["id"] for c in found) == keys
+    items = httpx.get(f"{tt}/described/ogc/collections/operational-point/items").json()
+    assert len(items["features"]) == 2
