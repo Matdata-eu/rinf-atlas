@@ -486,6 +486,7 @@ a.btn { color: inherit; text-decoration: none; } /* links that act as buttons lo
 .copy-iri { display: inline-flex; flex: none; padding: 2px 4px; margin-top: -1px; font-size: 14px; }
 .copy-iri svg { display: block; }
 .copy-iri.copied { color: var(--ok); }
+.id-value { display: flex; align-items: flex-start; gap: 6px; }
 .detail-tabs { border-bottom: 1px solid var(--border); padding: 0 8px; }
 .detail-body { flex: 1; overflow: auto; padding: 12px 16px 24px; min-height: 0; }
 .detail-body.graph-body { display: flex; flex-direction: column; padding-bottom: 12px; }

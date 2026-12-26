@@ -71,6 +71,7 @@ shape:siding
         atlas:facet "sidingId" ;
         rdfs:label "Identification of siding" ;
         atlas:kind "text" ;
+        atlas:identifier true ;
         sh:order 70 ;
     ] ;
     sh:property [  # RINF 1.2.2.0.2.1, 88175 instances in data

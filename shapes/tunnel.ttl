@@ -36,6 +36,7 @@ shape:tunnel
         atlas:facet "tunnelIdentification" ;
         rdfs:label "Tunnel identification" ;
         atlas:kind "text" ;
+        atlas:identifier true ;
         sh:order 20 ;
     ] ;
     sh:property [  # RINF 1.1.1.1.8.7, 15358 instances in data

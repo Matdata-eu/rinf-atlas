@@ -29,6 +29,7 @@ shape:running-track
         atlas:facet "trackId" ;
         rdfs:label "Identification of track" ;
         atlas:kind "text" ;
+        atlas:identifier true ;
         sh:order 10 ;
     ] ;
     sh:property [  # RINF 1.1.1.0.0.2, 124489 instances in data
