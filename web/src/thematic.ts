@@ -11,6 +11,7 @@ import { api, isAbort, MIXED, type FacetMeta, type RangeBin, type RangeTheme, ty
 import { changed, debounce, fmt, h, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
 import { checkColour, checkLabel, viewFacets } from './checks';
 import { isDark, onThemeChange } from './theme';
+import { NotComputed } from './tt';
 
 type Expr = ExpressionSpecification;
 
@@ -202,7 +203,8 @@ async function load() {
   } catch (e) {
     if (isAbort(e)) return;
     loading = false;
-    error = (e as Error).message;
+    error = e instanceof NotComputed ? 'This property could not be computed for this selection, so the map is not coloured by it. A filter, such as one country, can help.'
+      : `Could not colour the map: ${(e as Error).message}`;
     store.set({ theme: null });
   }
   renderLegend();
@@ -211,6 +213,8 @@ const loadSoon = debounce(load, 60);
 
 // ---------- legend (on the map) ----------
 const legend = h('section', { class: 'legend', id: 'legend', 'aria-label': 'Map colours', hidden: true });
+/** Says to a screen reader that there are no colours. */
+const failedStatus = h('p', { class: 'sr-only', role: 'status', id: 'legend-status' });
 const PHONE = window.matchMedia('(max-width: 760px)');
 let collapsed = PHONE.matches;
 let showOthers = false;
@@ -312,9 +316,11 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
 function renderLegend() {
   const s = store.get();
   legend.hidden = !s.colorBy;
+  const said = (s.colorBy && error) || '';
+  if (failedStatus.textContent !== said) failedStatus.textContent = said; // outside the legend, which is made anew each time
   if (!s.colorBy) { legend.replaceChildren(); return; }
   const t = s.theme;
-  const title = t?.label ?? facetFor(s, s.colorBy)?.label ?? s.colorBy;
+  const title = t?.label ?? colourLabel(s, s.colorBy);
   const ownerLabel = t ? (t.classes.length ? t.classes.map(classLabel).join(', ') : 'Every class') : '';
   const toggle = h('button', {
     type: 'button', class: 'lg-toggle', 'aria-expanded': String(!collapsed), 'aria-controls': 'legend-body',
@@ -322,14 +328,17 @@ function renderLegend() {
     onclick: () => { collapsed = !collapsed; renderLegend(); },
   });
   toggle.innerHTML = PALETTE_ICON;
-  toggle.append(h('span', { class: 'lg-title' }, h('span', { class: 'muted' }, 'Colour: '), title),
+  toggle.append(h('span', { class: 'lg-title' }, h('span', { class: 'muted' }, error && collapsed ? 'No colours: ' : 'Colour: '), title),
     loading ? h('span', { class: 'spinner', 'aria-label': 'Loading' }) : '', h('span', { class: 'chev', 'aria-hidden': 'true' }));
   const reset = h('button', { type: 'button', class: 'icon-btn lg-reset', title: 'Back to class colours', 'aria-label': 'Back to class colours', onclick: () => setColorBy(null) }, '×');
   const head = h('div', { class: 'lg-head' }, toggle, reset);
   legend.classList.toggle('collapsed', collapsed);
   const body = h('div', { class: 'lg-body', id: 'legend-body', hidden: collapsed });
   if (error) {
-    body.append(h('p', { class: 'error small' }, `Could not colour the map: ${error}`));
+    body.append(h('p', { class: 'error small' }, error),
+      h('div', { class: 'lg-foot' },
+        h('button', { type: 'button', class: 'link small lg-retry', onclick: () => void load() }, 'Try again'),
+        h('button', { type: 'button', class: 'link small', onclick: () => openPicker() }, 'Colour by another property…')));
   } else if (!t) {
     body.append(h('p', { class: 'muted small loading-text' }, 'Working out the colours…'));
   } else {
@@ -357,7 +366,8 @@ function renderLegend() {
   }
   // Keep keyboard focus on the same row across re-renders.
   const focused = (document.activeElement as HTMLElement | null)?.dataset?.key;
-  const hadToggle = document.activeElement?.classList.contains('lg-toggle');
+  const had = document.activeElement?.classList;
+  const hadToggle = had?.contains('lg-toggle') || (had?.contains('lg-retry') && legend.contains(document.activeElement));
   legend.replaceChildren(head, body);
   if (focused) legend.querySelector<HTMLElement>(`.lg-row[data-key="${CSS.escape(focused)}"]`)?.focus();
   else if (hadToggle) toggle.focus();
@@ -367,6 +377,10 @@ function renderLegend() {
 function facetFor(s: AppState, key: string): FacetMeta | undefined {
   const [c, k] = key.includes('/') ? key.split(/\/(.*)/s, 2) : ['*', key];
   return s.meta?.facets.find((f) => f.class === c && f.key === k);
+}
+/** The name of a coloured property without a theme yet; a view's check is not a facet of every class. */
+function colourLabel(s: AppState, key: string): string {
+  return (facetFor(s, key) ?? viewFacets(s).find((f) => f.key === key))?.label ?? key;
 }
 const keyOf = (f: FacetMeta) => (f.class === '*' ? f.key : `${f.class}/${f.key}`);
 const kindText = (f: FacetMeta) => (f.kind === 'range' ? `range${f.unit ? ` · ${unitLabel(f.unit)}` : ''}` : f.kind === 'boolean' ? 'yes / no' : 'values');
@@ -476,7 +490,7 @@ function renderControl() {
   const clear = document.getElementById('colorby-clear') as HTMLButtonElement | null;
   if (!btn || !clear) return;
   const f = s.colorBy ? facetFor(s, s.colorBy) : undefined;
-  const label = s.colorBy ? (f?.label ?? s.theme?.label ?? s.colorBy) : 'Class colours';
+  const label = s.colorBy ? (f?.label ?? s.theme?.label ?? colourLabel(s, s.colorBy)) : 'Class colours';
   const owner = f && f.class !== '*' ? classLabel(f.class) : f ? 'Every class' : '';
   btn.replaceChildren();
   btn.innerHTML = PALETTE_ICON;
@@ -488,7 +502,7 @@ function renderControl() {
 }
 
 export function initThematic(mapWrap: HTMLElement) {
-  mapWrap.append(legend);
+  mapWrap.append(legend, failedStatus);
   document.body.append(dialog);
   dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); }); // backdrop
   document.getElementById('colorby-btn')?.addEventListener('click', () => openPicker());

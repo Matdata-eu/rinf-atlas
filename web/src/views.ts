@@ -87,8 +87,8 @@ async function loadGroups() {
   try {
     const r = await api.facets({ ...queryState(s), filters, facets: [v.group_by] }, gctl.signal);
     const f = r.facets[v.group_by];
-    groups = f && f.kind !== 'range' ? (f.values as TermCount[]) : [];
-    groupsErr = null;
+    groups = f && 'values' in f ? (f.values as TermCount[]) : [];
+    groupsErr = f?.kind === 'failed' ? 'The list could not be computed.' : null;
   } catch (e) {
     if (isAbort(e)) return;
     groupsErr = (e as Error).message;
@@ -175,10 +175,13 @@ async function openScorecard() {
 const pct = (n: number, d: number) => (d > 0 ? `${Math.round((100 * n) / d)} %` : '–');
 /** The measure shown: kilometres, unless the API has no lengths (2.0 before tripletrail#591). */
 const shown = (): 'km' | 'count' => (card && card.total.km == null ? 'count' : unit);
-const amount = (c: ScorecardCell) => (shown() === 'km' ? c.km ?? 0 : c.count);
+const amount = (c: ScorecardCell) => (shown() === 'km' ? c.km : c.count) ?? 0;
 const amountText = (n: number) => (shown() === 'km' ? `${fmt.format(Math.round(n))} km` : fmt.format(n));
 
-function cell(r: Record<CheckResult | 'not_applicable', ScorecardCell>): HTMLElement {
+const NOT_COMPUTED = 'could not be computed';
+
+function cell(r: Record<CheckResult | 'not_applicable', ScorecardCell>, error?: string): HTMLElement {
+  if (error) return h('td', { class: 'sc-cell sc-failed', title: error }, NOT_COMPUTED);
   const res = ['meets', 'no_data', 'fails'] as const;
   const applicable = res.reduce((n, k) => n + amount(r[k]), 0);
   const title = [...res, 'not_applicable' as const].map((k) => `${RESULT_TEXT[k]}: ${amountText(amount(r[k]))}`).join('\n');
@@ -203,11 +206,11 @@ function renderScorecard(v: ViewMeta, msg?: string) {
   const units = h('div', { class: 'seg', role: 'group', 'aria-label': 'Measure' },
     ...(['km', 'count'] as const).map((u) => h('button', { type: 'button', 'aria-pressed': String(unit === u),
       class: 'seg-btn', onclick: () => { unit = u; renderScorecard(v); } }, u === 'km' ? 'Kilometres' : 'Number')));
-  const row = (g: { value: TermValue | null; label: string | null; count: number; km: number | null; checks: Scorecard['total']['checks'] }, total = false) => {
+  const row = (g: { value: TermValue | null; label: string | null; count: number; km: number | null; checks: Scorecard['total']['checks']; errors: Scorecard['total']['errors'] }, total = false) => {
     const name = total ? 'All' : g.value == null ? `No ${label.toLowerCase()} declared` : g.label ?? String(g.value);
     const th = h('th', { scope: 'row' }, total || g.value == null ? name : h('button', { type: 'button', class: 'link', title: `Show only ${name} on the map`,
       onclick: () => { dlg.close(); void setGroup(v, g.value); } }, name), h('small', { class: 'muted' }, ` ${amountText(shown() === 'km' ? g.km ?? 0 : g.count)}`));
-    return h('tr', { class: total ? 'sc-total' : '' }, th, ...c.keys.map((k) => cell(g.checks[k])));
+    return h('tr', { class: total ? 'sc-total' : '' }, th, ...c.keys.map((k) => cell(g.checks[k], g.errors[k])));
   };
   const table = h('table', { class: 'ds-table sc-table' },
     h('thead', {}, h('tr', {}, h('th', {}, label), ...checks.map((x) => h('th', { title: x.comment ?? '' }, x.label,
@@ -232,7 +235,7 @@ function downloadCsv(v: ViewMeta, checks: { key: string; label: string }[]) {
   const q = (x: string | number) => (typeof x === 'number' ? String(x) : `"${x.replace(/"/g, '""')}"`);
   const cols = ['meets', 'no_data', 'fails', 'not_applicable'] as const;
   const head = [v.group_label ?? 'Group', 'IRI', ...checks.flatMap((c) => cols.flatMap((r) => [`${c.label}: ${RESULT_TEXT[r]} (km)`, `${c.label}: ${RESULT_TEXT[r]} (number)`]))];
-  const line = (name: string, iri: string, g: Scorecard['total']) => [q(name), q(iri), ...checks.flatMap((c) => cols.flatMap((r) => [g.checks[c.key][r].km, g.checks[c.key][r].count]))].join(',');
+  const line = (name: string, iri: string, g: Scorecard['total']) => [q(name), q(iri), ...checks.flatMap((c) => cols.flatMap((r) => (g.errors[c.key] ? [q(NOT_COMPUTED), q(NOT_COMPUTED)] : [String(g.checks[c.key][r].km ?? ''), String(g.checks[c.key][r].count)])))].join(',');
   const rows = [head.map(q).join(','), ...card.groups.map((g) => line(g.value == null ? '(none)' : g.label ?? String(g.value), g.value == null ? '' : String(g.value), g)),
     line('All', '', card.total)];
   const a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv' })), download: `rinf-atlas-${v.key}-requirements.csv` });

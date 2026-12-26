@@ -1315,6 +1315,7 @@ body.profile-open .compat-legend { bottom: calc(var(--profile-h) + 32px); }
 .sc-table tbody th { font-weight: 500; white-space: nowrap; }
 .sc-table tbody th small { display: inline; }
 .sc-cell { min-width: 7em; }
+.sc-failed { color: var(--muted); font-size: 12px; font-style: italic; white-space: normal; }
 .sc-pct { font-variant-numeric: tabular-nums; font-weight: 600; }
 .sc-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 4px; background: var(--surface-2); }
 .sc-bar > span { display: block; height: 100%; }

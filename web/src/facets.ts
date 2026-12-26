@@ -148,7 +148,7 @@ async function load() {
     answered = new Set(facets);
     setResultClasses(data.by_class);
     for (const [k, r] of Object.entries(data.facets)) {
-      if (r.kind === 'range') continue;
+      if (r.kind === 'range' || r.kind === 'failed') continue;
       const m = labelCache.get(k) ?? new Map<string, string>();
       for (const v of normaliseValues(r)) if (v.label) m.set(key(v.value), v.label);
       labelCache.set(k, m);
@@ -162,7 +162,7 @@ async function load() {
 }
 const loadSoon = debounce(load, 50);
 
-function normaliseValues(r: Exclude<FacetResult, { kind: 'range' }>): TermCount[] {
+function normaliseValues(r: Extract<FacetResult, { values: unknown }>): TermCount[] {
   return (r.values as (TermCount | TermValue)[]).map((v) =>
     v !== null && typeof v === 'object' ? v : { value: v, count: NaN });
 }
@@ -393,9 +393,10 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
   const fk = filterKey(f);
   const filt = store.get().filters[fk];
   const selected = new Set(Array.isArray(filt) ? filt.map(key) : []);
-  let values: TermCount[] = r && r.kind !== 'range' ? normaliseValues(r) : [];
+  let values: TermCount[] = r && r.kind !== 'range' && r.kind !== 'failed' ? normaliseValues(r) : [];
   const waiting = !answered.has(fk);
-  if (f.kind === 'boolean' && !waiting) {
+  const failed = !waiting && r?.kind === 'failed';
+  if (f.kind === 'boolean' && !waiting && !failed) {
     // Always offer yes/no; fill counts from the response when present.
     const by = new Map(values.map((v) => [key(v.value), v]));
     values = [true, false].map((v) => ({ value: v, label: v ? 'Yes' : 'No', count: by.get(String(v))?.count ?? 0 }));
@@ -403,7 +404,7 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
   // Selected values that the server no longer returns stay visible (with 0).
   for (const sv of selected) if (!values.some((v) => key(v.value) === sv)) {
     const orig = (filt as TermValue[]).find((x) => key(x) === sv)!;
-    values.unshift({ value: orig, label: labelCache.get(fk)?.get(sv), count: waiting ? NaN : 0 });
+    values.unshift({ value: orig, label: labelCache.get(fk)?.get(sv), count: waiting || failed ? NaN : 0 });
   }
   values = values.map((v) => ({ ...v, label: checkLabel(v.value) ?? v.label }));
   const needle = b.filter?.value.trim().toLowerCase() ?? '';
@@ -420,6 +421,7 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
   if (b.filter && values.length > TOP_N) parts.push(b.filter);
   parts.push(ul);
   if (waiting) parts.push(h('p', { class: 'muted small' }, preparing() ? PREPARING_TEXT : 'Loading…'));
+  else if (failed) parts.push(h('p', { class: 'muted small' }, 'Could not be computed for this selection.'));
   else if (!values.length) parts.push(h('p', { class: 'muted small' }, 'No values'));
   if (r?.kind === 'terms' && r.more && (isExpanded || needle || shown.length <= TOP_N)) {
     parts.push(h('p', { class: 'muted small' }, 'Only the most frequent values are listed; type to narrow down.'));
