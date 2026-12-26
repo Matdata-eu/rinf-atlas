@@ -68,6 +68,7 @@ class ClassShape:
     geometry_paths: list[str] = field(default_factory=list)
     line_between: tuple[str, str] | None = None
     geometry_from: list[str] = field(default_factory=list)
+    present_when: list[str] = field(default_factory=list)  # atlas:presentWhen (atlas.presence)
     facets: list[Facet] = field(default_factory=list)
 
 
@@ -451,6 +452,7 @@ def load_shapes(shapes_dir: Path) -> ShapeSet:
                 raise ShapeError(f"{key}: atlas:lineBetween needs exactly two paths")
             cs.line_between = (r.path(pair[0]), r.path(pair[1]))
         cs.geometry_from = [r.path(p) for p in r.objs(node, ATLAS + "geometryFrom")]
+        cs.present_when = sorted(r.path(p) for p in r.objs(node, ATLAS + "presentWhen"))
 
         for prop in r.objs(node, SH + "property"):
             fkey = r.lit(prop, ATLAS + "facet")

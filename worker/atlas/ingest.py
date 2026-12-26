@@ -18,7 +18,9 @@ One sync of an environment:
    Organisation Code register, in place of the generic "IM role of the body ..." labels; and
    the providers' own labels of what ERA's vocabularies name (a country, a code) deleted, and
    the codes that nobody names given one (atlas.codes);
-6. the facet shapes, when `tripletrail shapes import-atlas` gives files other than the ones installed;
+6. which elements of a class with `atlas:presentWhen` exist (atlas.presence), when a graph or a rule
+   changed, and then the facet shapes, when `tripletrail shapes import-atlas` gives files other than
+   the ones installed;
 7. the features of each provider graph: its resources of the facet shapes' classes, counted
    again when the graph or the classes changed (the Datasets dialog shows them);
 8. data quality (atlas.quality2);
@@ -39,7 +41,7 @@ import uuid
 from datetime import timedelta
 from pathlib import Path
 
-from . import codes, defs, era, orgs, quality2, quality_versions, validity
+from . import codes, defs, era, orgs, presence, quality2, quality_versions, validity
 from .config import Env, Settings
 from .shapes import load_shapes
 from .state import State, now
@@ -357,11 +359,19 @@ class Ingest:
         facet shapes (what the map, facets and search show), counted when the graph's data or the
         classes changed since the last count. Returns how many graphs were counted."""
         raw = self.state.setting(env.key, DEFS_KEY)
-        classes = sorted({c["class_iri"] for c in json.loads(raw)["classes"] if c.get("class_iri")}) if raw else []
-        if not classes:
+        shaped = [c for c in json.loads(raw)["classes"] if c.get("class_iri")] if raw else []
+        if not shaped:
             return 0
-        key = hashlib.sha256("\n".join(classes).encode()).hexdigest()[:16]
-        values = " ".join(f"<{c}>" for c in classes)
+        facet_shapes = load_shapes(self.shapes_dir())
+        marked = presence.markers(self.state, env.key, facet_shapes)
+        classes = sorted({c["class_iri"] for c in shaped if c["class"] not in marked})
+        # Of a class with placeholders only the elements that exist (atlas.presence).
+        exist = sorted((c["class_iri"], marked[c["class"]]) for c in shaped if c["class"] in marked)
+        rules = [str(c.present_when) for c in facet_shapes.classes if c.key in marked]
+        key = hashlib.sha256("\n".join(classes + [" ".join(x) for x in exist] + rules).encode()).hexdigest()[:16]
+        parts = [f"{{ VALUES ?c {{ {' '.join(f'<{c}>' for c in classes)} }} GRAPH <%s> {{ ?s a ?c }} }}"] + [
+            f"{{ GRAPH <%s> {{ ?s a <{c}> }} GRAPH <{presence.GRAPH}> {{ ?s a <{m}> }} }}" for c, m in exist]
+        count = f"SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE {{ {' UNION '.join(parts)} }}"
         done = 0
         for g, rec in sorted(self.state.datasets(env.key).items()):
             if should_stop():
@@ -372,7 +382,7 @@ class Ingest:
             if rec.get("features") is not None and rec.get("features_data") == mark:
                 continue
             try:
-                rows = tt.select(f"SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE {{ GRAPH <{g}> {{ VALUES ?c {{ {values} }} ?s a ?c }} }}")
+                rows = tt.select(count.replace("%s", g))
                 n = int(rows[0]["n"]["value"]) if rows and "n" in rows[0] else 0
             except Exception as e:  # counted again next sync
                 log.warning("%s %s: counting features failed: %s", env.key, g, e)
@@ -522,15 +532,24 @@ WHERE {{ VALUES (?g ?r) {{ {" ".join(pairs[i:i + 200])} }} VALUES ?p {{ <{orgs.R
         shapes_dir = self.shapes_dir()
         describe_dir = getattr(self.cfg, "describe_shapes_dir", None)
         facet_shapes = load_shapes(shapes_dir)  # fails on invalid shapes, before installing
-        others = hidden_classes(sorted(set(shaped_in_data(tt)) - {c.class_iri for c in facet_shapes.classes}))
+        try:  # before the shapes, which only then leave the placeholders out
+            presence.refresh(tt, self.state, env.key, facet_shapes, self.cfg.tmp_dir)
+        except Exception:  # the previous result stays
+            log.exception("%s finding the elements that exist failed", env.key)
+        marked = presence.markers(self.state, env.key, facet_shapes)
+        targets = {c.key: (facet_shapes.class_files[c.key], c.class_iri, marked[c.key])
+                   for c in facet_shapes.classes if c.key in marked}
+        shown = {c.class_iri for c in facet_shapes.classes if c.key not in marked}
+        # A class replaced by its marker is hidden like the ones without a facet shape.
+        others = hidden_classes(sorted((set(shaped_in_data(tt)) | {old for _, old, _ in targets.values()}) - shown))
         digest = (shapes_digest(shapes_dir, binary, describe_dir) + ("+quality" if quality else "")
-                  + "+" + hashlib.sha256(others.encode()).hexdigest()[:12])
+                  + "+" + hashlib.sha256((others + "".join(sorted(marked.values()))).encode()).hexdigest()[:12])
         if not force and self.state.setting(env.key, SHAPES_KEY) == digest:
             if self.state.setting(env.key, DEFS_KEY) is None:  # installed by a worker from before defs
                 self.state.set_setting(env.key, DEFS_KEY, defs.dumps(facet_shapes, quality))
                 log.info("%s published the compiled shapes for the api", env.key)
             return False
-        files = atlas_pack(shapes_dir, binary, describe_dir)
+        files = atlas_pack(shapes_dir, binary, describe_dir, targets)
         if quality:  # the map's data quality facet, from the validation reports (atlas.quality2)
             files[QUALITY_SET_FILE] = QUALITY_SET
         files[OTHER_CLASSES_FILE] = others
