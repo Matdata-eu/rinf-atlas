@@ -40,6 +40,8 @@ How a lookup works:
   the XML export there and choose **Upload XML…**. An upload needs no request to
   ERATV, and works with `ATLAS_ERATV_LOOKUP=0` too. Drafts and cancelled records are
   refused.
+- If ERATV does not answer, lookups pause for 15 minutes. During a pause every lookup is refused at
+  once, for everybody, and the message says in how many minutes to try again.
 - An uploaded file is not trusted, since anyone can send one. It never replaces a type
   fetched from ERATV or imported by the operator, it is not listed, and a later lookup
   of the same Type ID fetches the type from ERATV instead of answering with the upload.

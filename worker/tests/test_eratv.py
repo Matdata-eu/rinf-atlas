@@ -289,6 +289,50 @@ def test_store_refuses_a_type_id_that_is_not_one(vocab):
             store2.store(None, vocab, xml.replace(IORE.encode(), bad))
 
 
+@pytest.mark.parametrize("answer, reason, minutes, tried, paused", [
+    (httpx.Response(503), "blocked", 15, "ERATV did not answer. ", "did not answer a moment ago"),
+    (httpx.Response(200, text="<label>Enter the CAPTCHA:</label> /Eratv/Captcha/ValidateCaptcha"),
+     "captcha", 60, "Lookups are paused for 60 minutes", "asked for a CAPTCHA a while ago"),
+])
+def test_a_paused_lookup_says_how_long(answer, reason, minutes, tried, paused):
+    """rinf-atlas#304: a refused lookup is told apart from a failed one, with the time left."""
+    from atlas.config import Eratv
+    from atlas.eratv.lookup import Failed, Lookups
+
+    class Cfg:
+        eratv = Eratv()
+
+    class Store:                                   # nothing stored but IORE
+        def age(self, tid):
+            return 9000 if tid == IORE else None
+
+    now, asked = [1000.0], []
+
+    def handler(req):
+        asked.append(req.url.path)
+        return answer
+    lk = Lookups(Cfg(), client_factory=lambda: Client(delay=0, transport=httpx.MockTransport(handler), attempts=1),
+                 clock=lambda: now[0])
+    lk.vocab = lambda b: None
+
+    def failed(at: float) -> str:
+        now[0] = 1000 + at
+        with pytest.raises(Failed) as e:
+            lk.fetch(Store(), ETR, False)
+        assert e.value.reason == reason
+        return e.value.message
+
+    end = minutes * 60
+    first = failed(0)
+    assert tried in first and f"paused for {minutes} minutes" in first and len(asked) == 1
+    assert paused in failed(1) and f"in {minutes} minutes," in failed(1)
+    assert "in 2 minutes," in failed(end - 61)
+    assert "in 1 minute," in failed(end - 60) and "in 1 minute," in failed(end - 0.5)
+    assert len(asked) == 1                         # nothing was asked during the pause
+    assert lk.fetch(Store(), IORE, False) == (IORE, "already stored")
+    assert failed(end) == first and len(asked) == 2  # after it ERATV is asked again
+
+
 # --- lookups over TripleTrail's `atlas` dataset (atlas.eratv.store2) ---------------------------
 TT_BIN = __import__("shutil").which("tripletrail")
 

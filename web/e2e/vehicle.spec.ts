@@ -83,7 +83,7 @@ test('a type from ERATV is looked up by the worker', async ({ page, errors: _ })
   const field = panel.getByLabel('ERATV Type ID or the link to the type’s page');
   await field.fill('not a type');
   await panel.getByRole('button', { name: 'Load', exact: true }).click();
-  await expect(panel.locator('.eratv [role=status]')).toContainText('Enter a Type ID');
+  await expect(panel.locator('.eratv-msg')).toContainText('Enter a Type ID');
   await expect(panel.getByRole('button', { name: 'Upload XML…' })).toBeEnabled();
   // a Type ID the atlas does not have: the api queues the lookup in TripleTrail for the worker
   const queued = page.waitForResponse((r) => r.url().includes('/api/eratv/types/') && r.url().endsWith('/fetch'));
@@ -92,7 +92,18 @@ test('a type from ERATV is looked up by the worker', async ({ page, errors: _ })
   const body = await (await queued).json();
   expect(body.status).toBe('queued');
   expect(body.id).toMatch(/^[0-9a-f]{32}$/);
-  await expect(panel.locator('.eratv [role=status]')).toContainText('11-999-0000-0-001-001');
+  await expect(panel.locator('.eratv-msg')).toContainText('11-999-0000-0-001-001');
+});
+
+test('a lookup that ERATV did not answer says why, also to a screen reader', async ({ page, errors: _ }) => {
+  const message = 'ERATV did not answer a moment ago, so lookups are paused for everybody. Try again in 12 minutes, or upload the type\'s XML export.';
+  await page.route('**/api/eratv/types/*/fetch', (r) => r.fulfill({ json: { id: null, typeId: '11-999-0000-0-001-001', status: 'failed', reason: 'blocked', message } }));
+  await openApp(page);
+  const panel = await openCheck(page);
+  await panel.getByLabel('ERATV Type ID or the link to the type’s page').fill('11-999-0000-0-001-001');
+  await panel.getByRole('button', { name: 'Load', exact: true }).click();
+  await expect(panel.locator('.eratv-msg')).toHaveText(message);
+  await expect(page.locator('#eratv-said')).toHaveText(message);
 });
 
 // ETR 160 as the api answers it: three supply systems, each with ETCS only, PZB 90 or SCMT + RSC.
