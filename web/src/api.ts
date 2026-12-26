@@ -179,6 +179,8 @@ export interface Meta {
   /** The worker's last look at the validity periods (`date`: the day "today" stands for) and how many elements
    *  are outside it; null = not looked at yet, so nothing is left out. */
   validity?: { date: string; not_yet: number; no_longer: number } | null;
+  /** The datasets that hold most of the elements naming an infrastructure manager, by its IRI; null = not known now. */
+  manager_datasets?: Record<string, string[]> | null;
 }
 
 /** Which elements count by their validity period: valid today (or without a period), not valid yet,

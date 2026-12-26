@@ -399,7 +399,30 @@ def meta(env: str):
                      "last_check": last_check(env)},
         "quality": quality_meta(env, d, ds),
         "validity": validity2.meta(env, d),
+        "manager_datasets": manager_datasets(env, {r["graph"] for r in loaded}),
     }
+
+
+MANAGER_SHARE = 0.1
+
+
+def manager_datasets(env: str, loaded: set[str]) -> dict[str, list[str]] | None:
+    """{infrastructure manager: the datasets that hold at least a tenth of the elements naming it}.
+    Most managers do not name themselves on their operational points, and the dataset is all that is
+    known about these (rinf-atlas#352). A dataset that names the manager on a few border elements is
+    left out; a dataset can be of several managers. None while TripleTrail does not answer."""
+    def load():
+        try:
+            rows = select(env, """SELECT ?im ?g (COUNT(DISTINCT ?s) AS ?n) WHERE {
+  GRAPH ?g { ?s <http://data.europa.eu/949/infrastructureManager> ?im } } GROUP BY ?im ?g""")
+        except HTTPException:
+            return None
+        n: dict[str, dict[str, int]] = {}
+        for r in rows:
+            if r["im"]["type"] == "uri" and r["g"]["value"] in loaded:
+                n.setdefault(r["im"]["value"], {})[r["g"]["value"]] = int(r["n"]["value"])
+        return {im: sorted(g for g, k in by.items() if k >= MANAGER_SHARE * sum(by.values())) for im, by in sorted(n.items())}
+    return cached(("manager-datasets", env, frozenset(loaded)), 300, load, none_seconds=COUNTS_RETRY)
 
 
 def quality_meta(env: str, d: dict, ds: list[dict]) -> dict:

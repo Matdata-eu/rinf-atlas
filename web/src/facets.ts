@@ -10,7 +10,8 @@ import { CHECK_COLOURS, checkLabel, checkResult, viewFacets } from './checks';
 const TOP_N = 10;
 /** Filters that offer the elements without a value as a value: most managers do not name themselves on their
  *  operational points, so a filter on a manager leaves these out (#352). In a link it works on every terms facet. */
-const OFFERS_NODATA = new Set(['infrastructureManager']);
+const MANAGER = 'infrastructureManager';
+const OFFERS_NODATA = new Set([MANAGER]);
 const NODATA_LABEL = 'Not given in RINF';
 const classList = document.getElementById('class-list') as HTMLUListElement;
 const facetsEl = document.getElementById('facets') as HTMLDivElement;
@@ -31,6 +32,8 @@ let data: FacetsResponse | null = null;
 let answered = new Set<string>();
 /** Filter key -> elements of this selection without a value, for the filters that offer or have that value. */
 const noData = new Map<string, number>();
+/** What the filter on a manager leaves out: the elements without one in the datasets of that manager. */
+let gap: { of: string; graphs: string[]; classes: [string, number][] } | null = null;
 /** facet key -> value -> label, so chips can show labels for values not in the current response. */
 const labelCache = new Map<string, Map<string, string>>();
 /** Block ids (`class|key`) whose term list is fully expanded. */
@@ -175,14 +178,62 @@ const hasNoData = (v: FilterValue | undefined) => Array.isArray(v) && v.includes
 async function loadNoData(s: AppState, signal: AbortSignal) {
   const keys = new Set([...sharedFacets(s).map((f) => f.key).filter((k) => OFFERS_NODATA.has(k)),
     ...Object.keys(s.filters).filter((k) => hasNoData(s.filters[k]))]);
-  await Promise.all([...keys].map(async (k) => {
+  await Promise.all([loadGap(s, signal), ...[...keys].map(async (k) => {
+    const before = noData.get(k);
     try { noData.set(k, await api.countNoData(queryState(s), k, signal)); } catch (e) {
       if (isAbort(e)) return;
       noData.delete(k); // the count of another selection would be wrong
       console.error(e);
     }
-    renderFacets();
-  }));
+    if (noData.get(k) !== before) renderFacet(k);
+  })]);
+}
+
+// ---------- what a filter on a manager leaves out (#352) ----------
+/** The managers filtered on, when the elements without a manager are not included yet, and their
+ *  datasets (of those shown, when only some are). */
+function managersWithoutGap(s: AppState): { of: string; graphs: string[] } | null {
+  const v = s.filters[MANAGER];
+  if (!Array.isArray(v) || !v.length || hasNoData(v)) return null;
+  const theirs = new Set(v.flatMap((im) => s.meta?.manager_datasets?.[key(im)] ?? []));
+  const graphs = s.graphs.length ? s.graphs.filter((g) => theirs.has(g)) : [...theirs];
+  return graphs.length ? { of: JSON.stringify([v, s.graphs]), graphs } : null;
+}
+
+async function loadGap(s: AppState, signal: AbortSignal) {
+  const m = managersWithoutGap(s);
+  const before = JSON.stringify(gap);
+  try {
+    const r = m && await api.facets({ ...queryState(s), filters: { ...s.filters, [MANAGER]: [NODATA] }, graphs: m.graphs, facets: [] }, signal);
+    const classes = (s.meta?.classes ?? []).map((c): [string, number] => [c.label, r?.by_class[c.class] ?? 0]).filter(([, n]) => n > 0);
+    gap = m && classes.length ? { ...m, classes } : null;
+  } catch (e) {
+    if (isAbort(e)) return;
+    gap = null;
+    console.error(e);
+  }
+  if (JSON.stringify(gap) === before) return;
+  renderFacet(MANAGER);
+  renderChipNotes();
+}
+
+const GAP_CLASSES = 4;
+/** Says that the filter on a manager leaves elements out because RINF names no manager for them. It speaks of
+ *  the dataset: nothing in RINF says whose they are, and a dataset can be of several managers. */
+function gapNote(s: AppState, k: string): HTMLElement | null {
+  const m = k === MANAGER ? managersWithoutGap(s) : null;
+  if (!m || gap?.of !== m.of) return null;
+  const { graphs, classes } = gap;
+  const several = (s.filters[MANAGER] as TermValue[]).length > 1;
+  const more = classes.length - GAP_CLASSES;
+  return h('p', { class: 'reach-note small', 'data-gap': k },
+    `Left out: elements in ${several ? 'these managers’' : 'this manager’s'} dataset${graphs.length > 1 ? 's' : ''} for which RINF gives no infrastructure manager. `
+      + classes.slice(0, GAP_CLASSES).map(([label, n]) => `${label}: ${fmt.format(n)}`).join(', ')
+      + (more > 0 ? ` and ${more} more ${more > 1 ? 'classes' : 'class'}` : '') + '. ',
+    h('button', { type: 'button', class: 'link', onclick: () => {
+      const { filters } = store.get();
+      store.set({ filters: { ...filters, [MANAGER]: [...filters[MANAGER] as TermValue[], NODATA] }, graphs });
+    } }, 'Include them'));
 }
 
 function normaliseValues(r: Extract<FacetResult, { values: unknown }>): TermCount[] {
@@ -360,11 +411,20 @@ function renderBlock(s: AppState, f: FacetMeta): HTMLElement {
   paint.title = painted ? 'The map is coloured by this; click for class colours' : `Colour the map by ${f.label.toLowerCase()}`;
   paint.setAttribute('aria-label', painted ? `Stop colouring the map by ${f.label}` : `Colour the map by ${f.label}`);
   const r = data?.facets[filterKey(f)];
-  const note = reachNote(s, filterKey(f));
-  if (b.reach.textContent !== (note?.textContent ?? '')) b.reach.replaceChildren(...(note ? [note] : []));
+  const notes = notesOn(s, filterKey(f));
+  if (b.reach.textContent !== notes.map((n) => n.textContent).join('')) b.reach.replaceChildren(...notes);
   if (f.kind === 'range') renderRange(f, b, r);
   else renderTerms(f, b, r);
   return b.root;
+}
+
+const notesOn = (s: AppState, k: string) => [reachNote(s, k), gapNote(s, k)].filter((n) => n !== null);
+
+/** Draws one filter again, wherever it is shown. */
+function renderFacet(k: string) {
+  const s = store.get();
+  const all = [...viewFacets(s).map((f) => ({ ...f, view: true })), ...sharedFacets(s), ...[...openClasses].flatMap((c) => classFacets(s, c))];
+  for (const f of all) if (filterKey(f) === k) renderBlock(s, f);
 }
 
 /** Put els into container in order; existing nodes are moved, which keeps focus inside inputs. */
@@ -438,7 +498,7 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
 
   const item = (v: TermCount, on: boolean, title: string, cls = '') => h('li', { class: cls },
     h('label', { class: 'check' + (v.count === 0 && !on ? ' zero' : ''), title },
-      h('input', { type: 'checkbox', checked: on, onchange: () => toggleTerm(fk, v.value) }),
+      h('input', { type: 'checkbox', checked: on, 'data-value': key(v.value), onchange: () => toggleTerm(fk, v.value) }),
       h('span', { class: 'lbl' }, checkSwatch(v.value), v.label ?? key(v.value)),
       h('span', { class: 'count' }, Number.isNaN(v.count) ? '' : fmt.format(v.count))));
   const ul = h('ul', { class: 'terms' }, ...list.map((v) => item(v, selected.has(key(v.value)), key(v.value))));
@@ -463,11 +523,14 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
       renderFacets();
     } }, isExpanded ? 'Show less' : `Show ${shown.length - TOP_N} more`));
   }
+  // The list is made again: the focus goes back to the same value.
+  const focused = b.body.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.value : undefined;
   // Detaching the filter input would blur it after every keystroke, so keep it and swap only what follows.
   if (parts[0] === b.filter && b.body.firstChild === b.filter) {
     while (b.filter.nextSibling) b.filter.nextSibling.remove();
     b.body.append(...parts.slice(1));
   } else b.body.replaceChildren(...parts);
+  if (focused != null) ul.querySelector<HTMLElement>(`input[data-value="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 
 function renderChips() {
@@ -478,7 +541,6 @@ function renderChips() {
     h('span', { class: `chip${tag ? ' chip-idle' : ''}`, title }, h('span', {}, text), tag ? h('small', { class: 'chip-tag' }, tag) : null,
       h('button', { class: 'chip-x', 'aria-label': `Remove ${title}`, onclick: onRemove }, '×'));
   const chips: HTMLElement[] = [];
-  const notes: HTMLElement[] = [];
   if (s.q) chips.push(chip(`“${s.q}”`, 'search text', () => store.set({ q: '' })));
   for (const g of s.graphs) {
     chips.push(chip(`Dataset: ${datasetLabel(g)}`, g, () => store.set({ graphs: store.get().graphs.filter((x) => x !== g) })));
@@ -496,7 +558,6 @@ function renderChips() {
     const owner = fm && fm.class !== '*' && k.includes('/') ? classLabel.get(fm.class) : undefined;
     const label = owner ? `${owner} · ${fm!.label}` : fm?.label ?? k;
     const note = reachNote(s, k);
-    if (note) notes.push(note);
     const tag = note && (s.classes.length ? 'not applied' : 'this class only');
     if (Array.isArray(v)) {
       for (const x of v) {
@@ -514,6 +575,12 @@ function renderChips() {
   }
   chipsEl.replaceChildren(...chips);
   chipsEl.hidden = chips.length === 0;
+  renderChipNotes();
+}
+
+function renderChipNotes() {
+  const s = store.get();
+  const notes = Object.keys(s.filters).flatMap((k) => notesOn(s, k));
   // only when they change: a screen reader reads them out
   if (chipNotesEl.textContent !== notes.map((n) => n.textContent).join('')) chipNotesEl.replaceChildren(...notes);
 }
@@ -523,7 +590,7 @@ export function initFacets() {
   limitView.addEventListener('change', () => store.set({ limitToView: limitView.checked }));
   store.subscribe((s, prev) => {
     limitView.checked = s.limitToView;
-    if (changed(s, prev, 'env')) { data = null; noData.clear(); answered.clear(); blocks.clear(); rows.clear(); labelCache.clear(); openClasses.clear(); }
+    if (changed(s, prev, 'env')) { data = null; noData.clear(); gap = null; answered.clear(); blocks.clear(); rows.clear(); labelCache.clear(); openClasses.clear(); }
     if (changed(s, prev, 'meta')) rows.clear(); // class colours, labels and facet lists may differ
     if (changed(s, prev, 'meta', 'classes', 'filters', 'validity', 'graphs', 'q', 'colorBy', 'lens')) render(); // instant feedback, counts follow
     else if (s.view.zoom !== prev.view.zoom || changed(s, prev, 'allZoom')) renderClasses(); // min_zoom hints

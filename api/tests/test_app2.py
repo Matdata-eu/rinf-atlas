@@ -144,6 +144,23 @@ def test_meta_from_the_published_defs_and_tripletrail(client):
     assert (m["quality"]["violations"], m["quality"]["warnings"], m["quality"]["validated"]) == (2, 1, 1)
 
 
+def test_the_datasets_of_a_manager(monkeypatch):
+    """rinf-atlas#352: those with a tenth of the elements naming the manager, of the loaded ones."""
+    import app2.main as m
+    rows = [("im1", "g1", 90), ("im1", "g2", 9), ("im1", "g3", 11), ("im2", "g1", 5), ("im1", "report", 500)]
+    monkeypatch.setattr(m, "select", lambda env, q: [
+        {"im": {"type": "uri", "value": im}, "g": {"type": "uri", "value": g}, "n": {"value": str(n)}} for im, g, n in rows])
+    m._cache.clear()
+    assert m.manager_datasets("prod", {"g1", "g2", "g3"}) == {"im1": ["g1", "g3"], "im2": ["g1"]}
+
+    def fails(env, q):
+        raise m.HTTPException(502, "TripleTrail")
+    m._cache.clear()
+    monkeypatch.setattr(m, "select", fails)
+    assert m.manager_datasets("prod", {"g1"}) is None
+    m._cache.clear()
+
+
 @pytest.mark.parametrize("answer", ["slow", "503"])
 def test_meta_does_not_wait_for_the_class_counts(client, monkeypatch, answer):
     """While TripleTrail makes its indexes: the classes without counts, at once, and the counts soon after."""
