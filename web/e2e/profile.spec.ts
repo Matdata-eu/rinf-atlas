@@ -63,3 +63,35 @@ test('the vehicle check adds a row with the operational points', async ({ page, 
   expect(Object.keys(body.points).length).toBeGreaterThan(0);
   await expect(row.locator('.op-check').first()).toBeVisible();
 });
+
+/** The ends of the first national line of the sample, and the profile of the route between them. */
+async function sampleRoute(page: Page) {
+  const lines = await (await page.request.get('/api/lines?env=prod&q=Luxembourg')).json();
+  const line = await (await page.request.post('/api/profile', { data: { env: 'prod', line: lines[0].line } })).json();
+  const [from, to] = [line.points[0], line.points[line.points.length - 1]];
+  const route = await (await page.request.post('/api/profile', { data: { env: 'prod', from: from.iri, to: to.iri } })).json();
+  return { from, to, route };
+}
+
+test('a route that does not exist keeps both fields and says what RINF may lack', async ({ page, errors: _ }) => {
+  const { from, to } = await sampleRoute(page);
+  await page.route('**/api/profile', (r) => r.fulfill({ status: 404, json: { detail: 'no connected sections of line between these '
+    + 'operational points. At a border, RINF may lack the link between the border points of the two countries' } }));
+  await openApp(page, `lp=route,${from.iri},${to.iri}`);
+  const panel = page.locator('#profile');
+  await expect(panel.locator('.profile-summary .error')).toContainText('At a border');
+  await expect(panel.getByLabel('From operational point')).toHaveValue(from.label);
+  await expect(panel.getByLabel('To operational point')).toHaveValue(to.label);
+});
+
+test('a border point of a route shows the names of both countries', async ({ page, errors: _ }) => {
+  // the sample has one country: the first point of the route gets another country's name here
+  const { from, to, route } = await sampleRoute(page);
+  route.points[0].same_as = { iri: 'http://ex/other', label: 'Grens', period: null };
+  await page.route('**/api/profile', (r) => r.fulfill({ json: route }));
+  await openApp(page, `lp=route,${from.iri},${to.iri}`);
+  const panel = page.locator('#profile');
+  await expect(panel.locator('.profile-summary')).toContainText(`${from.label} / Grens → ${to.label}`);
+  await expect(panel.locator('.op-label').first()).toHaveText(`${from.label} / Grens`);
+  await expect(panel.getByLabel('From operational point')).toHaveValue(from.label);
+});

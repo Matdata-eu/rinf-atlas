@@ -360,6 +360,28 @@ def route_edges(env: str, d: dict, scope: Validity = "today") -> list[pf.Edge]:
     return m.cached(("route-edges", env, scope, data_version(env)), 3600, load)
 
 
+_EU_CODE = re.compile(r"EU\d+")
+
+
+def border_joins(env: str, scope: Validity = "today") -> list[pf.Edge]:
+    """Edges without length between the border points that infrastructure managers each publish for
+    the same border (rinf-atlas#277): the same era:referenceBorderPoint, or the same EU code as
+    UOPID. Never two points of one manager, and never by name or distance."""
+    def load():
+        era = PREFIXES["era"]
+        rows = m.select(env, f"""SELECT DISTINCT ?g ?f ?k WHERE {{ GRAPH ?g {{
+  {{ ?f <{era}referenceBorderPoint> ?k }} UNION {{ ?f <{era}uopid> ?k FILTER(STRSTARTS(STR(?k), "EU")) }} }} }}""")
+        out = validity2.outside(env)
+        same: dict[str, set[tuple[str, str]]] = defaultdict(set)  # code or reference -> (point, dataset)
+        for r in rows:
+            k, op, g = r["k"], r["f"]["value"], r["g"]["value"]
+            if (k["type"] == "uri" or _EU_CODE.fullmatch(k["value"])) and validity2.in_scope(out, op, scope):
+                same[k["value"]].add((op, g))
+        pairs = {(a, b) for ops in same.values() for a, ga in ops for b, gb in ops if a < b and ga != gb}
+        return [pf.Edge(f"border:{a}|{b}", a, b, 0.0) for a, b in sorted(pairs)]
+    return m.cached(("border-joins", env, data_version(env), validity2.version(env), scope), 24 * 3600, load)
+
+
 def tracks_of(env: str, d: dict, section_iris: list[str], keys: list[str]) -> dict[str, list[dict]]:
     """{section IRI: [{iri, label, facets}]}: the tracks positioned from the section (their
     class's geometry_from rule, e.g. era:isPartOf|^era:hasPart), with their facet values."""
@@ -479,6 +501,7 @@ def profile(req: ProfileRequest):
 
     line_info = None
     missing: list[str] = []
+    same_place: dict[str, str] = {}  # border points of the route -> the other country's one
     if req.line:
         rows = sections(env, d, sections_of_line(env, d, req.line, req.validity), extra)
         per_graph: dict[str, int] = defaultdict(int)
@@ -496,14 +519,19 @@ def profile(req: ProfileRequest):
         missing = [s for s in req.sections if s not in rows]
         mode = "sections"
     elif req.from_ and req.to:
-        steps = pf.route(route_edges(env, d, req.validity), [req.from_, *req.via, req.to])
+        steps = pf.route(route_edges(env, d, req.validity), [req.from_, *req.via, req.to], border_joins(env, req.validity))
         if steps is None:
             out = validity2.outside(env)
             for op in (req.from_, *req.via, req.to):
                 if not validity2.in_scope(out, op, req.validity) and op in out:
                     raise HTTPException(404, f"no route: {labels(env, {op}).get(op) or m._local(op)} is "
                                              f"{validity2.WORDS[out[op]]}")
-            raise HTTPException(404, "no connected sections of line between these operational points")
+            raise HTTPException(404, "no connected sections of line between these operational points. At a border, "
+                                     "RINF may lack the link between the border points of the two countries")
+        for s in steps:
+            if s.edge.key.startswith("border:"):
+                same_place |= {s.start: s.end, s.end: s.start}
+        steps = [s for s in steps if not s.edge.key.startswith("border:")]
         rows = sections(env, d, [s.edge.key for s in steps], extra)
         mode = "route"
     else:
@@ -523,7 +551,7 @@ def profile(req: ProfileRequest):
         steps = pf.reverse_steps(steps)
     if len(steps) > MAX_PROFILE_SECTIONS:
         steps, truncated = steps[:MAX_PROFILE_SECTIONS], True
-    ends = {n for s in steps for n in (s.edge.a, s.edge.b) if n}
+    ends = {n for s in steps for n in (s.edge.a, s.edge.b) if n} | same_place.keys()
     if ends - ops.keys():  # ordering may add placeholders of its own (they stay unknown)
         ops |= op_points(env, d, ends - ops.keys())
     coords = {k: (v["lon"], v["lat"]) for k, v in ops.items() if v["lon"] is not None}
@@ -547,10 +575,13 @@ def profile(req: ProfileRequest):
 
     def point(iri: str, at: float):
         o = ops.get(iri) or {}
+        other = same_place.get(iri)
         points.append({"iri": None if iri.startswith("?") else iri, "id": o.get("id"),
                        "label": o.get("label") or (None if iri.startswith("?") else m._local(iri)),
                        "period": o.get("period"),
-                       "km": round(at, 3), "lon": o.get("lon"), "lat": o.get("lat")})
+                       "km": round(at, 3), "lon": o.get("lon"), "lat": o.get("lat"),
+                       **({"same_as": {"iri": other, "label": ops[other]["label"], "period": ops[other]["period"]}}
+                          if other else {})})
 
     for i, s in enumerate(steps):
         r = rows[s.edge.key]

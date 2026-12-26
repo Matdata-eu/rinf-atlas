@@ -292,9 +292,14 @@ async function load() {
     error = (e as Error).message;
   }
   loading = false;
-  if (data && spec.mode === 'route' && (!routeDraft.from || !routeDraft.to)) {
-    const pts = data.points;
-    if (pts.length) routeDraft = { from: { iri: spec.from, label: pts[0].label ?? spec.from }, to: { iri: spec.to, label: pts[pts.length - 1].label ?? spec.to } };
+  if (spec.mode === 'route' && (routeDraft.from?.iri !== spec.from || routeDraft.to?.iri !== spec.to)) {
+    // Opened from a link or with Back: the fields get their names from the route, or one by one when there is none.
+    const at = data?.points.flatMap((p) => (p.same_as ? [p, p.same_as] : [p]));
+    const end = async (iri: string) => ({ iri, label: at?.find((p) => p.iri === iri)?.label
+      ?? (await api.feature(s.env, iri).catch(() => null))?.label ?? iri });
+    const [from, to] = await Promise.all([end(spec.from), end(spec.to)]);
+    if (store.get().profile !== spec) return; // another one was asked for in the meantime
+    routeDraft = { from, to };
   }
   renderAll();
   void loadPoints();
@@ -355,14 +360,24 @@ function renderAll() {
 /** Operational points by their name, with the period where two of the profile have the same name. */
 const opNames = new WeakMap<ProfileResponse, Map<string, string>>();
 function opName(d: ProfileResponse, iri: string | null): string | undefined {
-  if (!opNames.has(d)) opNames.set(d, namesApart(d.points));
+  if (!opNames.has(d)) opNames.set(d, namesApart(d.points.flatMap((p) => (p.same_as ? [p, p.same_as] : [p]))));
   return iri ? opNames.get(d)!.get(iri) : undefined;
+}
+
+/** The names of a point of the profile: at a border the one that each country gives it. */
+function pointNames(d: ProfileResponse, p: ProfilePoint): string[] {
+  const names = [opName(d, p.iri) ?? p.label ?? '?', ...(p.same_as ? [opName(d, p.same_as.iri) ?? p.same_as.label ?? '?'] : [])];
+  return [...new Set(names)];
+}
+
+function pointName(d: ProfileResponse, p: ProfilePoint): string {
+  return pointNames(d, p).join(' / ');
 }
 
 function title(d: ProfileResponse): string {
   if (d.mode === 'line' && d.line) return `Line ${d.line.id}${d.line.provider ? ` · ${d.line.provider}` : ''}`;
   const ends = [d.points[0], d.points[d.points.length - 1]];
-  if (d.mode === 'route' && ends[0]) return ends.map((p) => opName(d, p.iri) ?? p.label).join(' → ');
+  if (d.mode === 'route' && ends[0]) return ends.map((p) => pointName(d, p)).join(' → ');
   return `${d.sections.length} selected section${d.sections.length === 1 ? '' : 's'}`;
 }
 
@@ -487,12 +502,12 @@ function renderStrip() {
   }, withText ? '⋯' : ''));
 
   // operational points and kilometres, at section boundaries
-  const marks: { x: number; label: string; tip: string; km: number; iri: string | null }[] = [];
+  const marks: { x: number; label: string; names: string[]; tip: string; km: number; iri: string | null }[] = [];
   const mark = (p: ProfilePoint | undefined, x: number) => {
     if (!p) return;
-    const label = opName(d, p.iri) ?? p.label ?? '?';
-    marks.push({ x, label, km: p.km, iri: p.iri,
-      tip: [p.label ?? '?', `km ${fmt.format(p.km)}`, ...(p.period ? [periodText(p.period)] : [])].join(' · ') });
+    const label = pointName(d, p);
+    marks.push({ x, label, names: pointNames(d, p), km: p.km, iri: p.iri,
+      tip: [p.same_as ? label : p.label ?? '?', `km ${fmt.format(p.km)}`, ...(p.same_as ? ['border point of both countries'] : p.period ? [periodText(p.period)] : [])].join(' · ') });
   };
   let pi = 0;
   d.sections.forEach((s, i) => {
@@ -503,9 +518,11 @@ function renderStrip() {
   const opEls: Node[] = [], kmEls: Node[] = [];
   for (const m of marks) {
     const showLabel = m.x - lastLabel >= 15;
+    // the two names of a border point go below each other where there is room for both
+    const two = m.names.length > 1 && m.x - lastLabel >= 34;
     if (showLabel) lastLabel = m.x;
     opEls.push(h('div', { class: 'op-tick', style: `left:${m.x}px`, title: m.tip }));
-    if (showLabel) opEls.push(h('div', { class: 'op-label', style: `left:${m.x}px`, title: m.tip }, m.label));
+    if (showLabel) opEls.push(h('div', { class: 'op-label', style: `left:${m.x}px`, title: m.tip }, ...(two ? m.names.flatMap((n, i) => [...(i ? [h('span', { class: 'sr-only' }, ' / ')] : []), h('span', { class: 'op-name' }, n)]) : [m.label])));
     if (m.x - lastKm >= 46) { lastKm = m.x; kmEls.push(h('div', { class: 'km-label', style: `left:${m.x}px` }, km1.format(m.km))); }
   }
 
@@ -519,7 +536,7 @@ function renderStrip() {
   });
 
   const rows: HTMLElement[] = [
-    row('strip-ops', 'Operational points', opEls),
+    row(`strip-ops${marks.some((m) => m.names.length > 1) ? ' with-border' : ''}`, 'Operational points', opEls),
     row('strip-km', 'km', kmEls, 'Cumulative distance along the profile (km)'),
     row('strip-sections', 'Sections (km)', [...gaps(true), ...sectionCells], 'Sections of line; width follows length (short ones get a minimum width)'),
   ];

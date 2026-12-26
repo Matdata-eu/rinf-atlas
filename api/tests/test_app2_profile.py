@@ -63,6 +63,11 @@ def _sol(name, a, b, km, lon_a, lon_b):
       <{WKT}hasGeometry> [ <{WKT}asWKT> "LINESTRING ({lon_a} 49.6, {lon_b} 49.6)"^^<{WKT}wktLiteral> ] ."""
 
 
+def _sol2(*a):
+    """A section without a national line."""
+    return _sol(*a).replace(f'<{ERA}nationalLine> [ <{ERA}lineId> "L1" ] ;', "")
+
+
 @pytest.fixture(scope="module")
 def client(tmp_path_factory):
     with socket.socket() as s:
@@ -99,6 +104,13 @@ def client(tmp_path_factory):
   <http://ex/T3> a <{ERA}RunningTrack> ; <{ERA}isPartOf> <http://ex/S1> ; <{ERA}maximumPermittedSpeed> 40 . }}
   GRAPH <urn:atlas:validity> {{ <http://ex/S3> <{ATLAS}validity> <{ATLAS}NotValidYet> .
     <http://ex/D> <{ATLAS}validity> <{ATLAS}NotValidYet> . <http://ex/T3> <{ATLAS}validity> <{ATLAS}NoLongerValid> }}
+  GRAPH <{G}> {{ <http://ex/C> <{ERA}uopid> "EU00001" . <http://ex/B> <{ERA}uopid> "LU00002" .
+    <http://ex/A> <{ERA}referenceBorderPoint> <http://ex/border/7> .
+    {_op("C2", 6.2)} <http://ex/C2> <{ERA}uopid> "EU00001" . {_op("Z", 6.9)} {_sol2("S9", "C2", "Z", 9, 6.2, 6.9)} }}
+  GRAPH <{ERA}graph/0076> {{ {_op("N1", 6.2)} {_op("N2", 6.3)} {_op("N3", 6.4)} {_op("N4", 6.1)} {_op("N5", 5.9)} {_op("N6", 5.8)}
+    <http://ex/N1> <{ERA}uopid> "EU00001" . <http://ex/N3> <{ERA}uopid> "EU00009" . <http://ex/N4> <{ERA}uopid> "LU00002" .
+    <http://ex/N5> <{ERA}referenceBorderPoint> <http://ex/border/7> .
+    {_sol2("X1", "N1", "N2", 1.5, 6.2, 6.3)} {_sol2("X2", "N3", "N4", 1, 6.4, 6.1)} {_sol2("X3", "N5", "N6", 2, 5.9, 5.8)} }}
   GRAPH <urn:atlas:quality:{G}> {{ <http://ex/S2> a <http://www.w3.org/ns/shacl#ValidationResult> }} }}""")
     mp = pytest.MonkeyPatch()
     mp.setenv("ATLAS_TRIPLETRAIL_URL", base)
@@ -145,6 +157,35 @@ def test_profile_route_and_sections(client):
     assert r["sections"][0]["graph_iri"] == G
     assert client.post("/api/profile", json={"env": "prod"}).status_code == 400
     assert client.post("/api/profile", json={"env": "prod", "from": "http://ex/A", "to": "http://ex/none"}).status_code == 404
+
+
+def _route(client, a, b, **kw):
+    return client.post("/api/profile", json={"env": "prod", "from": f"http://ex/{a}", "to": f"http://ex/{b}", **kw})
+
+
+def test_a_route_goes_on_across_a_border(client):
+    """rinf-atlas#277: C and N1 have the same EU code, A and N5 the same reference border point."""
+    p = _route(client, "A", "N2").json()
+    assert ([s["iri"][-2:] for s in p["sections"]], p["length_km"], p["gaps"]) == (["S1", "S2", "X1"], 7.0, 0)
+    assert [(x["label"], x["km"]) for x in p["points"]] == [("A", 0), ("B", 2.5), ("C", 5.5), ("N2", 7.0)]
+    assert [x.get("same_as") for x in p["points"]] == [None, None, {"iri": "http://ex/N1", "label": "N1", "period": None}, None]
+    assert not any(s["gap_before"] for s in p["sections"])
+    back = _route(client, "A", "N2", reverse=True).json()
+    assert [(x["label"], x["same_as"]["label"]) for x in back["points"] if "same_as" in x] == [("N1", "C")]
+    # over the reference border point, and over two borders
+    assert _route(client, "B", "N6").json()["length_km"] == 4.5
+    assert _route(client, "N6", "N2").json()["length_km"] == 9.0
+
+
+def test_a_border_is_joined_by_its_code_only(client):
+    # N4 has B's code, which is not an EU one; N3's EU code is nobody else's
+    r = _route(client, "A", "N4")
+    assert r.status_code == 404 and "At a border" in r.json()["detail"]
+    # C2 has C's code in the same dataset, but N1 of the other one is the same place as both
+    assert _route(client, "A", "C").json()["length_km"] == 5.5
+    from app2 import profile2
+    joins = {(e.a[-2:], e.b[-2:]) for e in profile2.border_joins("prod")}
+    assert ("/C", "C2") not in joins and joins == {("/C", "N1"), ("C2", "N1"), ("/A", "N5")}
 
 
 def test_only_what_is_valid_today_unless_asked(client):
