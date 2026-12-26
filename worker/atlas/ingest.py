@@ -43,7 +43,15 @@ from . import codes, defs, era, orgs, quality2, quality_versions, validity
 from .config import Env, Settings
 from .shapes import load_shapes
 from .state import State, now
-from .tt_store import TripleTrail, atlas_pack, describe_files
+from .tt_store import (
+    HIDE_GENERATED,
+    OTHER_CLASSES_FILE,
+    TripleTrail,
+    atlas_pack,
+    describe_files,
+    hidden_classes,
+    shaped_in_data,
+)
 
 log = logging.getLogger(__name__)
 
@@ -112,7 +120,7 @@ def newer_dataset(fp: str, pub: era.Published | None) -> bool:
 
 def shapes_digest(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None = None) -> str:
     """What the installed shape set is made from: the shape files, rinf-describe's shapes and the
-    TripleTrail version that converts them.
+    TripleTrail version that converts them, and what the set hides.
     (Not the converted files: `import-atlas` does not write them in the same order every time.)"""
     try:
         version = subprocess.run([tripletrail_bin, "--version"], capture_output=True, text=True,
@@ -121,7 +129,7 @@ def shapes_digest(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | N
         version = ""
     files = {str(f.relative_to(shapes_dir)): f.read_text(encoding="utf-8")
              for f in sorted(shapes_dir.rglob("*.ttl"))}
-    parts = [version, files]
+    parts = [version, files, HIDE_GENERATED]
     if describe := describe_files(describe_dir):
         parts.append(describe)
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
@@ -513,16 +521,20 @@ WHERE {{ VALUES (?g ?r) {{ {" ".join(pairs[i:i + 200])} }} VALUES ?p {{ <{orgs.R
         quality = (env.quality or self.cfg.quality).enabled
         shapes_dir = self.shapes_dir()
         describe_dir = getattr(self.cfg, "describe_shapes_dir", None)
-        digest = shapes_digest(shapes_dir, binary, describe_dir) + ("+quality" if quality else "")
+        facet_shapes = load_shapes(shapes_dir)  # fails on invalid shapes, before installing
+        others = hidden_classes(sorted(set(shaped_in_data(tt)) - {c.class_iri for c in facet_shapes.classes}))
+        digest = (shapes_digest(shapes_dir, binary, describe_dir) + ("+quality" if quality else "")
+                  + "+" + hashlib.sha256(others.encode()).hexdigest()[:12])
         if not force and self.state.setting(env.key, SHAPES_KEY) == digest:
             if self.state.setting(env.key, DEFS_KEY) is None:  # installed by a worker from before defs
-                self.state.set_setting(env.key, DEFS_KEY, defs.dumps(load_shapes(shapes_dir), quality))
+                self.state.set_setting(env.key, DEFS_KEY, defs.dumps(facet_shapes, quality))
                 log.info("%s published the compiled shapes for the api", env.key)
             return False
         files = atlas_pack(shapes_dir, binary, describe_dir)
         if quality:  # the map's data quality facet, from the validation reports (atlas.quality2)
             files[QUALITY_SET_FILE] = QUALITY_SET
-        compiled = defs.dumps(load_shapes(shapes_dir), quality)  # fails on invalid shapes, before installing
+        files[OTHER_CLASSES_FILE] = others
+        compiled = defs.dumps(facet_shapes, quality)
         tt.put_shapes(files, {"name": "rinf-atlas shapes", "digest": digest})
         self.state.set_setting(env.key, DEFS_KEY, compiled)
         self.state.set_setting(env.key, SHAPES_KEY, digest)

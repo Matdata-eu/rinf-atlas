@@ -222,7 +222,8 @@ For desktop GIS (QGIS, ArcGIS Pro, GDAL/OGR, OWSLib); see "Use in QGIS" in the
 README. Both are TripleTrail's, read only, under `/tt/{env}/`.
 
 **OGC API – Features** at `/tt/{env}/ogc`: landing page, conformance,
-`collections` (one per class, id = the class key, e.g. `tunnel`),
+`collections` (one per class, id = the class key, e.g. `tunnel`; the internal
+classes TripleTrail finds in the data, such as `Geometry`, are left out),
 `collections/{id}/queryables`, and `collections/{id}/items` as paged GeoJSON
 with `next` links (`limit` at least 1). Items take a `bbox` and a CQL2 `filter`
 on the facets (`filter-lang=cql2-text`); the web app's **Open in GIS** builds one
