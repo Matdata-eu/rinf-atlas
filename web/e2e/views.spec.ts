@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, openApp, test } from './fixtures';
 
 // Views (shapes/views/*.ttl) and their requirement checks, on the Luxembourg sample:
@@ -120,7 +121,93 @@ test('colours by a check that could not be computed say so, and can be tried aga
   await legend.getByRole('button', { name: 'Try again' }).focus();
   await page.keyboard.press('Enter');
   await expect(legend.locator('.lg-row').first()).toBeVisible();
-  await expect(page.locator('#legend-status')).toBeEmpty();
+  await expect(page.locator('#legend-status')).toHaveText('The map is coloured by Meets every TEN-T requirement.');
+  await expect(page.locator('#view-facets .facet[data-facet="tent.all"]')).not.toContainText('Could not be computed');
+});
+
+/** Fails `tent.all` until `ok()`, and counts the requests for the map's colours. */
+async function failColours(page: Page) {
+  const st = { asked: 0, ok: false };
+  await page.route('**/tt/prod/tiles/facets?*', async (route) => {
+    const r = await route.fetch();
+    const d = await r.json();
+    if (new URL(route.request().url()).searchParams.get('missing') === 'true') st.asked++;
+    if (!st.ok) for (const c of [...d.collections, { facets: d.shared }]) {
+      for (const f of c.facets) if (f.key === 'tent.all') Object.assign(f, { values: [], error: 'timed out' });
+    }
+    await route.fulfill({ response: r, json: d });
+  });
+  return st;
+}
+const setHidden = (page: Page, hidden: boolean) => page.evaluate((v) => {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => v });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, hidden);
+
+test('colours that could not be computed come by themselves (#362)', async ({ page, errors: _ }) => {
+  const st = await failColours(page);
+  await page.clock.install();
+  await openApp(page, 'vw=corridors&col=tent.all');
+  const legend = page.locator('#legend');
+  await expect(legend).toContainText('Atlas tries again by itself.');
+  await expect(page.locator('#view-facets .facet[data-facet="tent.all"]')).toContainText('Could not be computed');
+  await page.evaluate(() => {
+    const w = window as unknown as { said: string[]; drawn: number };
+    w.said = []; w.drawn = 0;
+    const el = document.getElementById('legend-status')!;
+    new MutationObserver(() => w.said.push(el.textContent!)).observe(el, { childList: true });
+    new MutationObserver(() => { w.drawn++; }).observe(document.getElementById('legend')!, { childList: true });
+  });
+  const retry = legend.getByRole('button', { name: 'Try again' });
+  await retry.focus();
+  const first = st.asked;
+  await page.clock.fastForward(31_000);
+  await expect.poll(() => st.asked).toBe(first + 1);
+  await page.waitForTimeout(500);
+  await expect(retry).toBeFocused();
+  // nothing was drawn or said again
+  expect(await page.evaluate(() => { const w = window as unknown as { said: string[]; drawn: number }; return [w.said.length, w.drawn]; })).toEqual([0, 0]);
+
+  // not in a tab that nobody looks at
+  await setHidden(page, true);
+  await page.clock.fastForward(120_000);
+  await page.waitForTimeout(500);
+  expect(st.asked).toBe(first + 1);
+  st.ok = true;
+  await setHidden(page, false);
+  await expect(legend.locator('.lg-row').first()).toBeVisible();
+  await expect(legend.locator('.lg-toggle')).toBeFocused();
+  await expect(page.locator('#view-facets .facet[data-facet="tent.all"]')).not.toContainText('Could not be computed');
+  expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(['The map is coloured by Meets every TEN-T requirement.']);
+  const done = st.asked;
+  await page.clock.fastForward(120_000);
+  await page.waitForTimeout(500);
+  expect(st.asked).toBe(done);
+});
+
+test('the app stops asking for colours nobody waits for, and after a quarter of an hour (#362)', async ({ page, errors: _ }) => {
+  const st = await failColours(page);
+  await page.clock.install();
+  await openApp(page, 'vw=corridors&col=tent.all');
+  const legend = page.locator('#legend');
+  await expect(legend).toContainText('Atlas tries again by itself.');
+  let n = st.asked;
+  for (let i = 0; i < 30; i++) {
+    await page.clock.fastForward(31_000);
+    await expect.poll(() => st.asked).toBe(++n);
+    await page.waitForTimeout(100); // the answer
+  }
+  await expect(legend).not.toContainText('Atlas tries again by itself.');
+  await page.clock.fastForward(120_000);
+  await page.waitForTimeout(500);
+  expect(st.asked).toBe(n);
+  await legend.getByRole('button', { name: 'Try again' }).click();
+  await expect(legend).toContainText('Atlas tries again by itself.');
+  await legend.getByRole('button', { name: 'Back to class colours' }).click();
+  n = st.asked;
+  await page.clock.fastForward(120_000);
+  await page.waitForTimeout(500);
+  expect(st.asked).toBe(n);
 });
 
 test('with one class that could not be counted, the filters keep the values of the others (#350)', async ({ page, errors: _ }) => {

@@ -9,6 +9,7 @@
 import type { ExpressionSpecification } from 'maplibre-gl';
 import { api, isAbort, MIXED, type FacetMeta, type RangeBin, type RangeTheme, type TermsTheme, type Theme } from './api';
 import { changed, debounce, fmt, h, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
+import { askAgain, stopAsking } from './ask-again';
 import { checkColour, checkLabel, viewFacets } from './checks';
 import { isDark, onThemeChange } from './theme';
 import { NotComputed } from './tt';
@@ -49,11 +50,19 @@ export const casingColor = () => neutral().casing;
 // ---------- theme state ----------
 let loading = false;
 let error: string | null = null;
+/** The colours could not be computed, and the app asks for them again by itself. */
+let askingAgain = false;
+/** Tells a screen reader that the colours are there after all. */
+let backText = '';
+let onBack: ((key: string) => void) | null = null;
 let focusKey: string | null = null;
 let onStyle: (() => void) | null = null;
 
 /** The map calls this to be told when colours, hidden entries or the highlighted entry change. */
 export function onThemeStyleChange(fn: () => void) { onStyle = fn; }
+
+/** Told when a property that could not be computed has its colours after all. */
+export function onColoursBack(fn: (key: string) => void) { onBack = fn; }
 
 export function setColorBy(key: string | null) {
   const s = store.get();
@@ -186,30 +195,44 @@ export function describeValue(props: Record<string, unknown>): [string, string] 
 
 // ---------- loading ----------
 let ctl: AbortController | null = null;
-async function load() {
+const NOT_COMPUTED = 'This property could not be computed for this selection, so the map is not coloured by it.';
+/** `quiet`: asked again by the app itself, so the legend stays as it is until there is an answer. */
+async function load(quiet = false) {
   const s = store.get();
   if (!s.colorBy || !s.env || !s.meta) { renderLegend(); return; }
   ctl?.abort();
   ctl = new AbortController();
-  loading = true;
-  error = null;
-  renderLegend();
+  const failed = error !== null;
+  if (!quiet) {
+    stopAsking('colours');
+    loading = true;
+    error = null;
+    askingAgain = false;
+    backText = '';
+    renderLegend();
+  }
   const key = s.colorBy;
   try {
     const t = await api.theme(queryState(s), key, ctl.signal);
     if (store.get().colorBy !== key) return;
-    loading = false;
+    stopAsking('colours');
+    loading = askingAgain = false;
+    error = null;
+    if (failed) backText = `The map is coloured by ${t.label}.`;
     store.set({ theme: t });
+    if (failed) onBack?.(key);
   } catch (e) {
     if (isAbort(e)) return;
     loading = false;
-    error = e instanceof NotComputed ? 'This property could not be computed for this selection, so the map is not coloured by it. A filter, such as one country, can help.'
-      : `Could not colour the map: ${(e as Error).message}`;
+    const wasAsking = askingAgain;
+    askingAgain = (quiet || e instanceof NotComputed) && askAgain('colours', () => load(true));
+    if (quiet && askingAgain === wasAsking) return;
+    if (!quiet) error = e instanceof NotComputed ? NOT_COMPUTED : `Could not colour the map: ${(e as Error).message}`;
     store.set({ theme: null });
   }
   renderLegend();
 }
-const loadSoon = debounce(load, 60);
+const loadSoon = debounce(() => load(), 60);
 
 // ---------- legend (on the map) ----------
 const legend = h('section', { class: 'legend', id: 'legend', 'aria-label': 'Map colours', hidden: true });
@@ -316,7 +339,8 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
 function renderLegend() {
   const s = store.get();
   legend.hidden = !s.colorBy;
-  const said = (s.colorBy && error) || '';
+  // The same text while the app goes on asking, so that it is said once.
+  const said = !s.colorBy ? '' : error ? `${error}${error === NOT_COMPUTED ? ' Atlas tries again by itself for a while.' : ''}` : backText;
   if (failedStatus.textContent !== said) failedStatus.textContent = said; // outside the legend, which is made anew each time
   if (!s.colorBy) { legend.replaceChildren(); return; }
   const t = s.theme;
@@ -335,7 +359,8 @@ function renderLegend() {
   legend.classList.toggle('collapsed', collapsed);
   const body = h('div', { class: 'lg-body', id: 'legend-body', hidden: collapsed });
   if (error) {
-    body.append(h('p', { class: 'error small' }, error),
+    body.append(h('p', { class: 'error small' }, error,
+      askingAgain ? ' Atlas tries again by itself.' : '', error === NOT_COMPUTED ? ' A filter, such as one country, can help.' : ''),
       h('div', { class: 'lg-foot' },
         h('button', { type: 'button', class: 'link small lg-retry', onclick: () => void load() }, 'Try again'),
         h('button', { type: 'button', class: 'link small', onclick: () => openPicker() }, 'Colour by another property…')));
@@ -366,8 +391,7 @@ function renderLegend() {
   }
   // Keep keyboard focus on the same row across re-renders.
   const focused = (document.activeElement as HTMLElement | null)?.dataset?.key;
-  const had = document.activeElement?.classList;
-  const hadToggle = had?.contains('lg-toggle') || (had?.contains('lg-retry') && legend.contains(document.activeElement));
+  const hadToggle = legend.contains(document.activeElement);
   legend.replaceChildren(head, body);
   if (focused) legend.querySelector<HTMLElement>(`.lg-row[data-key="${CSS.escape(focused)}"]`)?.focus();
   else if (hadToggle) toggle.focus();
@@ -510,7 +534,7 @@ export function initThematic(mapWrap: HTMLElement) {
   PHONE.addEventListener('change', () => { collapsed = PHONE.matches; renderLegend(); });
   onThemeChange(() => { renderLegend(); onStyle?.(); });
   store.subscribe((s, prev) => {
-    if (changed(s, prev, 'colorBy')) { focusKey = null; showOthers = false; if (!s.colorBy) { ctl?.abort(); loading = false; error = null; } }
+    if (changed(s, prev, 'colorBy')) { focusKey = null; showOthers = false; if (!s.colorBy) { ctl?.abort(); stopAsking('colours'); loading = askingAgain = false; error = null; } }
     if (changed(s, prev, 'colorBy', 'meta', 'theme')) renderControl();
     if (changed(s, prev, 'env', 'meta', 'colorBy', 'classes', 'filters', 'validity', 'graphs', 'q', 'limitToView') || (s.colorBy && s.limitToView && changed(s, prev, 'bbox'))) {
       if (s.colorBy) loadSoon(); else if (s.theme) store.set({ theme: null });

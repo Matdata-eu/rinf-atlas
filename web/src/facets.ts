@@ -4,7 +4,7 @@ import { datasetLabel } from './datasets';
 import { setResultClasses } from './export';
 import { changed, debounce, fmt, h, isFilterEmpty, preparing, PREPARING_TEXT, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
 import { rollupOf } from './tt';
-import { PALETTE_ICON, setColorBy } from './thematic';
+import { onColoursBack, PALETTE_ICON, setColorBy } from './thematic';
 import { CHECK_COLOURS, checkLabel, checkResult, viewFacets } from './checks';
 
 const TOP_N = 10;
@@ -488,6 +488,13 @@ function renderChips() {
 }
 
 export function initFacets() {
+  onColoursBack((k) => {
+    if (data?.facets[k]?.kind !== 'failed') return;
+    // Drawing the filters again must not take the focus from someone who is in them.
+    const side = document.getElementById('side')!;
+    if (side.contains(document.activeElement)) side.addEventListener('focusout', () => loadSoon(), { once: true });
+    else loadSoon();
+  });
   validitySel.addEventListener('change', () => store.set({ validity: validitySel.value as Validity }));
   limitView.addEventListener('change', () => store.set({ limitToView: limitView.checked }));
   store.subscribe((s, prev) => {
