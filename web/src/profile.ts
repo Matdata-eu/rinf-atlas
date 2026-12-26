@@ -2,11 +2,12 @@
 // a route between two operational points, laid out along cumulative distance with one
 // row per parameter (taken from the tracks of each section). POST /api/profile.
 import {
-  api, isAbort, type CompatPoint, type FacetMeta, type LineHit, type ProfileCell, type ProfileParam, type ProfileResponse,
+  api, isAbort, type CompatPoint, type FacetMeta, type LineHit, type ProfileCell, type ProfileParam, type ProfilePoint, type ProfileResponse,
   type ProfileSection, type ProfileSpec, type SearchItem,
 } from './api';
 import { compatView, onCompatResult } from './compat';
 import { fitBbox, onProfileHover, resizeMap, setClickHook, setProfileData, setProfileHover, type ClickedFeature } from './map';
+import { namesApart, periodText } from './period';
 import { changed, debounce, fmt, h, store, unitLabel } from './state';
 import { isApplyingUrl } from './url';
 
@@ -351,9 +352,17 @@ function renderAll() {
   updateMap();
 }
 
+/** Operational points by their name, with the period where two of the profile have the same name. */
+const opNames = new WeakMap<ProfileResponse, Map<string, string>>();
+function opName(d: ProfileResponse, iri: string | null): string | undefined {
+  if (!opNames.has(d)) opNames.set(d, namesApart(d.points));
+  return iri ? opNames.get(d)!.get(iri) : undefined;
+}
+
 function title(d: ProfileResponse): string {
   if (d.mode === 'line' && d.line) return `Line ${d.line.id}${d.line.provider ? ` · ${d.line.provider}` : ''}`;
-  if (d.mode === 'route' && d.points.length) return `${d.points[0].label} → ${d.points[d.points.length - 1].label}`;
+  const ends = [d.points[0], d.points[d.points.length - 1]];
+  if (d.mode === 'route' && ends[0]) return ends.map((p) => opName(d, p.iri) ?? p.label).join(' → ');
   return `${d.sections.length} selected section${d.sections.length === 1 ? '' : 's'}`;
 }
 
@@ -478,20 +487,25 @@ function renderStrip() {
   }, withText ? '⋯' : ''));
 
   // operational points and kilometres, at section boundaries
-  const marks: { x: number; label: string; km: number; iri: string | null }[] = [];
+  const marks: { x: number; label: string; tip: string; km: number; iri: string | null }[] = [];
+  const mark = (p: ProfilePoint | undefined, x: number) => {
+    if (!p) return;
+    const label = opName(d, p.iri) ?? p.label ?? '?';
+    marks.push({ x, label, km: p.km, iri: p.iri,
+      tip: [p.label ?? '?', `km ${fmt.format(p.km)}`, ...(p.period ? [periodText(p.period)] : [])].join(' · ') });
+  };
   let pi = 0;
   d.sections.forEach((s, i) => {
-    if (i === 0 || s.gap_before) { const p = d.points[pi++]; if (p) marks.push({ x: xs[i].x, label: p.label ?? '?', km: p.km, iri: p.iri }); }
-    const p = d.points[pi++];
-    if (p) marks.push({ x: xs[i].x + xs[i].w, label: p.label ?? '?', km: p.km, iri: p.iri });
+    if (i === 0 || s.gap_before) mark(d.points[pi++], xs[i].x);
+    mark(d.points[pi++], xs[i].x + xs[i].w);
   });
   let lastLabel = -1e9, lastKm = -1e9;
   const opEls: Node[] = [], kmEls: Node[] = [];
   for (const m of marks) {
     const showLabel = m.x - lastLabel >= 15;
     if (showLabel) lastLabel = m.x;
-    opEls.push(h('div', { class: 'op-tick', style: `left:${m.x}px`, title: `${m.label} · km ${fmt.format(m.km)}` }));
-    if (showLabel) opEls.push(h('div', { class: 'op-label', style: `left:${m.x}px`, title: `${m.label} · km ${fmt.format(m.km)}` }, m.label));
+    opEls.push(h('div', { class: 'op-tick', style: `left:${m.x}px`, title: m.tip }));
+    if (showLabel) opEls.push(h('div', { class: 'op-label', style: `left:${m.x}px`, title: m.tip }, m.label));
     if (m.x - lastKm >= 46) { lastKm = m.x; kmEls.push(h('div', { class: 'km-label', style: `left:${m.x}px` }, km1.format(m.km))); }
   }
 
@@ -619,9 +633,10 @@ function setHover(i: number | null, ev?: MouseEvent | null) {
 
 function fillTip(s: ProfileSection) {
   const d = data!;
-  const opLabel = (iri: string | null) => d.points.find((p) => p.iri === iri)?.label ?? '?';
+  const opLabel = (iri: string | null) => opName(d, iri) ?? '?';
   const lines: Node[] = [
     h('strong', {}, s.label),
+    ...(s.period ? [h('div', { class: 'muted' }, periodText(s.period))] : []),
     h('div', { class: 'muted' }, `km ${km1.format(s.start_km)}–${km1.format(s.end_km)} · ${km1.format(s.length_km)} km${s.length_estimated ? ' (from the geometry)' : ''}`),
     h('div', { class: 'muted' }, `${opLabel(s.from)} → ${opLabel(s.to)}${s.reversed ? ' (recorded the other way)' : ''}`),
   ];
@@ -721,7 +736,7 @@ function csvCell(v: unknown): string {
 function downloadCsv() {
   const d = data;
   if (!d) return;
-  const opLabel = (iri: string | null) => d.points.find((p) => p.iri === iri)?.label ?? '';
+  const opLabel = (iri: string | null) => opName(d, iri) ?? '';
   const head = ['#', 'Section', 'Section IRI', 'From', 'To', 'Start km', 'End km', 'Length km', 'Gap before (km)', 'Tracks',
     ...d.params.flatMap((p) => p.kind === 'range'
       ? [`${p.label} min${p.unit ? ` [${unitLabel(p.unit)}]` : ''}`, `${p.label} max${p.unit ? ` [${unitLabel(p.unit)}]` : ''}`]

@@ -54,6 +54,7 @@ values are numbers.
 | GET  | `/api/meta?env=` | | `{classes:[{class,class_iri,label,color,geometry,min_zoom,draw_order,count}], facets:[{key,class,label,kind,datatype,unit,position,color_by}], limits:{export_max}, views:[view], check_results:{meets,no_data,fails}, check_labels:{meets,no_data,fails}, validity:{date,not_yet,no_longer}, datasets:{total,loaded,failed,pending,last_ingest,last_check}, quality:{enabled,validated,violations,warnings,infos,too_large,checked_at,shapes_graph,shapes_loaded_at,shapes,shapes_error,max_triples,shacl_report_url,versions}}` (`draw_order` = the shape's `atlas:drawOrder`: higher is drawn on top among points, lines or areas; `count` is the last known one while TripleTrail does not answer the counts within 3 s, and null when there is none yet, as after a start with other shapes, when it makes its indexes first; `class` `*` = facet applies to every class; `text` facets are search-only and, like `link` facets, not listed). `quality` sums the data quality results of the loaded datasets; `enabled` is false when the worker does not validate (`quality.enabled: false`); `shacl_report_url` is the shacl-report instance the UI links to (`ATLAS_SHACL_REPORT_URL`, null = none); `shapes` = `{kind:"graph"\|"tag", graph, label, url, tag, repo, file, version, modified}`, the SHACL shapes used (ERA's shapes graph, or a pinned tag of ERA's ontology repository), which the environment validates with now; `shapes_error` says why the configured shapes could not be loaded (an unknown tag, GitLab unreachable); `max_triples` is the size limit and `too_large` the number of datasets above it. `versions` = `[{tag, label, version, url, current, error, validated, violations, warnings, infos, too_large, checked_at}]`: the other versions of ERA's shapes the datasets are compared against ([datasets.md](datasets.md#comparing-shapes-versions)), with their totals; `current` = the same shapes as the main check (its totals are the main ones), `error` = its shapes could not be loaded; empty when nothing is compared. `validity` = the day (UTC) the validity periods were last compared with, and how many elements are not valid yet or no longer valid; null while nothing can be left out. The class counts are of every element, whatever its validity. `limits.export_max` is `ATLAS_EXPORT_MAX_ENTITIES` (null = no cap). `views` and `check_results`: see [Views](#views) |
 | GET  | `/api/feature?env=&iri=` or `?env=&id=&class=` | `id` = the numeric feature id of TripleTrail's tiles for that class | `{iri, label, classes:[...], class_iri, graph_iri, provider, dataset, geometry_source, position, facets:{key:[{value,label}]}, facet_labels:{key:label}, facet_kinds:{key:kind}, geometry: GeoJSON, quality, validity:{status, periods:[{from,until}]}}` (`geometry_source`: `path` = the element's own coordinates, `from` = copied from what it is part of, `line` = straight line between two elements, null = no geometry. `position` = `{source, rules:{geometry_path:[...], line_between:[a,b]\|null, geometry_from:[...]}, shape_file, links:[{rule, iri, label, class}], more_links}`: the class's position rules from its facet shape as compact SPARQL paths, the `shapes/` file it is defined in, and for `from` / `line` the indexed elements the position came from (at most 20; `rule` is `from`, `lineA` or `lineB`). `link` facets hold IRIs of other indexed features, e.g. a section's `opStart` / `opEnd`). `quality` = `{status, checked_at, note, reason, shapes, results:[{severity:"violation"\|"warning"\|"info", message, path, value, value_label, shape, component}], truncated, report, html}`: the SHACL results whose focus node is this IRI (at most 200, worst first; `truncated` when there are more), the validation `status` of its dataset (null = not validated yet, `ok`, `partial`, `skipped`, `failed`, with `note`), `reason` (see datasets), the `shapes` used (as in `/api/meta`), and whether the dataset report exists as Turtle (`report`) and HTML (`html`). `path` is a SPARQL property path, `value` an N-Triples term. The `quality` facet is not repeated in `facets` |
 | GET  | `/api/lines?env=&q=&limit=&validity=` | `limit` ≤ 100 (default 20); `validity` as in a query state | National lines whose id (`nationalLine.lineId` of sections of line) contains `q`, exact and prefix matches first: `[{line, graph_iri, provider, sections, length_km}]`. Line ids are national, so the same id can come back once per dataset |
+| POST | `/api/places` | `{env, iris:[IRI]}` (at most 500) | The country and the infrastructure manager of features, for the second line of a result: `{env, features:{iri:{country:[label], infrastructureManager:[label]}}}`, empty lists where the data has none |
 | POST | `/api/profile` | see [Line profile](#line-profile) | Sections in order along a line, a list of sections or a route, with track parameters per section |
 | GET  | `/api/describe?env=&iri=&direction=out\|in` | `limit` (default 1000) | From the environment's dataset in TripleTrail (the data quality report graphs left out). `{iri, direction, triples:[{s,p,o:{type:"uri"\|"literal"\|"bnode",value,datatype?,lang?}}], labels:{iri:label}, truncated}` |
 | | | | Query states also accept `graphs: [graph IRI]` to keep only features from those datasets. A filter or `facets` key written `class/key` (e.g. `operational-point/opType`) applies to that class only; a plain key applies to every class that has the facet. The UI uses plain keys for the shared facets (country, IM) and `class/key` for the facets behind each class's filter icon. |
@@ -82,10 +83,10 @@ the api stores them as records in the `atlas` dataset and serves the files.
 | Method | Path | Body / params | Returns |
 |---|---|---|---|
 | GET  | `/api/exports/profiles?env=` | | `{profiles:[{key,label,comment,classes:{classKey:{label,columns:[{key,label,path:[IRI],rinf?,datatype?,children?:[column]}]}}}], formats:[{key,label,kind:"rdf"\|"table"\|"gis",ext,description}], limits:{max_entities,queue}, parts_predicate}`: the export profiles compiled from `shapes/export/*.ttl` (columns per indexed class; a column with `children` is a nested component, its `key` selects them all), the formats and limits of this instance |
-| POST | `/api/exports` | `{state, format:"ttl"\|"nt"\|"jsonld"\|"csv"\|"xlsx"\|"geojson"\|"gpkg", profile?, include?:[columnKey], values:"label"\|"iri"\|"both", headers:"label"\|"rinf"\|"path", shape:"wide"\|"long", parts:false, gzip:false}` | `202` with the job (below). `state` is a query state (bbox honoured). `profile` (default: the first profile) and `include` apply to wide tables and GIS files; `shape:"long"` (CSV/XLSX) needs no profile; `parts` also resolves the `era:hasPart` elements; `gzip` compresses text formats. `400` when nothing matches or the profile is unknown, `413` above `ATLAS_EXPORT_MAX_ENTITIES`, `429` when `ATLAS_EXPORT_QUEUE` jobs are pending, `503` when a profile is needed and none is defined |
+| POST | `/api/exports` | `{state, format:"ttl"\|"nt"\|"jsonld"\|"csv"\|"xlsx"\|"geojson"\|"gpkg", profile?, include?:[columnKey], values:"label"\|"iri"\|"both", headers:"label"\|"rinf"\|"path", shape:"wide"\|"long", parts:false, gzip:false, link?}` | `202` with the job (below). `state` is a query state (bbox honoured). `profile` (default: the first profile) and `include` apply to wide tables and GIS files; `shape:"long"` (CSV/XLSX) needs no profile; `parts` also resolves the `era:hasPart` elements; `gzip` compresses text formats; `link` (an http or https URL) is the app's link to the selection, for the citation in the recipe. `400` when nothing matches or the profile is unknown, `413` above `ATLAS_EXPORT_MAX_ENTITIES`, `429` when `ATLAS_EXPORT_QUEUE` jobs are pending, `503` when a profile is needed and none is defined |
 | GET  | `/api/exports/{id}` | | `{id, env, status:"queued"\|"running"\|"done"\|"failed"\|"cancelled"\|"expired", format, profile, shape, values, headers, parts, gzip, state, total, done, bytes, filename, warning, error, created_at, started_at, finished_at, expires_at, download, recipe}`. `done`/`total` is the progress; `download` is set once `done`; `warning` names datasets that changed while the export ran; `404` for an unknown id |
 | GET  | `/api/exports/{id}/download` | | The file (`Content-Disposition` with `filename`, e.g. `rinf-atlas-prod-full-20261018-1820.csv`; `.gz` when gzipped). `409` while not done, `410` after the retention period (`ATLAS_EXPORT_RETENTION_HOURS`, 24 h) |
-| GET  | `/api/exports/{id}/recipe` | | Plain text: how the file was made (selection, datasets read with their fingerprints, the SPARQL patterns of the resolution, how to check an element against ERA) |
+| GET  | `/api/exports/{id}/recipe` | | Plain text: how the file was made, the terms of the data and a suggested citation (selection, datasets read with their fingerprints, the SPARQL patterns of the resolution, how to check an element against ERA) |
 | DELETE | `/api/exports/{id}` | | `204`: cancels a queued or running job (the worker stops at its next batch) or expires a finished one; the worker deletes the file within a minute |
 
 ## Line profile
@@ -129,7 +130,7 @@ running direction for the detail.
   "params": [{"key": "maximumPermittedSpeed", "label": "Maximum permitted speed", "kind": "range", "unit": "KiloM-PER-HR"}],
   "length_km": 117.9, "gaps": 0,
   "sections": [{
-    "id": 123, "iri": "...", "label": "Brussel-Zuid – Aalst", "graph_iri": "...",
+    "id": 123, "iri": "...", "label": "Brussel-Zuid – Aalst", "period": {"from": "2020-06-14", "until": null}, "graph_iri": "...",
     "from": "<op IRI>", "to": "<op IRI>", "reversed": false,
     "start_km": 0, "end_km": 12.1, "length_km": 12.1, "length_estimated": false,
     "gap_before": false, "gap_km": null, "geometry": {"type": "LineString", "coordinates": [[4.33, 50.83], [4.04, 50.94]]},
@@ -137,11 +138,14 @@ running direction for the detail.
               "etcs.etcsLevelType": {"values": [{"value": "<IRI>", "label": "ETCS level 1", "n": 2}]}},
     "tracks": [{"iri": "...", "label": "...", "direction": "Normal", "values": {"maximumPermittedSpeed": [{"value": 160, "label": "160"}]}}]
   }],
-  "points": [{"iri": "...", "id": 7, "label": "Brussel-Zuid", "km": 0, "lon": 4.33, "lat": 50.83}],
+  "points": [{"iri": "...", "id": 7, "label": "Brussel-Zuid", "period": null, "km": 0, "lon": 4.33, "lat": 50.83}],
   "missing": [],          // requested section IRIs that are not indexed
   "truncated": false      // more than ATLAS_PROFILE_MAX_SECTIONS (3000) sections
 }
 ```
+
+`label` is the name without the validity period that RINF puts at its end, `period` is that period
+(`null` when the label has none).
 
 `points` has the operational point at the start of the sequence, at both
 sides of each gap, and at the end of every section. A route between
@@ -229,6 +233,11 @@ tiles are faster.
 **Vector tiles**: the map API's tiles above, with `collection=` repeated for the
 classes you want, and `/tt/{env}/tiles/style.json` as the style. **Open in GIS**
 gives a tile URL that keeps the classes, filters, search and datasets.
+
+**From a web page on another site**: GET on `/tt/{env}/tiles…` and `/tt/{env}/ogc…` answers with
+`Access-Control-Allow-Origin: *`, for example
+`fetch('https://rinf-atlas.matdata.eu/tt/rinf-prod/ogc/collections/tunnel/items?limit=10')`.
+Nothing else does (`/api/`, the describe pages), and credentials are not allowed.
 
 Links are absolute and built from `ATLAS_PUBLIC_URL` when set (e.g.
 `https://rinf-atlas.matdata.eu`), otherwise from `X-Forwarded-Proto` and

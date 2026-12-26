@@ -56,3 +56,13 @@ test('a full export is queued as a job with a recipe', async ({ page, errors: _ 
   await page.locator('#export-open').click();
   await expect(page.locator('dialog.export-dialog .export-job').first()).toBeVisible();
 });
+
+test('the recipe cites the selection, without what else is open', async ({ page, errors: _ }) => {
+  await openApp(page, 'c=tunnel&side=results&veh=gauge:1435&vehn=Ours&lp=line,1');
+  const queued = page.waitForRequest((r) => r.url().endsWith('/api/exports') && r.method() === 'POST');
+  await page.route('**/api/exports', (route) => route.fulfill({ status: 429, json: { detail: 'busy' } }));
+  await page.locator('#export-open').click();
+  await page.getByRole('button', { name: 'Prepare export' }).click();
+  const { link } = (await queued).postDataJSON() as { link: string };
+  expect(link).toMatch(/^http.*#env=prod&map=[^&]+&c=tunnel$/);
+});

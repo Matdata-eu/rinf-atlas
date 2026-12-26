@@ -52,7 +52,7 @@ bash tests/smoke.sh
 ```
 
 The worker and api tests that run TripleTrail need its `tripletrail` binary on
-the `PATH` (CI copies it from `ghcr.io/matdata-eu/tripletrail:0.7.0`); without
+the `PATH` (CI copies it from `ghcr.io/matdata-eu/tripletrail:0.7.1`); without
 it they are skipped. `scripts/tripletrail-binary.sh` fetches it from that image without
 Docker.
 

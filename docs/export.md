@@ -49,6 +49,8 @@ export is reproducible from the datasets it names, and its **recipe**
 (`/api/exports/{id}/recipe`, linked from the job card) spells out the
 selection, the datasets with their dataset explorer fingerprint, and the
 SPARQL patterns used, so anyone can check an element against ERA's endpoint.
+It also has the source, the terms that apply and a suggested citation with
+the link to the selection.
 If a dataset changed while the export ran, the job carries a warning.
 
 ## Formats

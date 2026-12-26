@@ -47,6 +47,14 @@ code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/tt/atlas/tiles/facets")
 [ "$code" = 404 ] || fail "the atlas dataset is reachable through /tt/ ($code)"
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/tt/prod/tiles/features")
 [ "$code" = 403 ] || fail "POST through /tt/ answered $code"
+# Web maps on other sites may read the tiles and the OGC API, and nothing else.
+cors() { curl -s -o /dev/null -D - -H 'Origin: https://map.example' "$BASE$1" | tr -d '\r' | grep -i '^access-control-' || true; }
+for path in tiles/style.json "tiles/features?collection=operational-point&limit=1" "tiles/features?collection=nope" ogc ogc/collections/nope; do
+  [ "$(cors "/tt/prod/$path" | tr '[:upper:]' '[:lower:]')" = "access-control-allow-origin: *" ] || fail "no single Access-Control-Allow-Origin on $path"
+done
+for path in "/api/meta?env=prod" /tt/atlas/tiles/style.json /tt/prod/describe /tt/prod/query /; do
+  [ -z "$(cors "$path")" ] || fail "$path answers other sites"
+done
 # The describe page's own files load, and nothing else of TripleTrail's tools app is reachable.
 page=$(curl -fsS -G -H 'Accept: text/html' "$BASE/tt/prod/describe" --data-urlencode "iri=$iri")
 assets=$(grep -oE '(src|href)="/tt/(~/assets|\$/ui)/[^"]+"' <<<"$page" | cut -d'"' -f2 | sort -u)

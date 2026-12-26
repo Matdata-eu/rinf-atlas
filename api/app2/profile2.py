@@ -101,15 +101,26 @@ def facet_values(env: str, iris: list[str], facets: list[dict]) -> dict[str, dic
     return out
 
 
-def labels(env: str, iris: set[str]) -> dict[str, str]:
+def full_labels(env: str, iris: set[str]) -> dict[str, str]:
+    """The labels as RINF has them, most with the validity period at the end."""
     iris = {i for i in iris if isinstance(i, str) and i.startswith("http")}
     out: dict[str, str] = {}
     for chunk in _chunks(sorted(iris)):
         q = f"""SELECT ?s ?l WHERE {{ {_values_block('s', chunk)} ?s <{m.RDFS_LABEL}>|<{m.SKOS_PREF}> ?l
   FILTER(lang(?l) = 'en' || lang(?l) = '') }}"""
         for r in m.select(env, q):
-            out.setdefault(r["s"]["value"], validity2.strip_period(r["l"]["value"]))
+            out.setdefault(r["s"]["value"], r["l"]["value"])
     return out
+
+
+def labels(env: str, iris: set[str]) -> dict[str, str]:
+    return {i: validity2.strip_period(x) for i, x in full_labels(env, iris).items()}
+
+
+def _name(label: str | None, iri: str) -> dict:
+    """`label` without its validity period, and the `period` ({from, until} or None)."""
+    return {"label": validity2.strip_period(label) if label else m._local(iri),
+            "period": validity2.period_in(label or "")}
 
 
 def _value_label(v, lab: dict[str, str]) -> str:
@@ -217,14 +228,14 @@ def positions(env: str, d: dict, cls: str, iris: list[str]) -> dict[str, dict]:
 
 
 def op_points(env: str, d: dict, iris: set[str]) -> dict[str, dict]:
-    """Operational points: {IRI: {iri, id, label, lon, lat}} (id: the IRI; 2.0 has no numeric ids)."""
+    """Operational points: {IRI: {iri, id, label, period, lon, lat}} (id: the IRI; 2.0 has no numeric ids)."""
     iris = {i for i in iris if i and not i.startswith("?")}
-    pos, lab = _together(lambda: positions(env, d, OP_CLASS, sorted(iris)), lambda: labels(env, iris))
+    pos, lab = _together(lambda: positions(env, d, OP_CLASS, sorted(iris)), lambda: full_labels(env, iris))
     out = {}
     for i in iris:
         g = pos.get(i)
         pt = g["coordinates"] if g and g["type"] == "Point" else None
-        out[i] = {"iri": i, "id": i, "label": lab.get(i), "lon": pt[0] if pt else None, "lat": pt[1] if pt else None}
+        out[i] = {"iri": i, "id": i, **_name(lab.get(i), i), "lon": pt[0] if pt else None, "lat": pt[1] if pt else None}
     return out
 
 
@@ -243,7 +254,7 @@ def _num(v) -> float | None:
 
 
 def sections(env: str, d: dict, iris: list[str], extra: list[dict] = ()) -> dict[str, dict]:
-    """{IRI: {iri, label, graph_iri, a, b, len, geometry, facets}} for sections of line (`facets`:
+    """{IRI: {iri, label, period, graph_iri, a, b, len, geometry, facets}} for sections of line (`facets`:
     their values of the `extra` facets as well, read in the same question)."""
     if not iris:
         return {}
@@ -260,13 +271,13 @@ def sections(env: str, d: dict, iris: list[str], extra: list[dict] = ()) -> dict
         return out
     vals, geo, lab, graphs = _together(lambda: facet_values(env, iris, _section_facets(d) + list(extra)),
                                        lambda: positions(env, d, SECTION_CLASS, iris),
-                                       lambda: labels(env, set(iris)), graphs_of)
+                                       lambda: full_labels(env, set(iris)), graphs_of)
     out = {}
     for i in iris:
         if i not in graphs:
             continue
         v = vals.get(i, {})
-        out[i] = {"iri": i, "id": i, "label": lab.get(i) or m._local(i), "graph_iri": graphs[i],
+        out[i] = {"iri": i, "id": i, **_name(lab.get(i), i), "graph_iri": graphs[i],
                   "a": _first(v, "opStart"), "b": _first(v, "opEnd"), "len": _num(_first(v, LENGTH_KEY)),
                   "geometry": geo.get(i), "facets": v}
     return out
@@ -538,6 +549,7 @@ def profile(req: ProfileRequest):
         o = ops.get(iri) or {}
         points.append({"iri": None if iri.startswith("?") else iri, "id": o.get("id"),
                        "label": o.get("label") or (None if iri.startswith("?") else m._local(iri)),
+                       "period": o.get("period"),
                        "km": round(at, 3), "lon": o.get("lon"), "lat": o.get("lat")})
 
     for i, s in enumerate(steps):
@@ -563,7 +575,7 @@ def profile(req: ProfileRequest):
                     v["label"] = _value_label(v["value"], lab)
             cells[k] = cell
         sections_out.append({
-            "id": r["id"], "iri": r["iri"], "label": r["label"], "graph_iri": r["graph_iri"],
+            "id": r["id"], "iri": r["iri"], "label": r["label"], "period": r["period"], "graph_iri": r["graph_iri"],
             "from": None if s.start.startswith("?") else s.start, "to": None if s.end.startswith("?") else s.end,
             "reversed": s.reversed, "start_km": round(km, 3), "end_km": round(km + length, 3),
             "length_km": round(length, 3), "length_estimated": not r["len"],

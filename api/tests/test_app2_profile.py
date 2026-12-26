@@ -41,6 +41,8 @@ DEFS = {"classes": [_cls("operational-point", "OperationalPoint"), _cls("section
                    _facet("lengthOfSectionOfLine", "section-of-line", "range", f"<{ERA}lengthOfSectionOfLine>"),
                    _facet("nationalLine.lineId", "section-of-line", "terms", f"(<{ERA}nationalLine>/<{ERA}lineId>)"),
                    _facet("maximumPermittedSpeed", "running-track", "range", f"<{ERA}maximumPermittedSpeed>", "Speed"),
+                   _facet("country", "*", "terms", f"<{ERA}inCountry>"),
+                   _facet("infrastructureManager", "*", "terms", f"<{ERA}infrastructureManager>"),
                    _facet("trackDirection", "running-track", "terms", f"<{ERA}trackDirection>")],
         "views": [], "compat": None, "files": {}}
 
@@ -88,6 +90,8 @@ def client(tmp_path_factory):
   {_sol("S1", "A", "B", 2.5, 6.0, 6.1)} {_sol("S2", "B", "C", 3, 6.1, 6.2)}
   <http://ex/T1> a <{ERA}RunningTrack> ; <{ERA}isPartOf> <http://ex/S1> ; <{ERA}maximumPermittedSpeed> 100 .
   <http://ex/S2> <{ERA}hasPart> <http://ex/T2> .
+  <http://ex/A> <{ERA}inCountry> <http://ex/country/LUX> ; <{ERA}infrastructureManager> <http://ex/0082_IM> .
+  <http://ex/0082_IM> <http://www.w3.org/2000/01/rdf-schema#label> "CFL" .
   <http://ex/T2> a <{ERA}RunningTrack> ; <{ERA}maximumPermittedSpeed> 80 . }}
   GRAPH <{G}> {{ <http://ex/D> a <{ERA}OperationalPoint> . {_sol("S3", "B", "D", 4, 6.1, 6.3)}
   <http://ex/D> <http://www.w3.org/2000/01/rdf-schema#label> "D (from 2999-01-01)" ; <{ERA}validity> <http://ex/v> .
@@ -178,3 +182,34 @@ def test_wkt():
     assert wkt_geojson("<http://www.opengis.net/def/crs/EPSG/0/4326> POINT (6.1 49.6)") == {"type": "Point", "coordinates": [6.1, 49.6]}
     assert wkt_geojson("MULTILINESTRING ((1 2, 3 4), (5 6, 7 8))")["coordinates"] == [[[1, 2], [3, 4]], [[5, 6], [7, 8]]]
     assert wkt_geojson("POLYGON ((1 2, 3 4, 5 6, 1 2))") is None
+
+
+def test_the_period_is_apart_from_the_name(client):
+    p = client.post("/api/profile", json={"env": "prod", "line": "L1", "validity": "all"}).json()
+    points = {x["iri"]: (x["label"], x["period"]) for x in p["points"]}
+    assert points["http://ex/D"] == ("D", {"from": "2999-01-01", "until": None})
+    assert points["http://ex/A"] == ("A", None)
+    assert all(s["period"] is None for s in p["sections"])
+
+
+@pytest.mark.parametrize("label, name, period", [
+    ("Y.Melle (from 2019-06-01 until 2078-12-31)", "Y.Melle", {"from": "2019-06-01", "until": "2078-12-31"}),
+    ("Lede (from 2027-01-01)", "Lede", {"from": "2027-01-01", "until": None}),
+    ("Lede (until 2025-06-30)", "Lede", {"from": None, "until": "2025-06-30"}),
+    ("Sbl Wk 1 [BSTS_ID=2475]", "Sbl Wk 1 [BSTS_ID=2475]", None),
+    ("Halle (Saale) Hbf", "Halle (Saale) Hbf", None),
+    ("Frankfurt (Oder)", "Frankfurt (Oder)", None),
+    ("Aalst (from the south)", "Aalst (from the south)", None),
+])
+def test_only_a_period_is_taken_off(client, label, name, period):
+    from app2 import validity2
+    assert (validity2.strip_period(label), validity2.period_in(label)) == (name, period)
+
+
+def test_places(client):
+    r = client.post("/api/places", json={"env": "prod", "iris": ["http://ex/A", "http://ex/B"]})
+    assert r.json()["features"] == {"http://ex/A": {"country": ["LUX"], "infrastructureManager": ["CFL"]},
+                                    "http://ex/B": {"country": [], "infrastructureManager": []}}
+    assert client.post("/api/places", json={"env": "prod", "iris": []}).json()["features"] == {}
+    assert client.post("/api/places", json={"env": "prod", "iris": ["http://ex/> }"]}).status_code == 400
+    assert client.post("/api/places", json={"env": "nope", "iris": []}).status_code == 404
