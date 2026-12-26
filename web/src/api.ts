@@ -329,6 +329,8 @@ export interface Feature {
   label: string;
   classes: string[];
   graph_iri: string;
+  /** The codes that identify it in RINF (UOPID, track ID), in the order of the shapes; absent from an API before 2.6. */
+  identifiers?: { key: string; label: string; values: TermValue[] }[];
   facets: Record<string, { value: TermValue; label?: string }[]>;
   /** Facet label per key, including keys that are not filters (link facets). */
   facet_labels?: Record<string, string>;

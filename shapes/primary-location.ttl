@@ -36,6 +36,7 @@ shape:primary-location
         atlas:facet "primaryLocationCode" ;
         rdfs:label "Primary location code" ;
         atlas:kind "text" ;
+        atlas:identifier true ;
         sh:order 20 ;
     ] ;
     sh:property [  # 3843 instances in data

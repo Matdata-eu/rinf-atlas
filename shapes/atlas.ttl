@@ -61,6 +61,10 @@
 #                       sh:path ; sh:datatype ] (e.g. the number and spacing of
 #                       raised pantographs at a speed). Read by the vehicle
 #                       check and shown in the detail panel, not a filter.
+#   atlas:identifier    true: the code that identifies the element in RINF (UOPID,
+#                       track ID). The detail panel shows it first, with a copy
+#                       button, also when it equals the title. It changes nothing
+#                       for search, filters and exports
 #   sh:datatype         optional; used for range formatting
 #   sh:order            facet order in the panel
 #   atlas:colorBy       integer; suggest the facet in the map's "Colour by"

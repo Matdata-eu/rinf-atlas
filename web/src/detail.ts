@@ -147,7 +147,7 @@ function render() {
           ? h('div', { class: 'validity-badge' }, VALIDITY_WORDS[feature.validity.status]) : null,
         h('div', { class: 'iri-line' },
           h('a', { class: 'iri', href: s.selected, target: '_blank', rel: 'noopener', title: 'Open IRI' }, s.selected),
-          copyIriButton(s.selected))),
+          copyButton(s.selected, 'IRI'))),
       zoomButton(),
       h('button', { class: 'icon-btn', 'aria-label': 'Close details', onclick: close }, '×')),
     tablist,
@@ -163,17 +163,17 @@ function render() {
 const COPY_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.25" y="5.25" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.75 3.5V3.25a1.5 1.5 0 0 0-1.5-1.5h-5a1.5 1.5 0 0 0-1.5 1.5v5a1.5 1.5 0 0 0 1.5 1.5h.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
 const COPIED_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-/** Copies the IRI to the clipboard; a tick confirms it for a moment. */
-function copyIriButton(iri: string): HTMLElement {
-  const label = 'Copy IRI';
+/** Copies `text` to the clipboard; a tick confirms it for a moment. `what` names it ("IRI", "UOPID"). */
+function copyButton(text: string, what: string): HTMLElement {
+  const label = `Copy ${what}`;
   const b = h('button', { class: 'icon-btn copy-iri', title: label, 'aria-label': label });
   b.innerHTML = COPY_ICON;
   let timer: ReturnType<typeof setTimeout> | undefined;
   b.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(iri); } catch { window.prompt('Copy this IRI:', iri); return; }
+    try { await navigator.clipboard.writeText(text); } catch { window.prompt(`Copy this ${what}:`, text); return; }
     b.innerHTML = COPIED_ICON;
     b.classList.add('copied');
-    b.setAttribute('aria-label', 'IRI copied');
+    b.setAttribute('aria-label', `${what} copied`);
     clearTimeout(timer);
     timer = setTimeout(() => { b.innerHTML = COPY_ICON; b.classList.remove('copied'); b.setAttribute('aria-label', label); }, 1500);
   });
@@ -218,12 +218,17 @@ function renderProperties(body: HTMLElement) {
     .sort(([a], [b]) => (facetMeta.get(a)?.position ?? 999) - (facetMeta.get(b)?.position ?? 999))
     .map(toRow);
   const viewRows = inView.filter((k) => f.facets[k]).map((k) => toRow([k, f.facets[k]]));
+  // The codes that identify the element come before everything else, also when one repeats the title.
+  const idRows = (f.identifiers ?? []).map((i) => h('tr', { class: 'id-row' }, h('th', {}, i.label),
+    h('td', {}, ...i.values.map((v) => h('div', { class: 'id-value' }, h('span', {}, String(v)), copyButton(String(v), i.label))))));
   body.append(
+    view && viewRows.length && idRows.length ? h('table', { class: 'kv' }, h('tbody', {}, ...idRows)) : '',
     compatBlock(f) ?? '',
     view && viewRows.length ? h('section', { class: 'view-props', 'aria-label': `In the view ${view.label}` },
       h('h3', {}, view.label), h('table', { class: 'kv' }, h('tbody', {}, ...viewRows)),
       h('h3', {}, 'Every property')) : '',
     h('table', { class: 'kv' }, h('tbody', {},
+      ...(view && viewRows.length ? [] : idRows),
       ...rows,
       f.validity?.periods.length
         ? h('tr', {}, h('th', {}, 'Valid'), h('td', {}, ...f.validity.periods.map((p) => h('div', { title: p.from && p.until ? `${p.from} to ${p.until}` : '' }, periodText(p))))) : null,

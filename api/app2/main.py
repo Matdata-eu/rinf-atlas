@@ -720,7 +720,8 @@ def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | 
         raise HTTPException(404, "feature not indexed")
     keys = [c["class"] for c in classes]
     graph = next((r["g"]["value"] for r in rows if r["c"]["value"] in by_iri), None)
-    facets = [f for f in d["facets"] if f["class"] in keys + ["*"] and f["kind"] in FEATURE_KINDS and f.get("path")]
+    facets = [f for f in d["facets"] if f["class"] in keys + ["*"] and f.get("path")
+              and (f["kind"] in FEATURE_KINDS or f.get("identifier"))]
     seen, unique = set(), []
     for f in facets:
         if f["key"] not in seen:
@@ -741,6 +742,10 @@ def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | 
     labels = {f["key"]: f["label"] for f in unique}
     c0 = classes[0]
     values.pop(validity2.KEY, None)  # in `validity`
+    # the codes that identify it in RINF (atlas:identifier): apart from the facets, which leave text out
+    identifiers = [{"key": f["key"], "label": f["label"], "values": [x["value"] for x in values[f["key"]]]}
+                   for f in sorted(unique, key=lambda f: f["position"] or 0) if f.get("identifier") and f["key"] in values]
+    values = {k: v for k, v in values.items() if kinds[k] in FEATURE_KINDS}
     label = next((x["label"] for x in values.get("name", [])), None)
     if not label:
         lr = select(env, f"SELECT ?l WHERE {{ <{iri}> <{RDFS_LABEL}>|<{SKOS_PREF}> ?l }} LIMIT 1")
@@ -749,6 +754,7 @@ def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | 
     ds = next((r for r in datasets_of(env) if r["graph"] == graph), {}) if graph else {}
     return {"iri": iri, "label": label, "classes": keys, "class_iri": c0["class_iri"], "graph_iri": graph,
             "provider": ds.get("provider"), "dataset": ds.get("title"), "geometry_source": None,
+            "identifiers": identifiers,
             "position": {"source": None, "rules": c0.get("position_rules"), "shape_file": c0.get("shape_file"),
                          "links": [], "more_links": False},
             "facets": values, "facet_labels": {k: labels[k] for k in values},
