@@ -664,6 +664,9 @@ export const api = {
   /** The country and the infrastructure manager of features, by IRI. */
   places: (env: string, iris: string[], signal?: AbortSignal) =>
     post<{ features: Record<string, { country: string[]; infrastructureManager: string[] }> }>('/places', { env, iris }, signal),
+  /** The names of IRIs, for those that have one. */
+  labels: (env: string, iris: string[], signal?: AbortSignal) =>
+    post<{ labels: Record<string, string> }>('/labels', { env, iris }, signal),
   lines: (env: string, q: string, validity: Validity, signal?: AbortSignal) => request<LineHit[]>(`/lines?${qs({ env, q, validity })}`, { signal }),
   profile: (env: string, spec: ProfileSpec, params: string[] | null, validity: Validity, signal?: AbortSignal) => {
     const { mode: _mode, ...rest } = spec;

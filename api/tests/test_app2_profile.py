@@ -262,3 +262,11 @@ def test_places(client):
     assert client.post("/api/places", json={"env": "prod", "iris": []}).json()["features"] == {}
     assert client.post("/api/places", json={"env": "prod", "iris": ["http://ex/> }"]}).status_code == 400
     assert client.post("/api/places", json={"env": "nope", "iris": []}).status_code == 404
+
+
+def test_labels_of_filter_values(client):
+    r = client.post("/api/labels", json={"env": "prod", "iris": ["http://ex/A", "http://ex/nothing"]})
+    assert r.json() == {"env": "prod", "labels": {"http://ex/A": "A"}}
+    assert client.post("/api/labels", json={"env": "prod", "iris": []}).json()["labels"] == {}
+    assert client.post("/api/labels", json={"env": "prod", "iris": ["http://ex/> }"]}).status_code == 400
+    assert client.post("/api/labels", json={"env": "nope", "iris": []}).status_code == 404

@@ -36,6 +36,9 @@ const noData = new Map<string, number>();
 let gap: { of: string; graphs: string[]; classes: [string, number][] } | null = null;
 /** facet key -> value -> label, so chips can show labels for values not in the current response. */
 const labelCache = new Map<string, Map<string, string>>();
+/** Names of chosen values, asked for by address: a value that nothing in the selection has is not counted, so it
+ *  comes without one. `undefined` while the request runs, null when there is no name or it could not be read. */
+const names = new Map<string, string | null | undefined>();
 /** Block ids (`class|key`) whose term list is fully expanded. */
 const expanded = new Set<string>();
 /** Block id -> open, once the user has opened or folded it. */
@@ -49,6 +52,17 @@ interface Block { root: HTMLElement; body: HTMLElement; reach: HTMLElement; filt
 const blocks = new Map<string, Block>();
 
 const key = (v: TermValue) => String(v);
+
+const ADDRESS = /^https?:\/\/[^\s<>"{}|\\^`]+$/;
+/** For a tooltip: a name can be cut off, and the address tells values with the same name apart. */
+const withAddress = (text: string, v: TermValue) => (ADDRESS.test(key(v)) && text !== key(v) ? `${text}\n${key(v)}` : text);
+
+const LOADING_NAME = 'Loading…';
+/** A chosen value's name; undefined when it has none, LOADING_NAME while that is not known. */
+function nameOf(fk: string, v: TermValue): string | undefined {
+  const found = checkLabel(v) ?? labelCache.get(fk)?.get(key(v)) ?? names.get(key(v));
+  return found ?? (names.has(key(v)) && names.get(key(v)) === undefined ? LOADING_NAME : undefined);
+}
 
 const byPosition = (a: FacetMeta, b: FacetMeta) => a.position - b.position || a.label.localeCompare(b.label);
 const blockId = (f: FacetMeta) => `${f.class}|${f.key}${f.view ? '|view' : ''}`;
@@ -171,6 +185,21 @@ async function load() {
   }
 }
 const loadSoon = debounce(load, 50);
+
+
+/** Asks for the names of the chosen values that have none yet, as in a link. The filters do not wait for it. */
+async function loadNames(s: AppState) {
+  if (!s.env || !s.meta) return;
+  const iris = [...new Set(Object.entries(s.filters).flatMap(([k, f]) => (Array.isArray(f)
+    ? f.filter((v) => v !== NODATA && !checkLabel(v) && !labelCache.get(k)?.has(key(v))).map(key) : [])))]
+    .filter((v) => ADDRESS.test(v) && !names.has(v)).slice(0, 500);
+  if (!iris.length) return;
+  for (const i of iris) names.set(i, undefined);
+  const { labels } = await api.labels(s.env, iris).catch((e) => { console.warn('Names of filter values', e); return { labels: {} as Record<string, string> }; });
+  if (store.get().env !== s.env) return;
+  for (const i of iris) names.set(i, labels[i] ?? null);
+  render();
+}
 
 const hasNoData = (v: FilterValue | undefined) => Array.isArray(v) && v.includes(NODATA);
 
@@ -508,7 +537,7 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
   // Selected values that the server no longer returns stay visible (with 0).
   for (const sv of selected) if (!values.some((v) => key(v.value) === sv)) {
     const orig = (filt as TermValue[]).find((x) => key(x) === sv)!;
-    values.unshift({ value: orig, label: labelCache.get(fk)?.get(sv), count: waiting || failed ? NaN : 0 });
+    values.unshift({ value: orig, label: nameOf(fk, orig), count: waiting || failed ? NaN : 0 });
   }
   values = values.map((v) => ({ ...v, label: checkLabel(v.value) ?? v.label }));
   const needle = b.filter?.value.trim().toLowerCase() ?? '';
@@ -521,7 +550,7 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
       h('input', { type: 'checkbox', checked: on, 'data-value': key(v.value), onchange: () => toggleTerm(fk, v.value) }),
       h('span', { class: 'lbl' }, checkSwatch(v.value), v.label ?? key(v.value)),
       h('span', { class: 'count' }, Number.isNaN(v.count) ? '' : fmt.format(v.count))));
-  const ul = h('ul', { class: 'terms' }, ...list.map((v) => item(v, selected.has(key(v.value)), key(v.value))));
+  const ul = h('ul', { class: 'terms' }, ...list.map((v) => item(v, selected.has(key(v.value)), withAddress(v.label ?? key(v.value), v.value))));
   // Always below the values, however few of them are listed: it is a gap in the data, not a value.
   const without = noData.get(fk);
   if (noValue || (OFFERS_NODATA.has(fk) && without)) {
@@ -557,9 +586,9 @@ function renderChips() {
   const s = store.get();
   const meta = new Map((s.meta?.facets ?? []).flatMap((f) => [[f.key, f], [filterKey(f), f]] as [string, FacetMeta][]));
   const classLabel = new Map((s.meta?.classes ?? []).map((c) => [c.class, c.label]));
-  const chip = (text: string, title: string, onRemove: () => void, tag?: string | null) =>
+  const chip = (text: string, title: string, onRemove: () => void, tag?: string | null, removes = title) =>
     h('span', { class: `chip${tag ? ' chip-idle' : ''}`, title }, h('span', {}, text), tag ? h('small', { class: 'chip-tag' }, tag) : null,
-      h('button', { class: 'chip-x', 'aria-label': `Remove ${title}`, onclick: onRemove }, '×'));
+      h('button', { class: 'chip-x', 'aria-label': `Remove ${removes}`, onclick: onRemove }, '×'));
   const chips: HTMLElement[] = [];
   if (s.q) chips.push(chip(`“${s.q}”`, 'search text', () => store.set({ q: '' })));
   for (const g of s.graphs) {
@@ -582,8 +611,9 @@ function renderChips() {
     const tag = note && (s.classes.length ? 'not applied' : 'this class only');
     if (Array.isArray(v)) {
       for (const x of v) {
-        const vl = typeof x === 'boolean' ? (x ? 'Yes' : 'No') : x === NODATA ? NODATA_LABEL : checkLabel(x) ?? labelCache.get(k)?.get(key(x)) ?? key(x);
-        chips.push(chip(`${label}: ${vl}`, x === NODATA ? `${label}: ${vl}` : `${label} = ${key(x)}`, () => toggleTerm(k, x), tag));
+        const vl = typeof x === 'boolean' ? (x ? 'Yes' : 'No') : x === NODATA ? NODATA_LABEL : nameOf(k, x) ?? key(x);
+        const text = `${label}: ${vl}`;
+        chips.push(chip(text, vl === key(x) ? text : withAddress(text, x), () => toggleTerm(k, x), tag, text));
       }
     } else {
       const lo = v.min != null ? fmt.format(v.min) : '…', hi = v.max != null ? fmt.format(v.max) : '…';
@@ -624,8 +654,12 @@ export function initFacets() {
   limitView.addEventListener('change', () => store.set({ limitToView: limitView.checked }));
   store.subscribe((s, prev) => {
     limitView.checked = s.limitToView;
-    if (changed(s, prev, 'env')) { data = null; noData.clear(); gap = null; answered.clear(); blocks.clear(); rows.clear(); labelCache.clear(); openClasses.clear(); }
-    if (changed(s, prev, 'meta')) rows.clear(); // class colours, labels and facet lists may differ
+    if (changed(s, prev, 'env')) { data = null; noData.clear(); gap = null; answered.clear(); blocks.clear(); rows.clear(); labelCache.clear(); names.clear(); openClasses.clear(); }
+    if (changed(s, prev, 'meta')) {
+      rows.clear(); // class colours, labels and facet lists may differ
+      for (const [i, name] of names) if (name === null) names.delete(i); // TripleTrail may not have answered yet
+    }
+    if (changed(s, prev, 'meta', 'filters')) void loadNames(s); // before render, which shows that they are loading
     if (changed(s, prev, 'meta', 'classes', 'filters', 'validity', 'graphs', 'q', 'colorBy', 'lens')) render(); // instant feedback, counts follow
     else if (s.view.zoom !== prev.view.zoom || changed(s, prev, 'allZoom')) renderClasses(); // min_zoom hints
     if (changed(s, prev, 'meta', 'classes', 'filters', 'validity', 'graphs', 'q', 'limitToView', 'lens') || (s.limitToView && changed(s, prev, 'bbox'))) loadSoon();

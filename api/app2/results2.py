@@ -1,6 +1,7 @@
 """What the results list says about a feature besides its name (rinf-atlas#297).
 
   POST /api/places   the country and the infrastructure manager of the features of a page of results
+  POST /api/labels   the names of filter values that came with a link, which TripleTrail does not count
 
 TripleTrail's `/tiles/features` gives a feature's name and position only.
 """
@@ -31,3 +32,15 @@ def places(req: PlacesRequest):
     return {"env": req.env, "features": {
         iri: {k: [profile2._value_label(v, names) for v in values.get(iri, {}).get(k, [])] for k in KEYS}
         for iri in req.iris}}
+
+
+class LabelsRequest(BaseModel):
+    env: str
+    iris: list[str] = Field(default_factory=list, max_length=500)
+
+
+@router.post("/api/labels")
+def labels(req: LabelsRequest):
+    m._env(req.env)
+    names = profile2.labels(req.env, set(req.iris))
+    return {"env": req.env, "labels": {i: x.strip() for i, x in names.items() if x.strip()}}
