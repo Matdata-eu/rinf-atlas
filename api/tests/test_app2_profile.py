@@ -185,6 +185,25 @@ def test_a_route_to_the_same_point(client):
     assert _route(client, "A", "A", via=["http://ex/C"]).status_code == 200  # there and back
 
 
+def test_a_route_names_the_points_that_do_not_exist(client):
+    """rinf-atlas#378: an outdated link is not a gap in the network."""
+    def says(a, b, **kw):
+        r = _route(client, a, b, **kw)
+        assert r.status_code == 404, r.text
+        return r.json()["detail"]
+    one = "RINF Atlas has no operational point with the address of the {}. It may have been removed or renamed in RINF."
+    assert says("gone", "A") == one.format("start, http://ex/gone")
+    assert says("A", "gone") == one.format("end, http://ex/gone")
+    assert says("A", "C", via=["http://ex/gone"]) == one.format("via point, http://ex/gone")
+    assert says("A", "C", via=["http://ex/B", "http://ex/gone"]) == one.format("via point 2, http://ex/gone")
+    assert says("gone", "S1") == ("RINF Atlas has no operational points with these addresses: http://ex/gone (start), "
+                                  "http://ex/S1 (end). They may have been removed or renamed in RINF.")
+    assert "http://ex/gone (start), http://ex/gone (end)" in says("gone", "gone")
+    # a point that is not valid today does exist, and so do two points that nothing connects
+    assert "D is not valid yet" in says("A", "D")
+    assert "no connected sections" in says("A", "N4")
+
+
 def test_a_border_is_joined_by_its_code_only(client):
     # N4 has B's code, which is not an EU one; N3's EU code is nobody else's
     r = _route(client, "A", "N4")

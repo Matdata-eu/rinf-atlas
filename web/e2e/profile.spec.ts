@@ -84,6 +84,17 @@ test('a route that does not exist keeps both fields and says what RINF may lack'
   await expect(panel.getByLabel('To operational point')).toHaveValue(to.label);
 });
 
+test('a route to a point that does not exist says which one, and leaves its field empty', async ({ page, errors: _ }) => {
+  const { from } = await sampleRoute(page);
+  const gone = 'http://data.europa.eu/949/operationalPoint/doesnotexist';
+  await openApp(page, `lp=route,${from.iri},${gone}`);
+  const panel = page.locator('#profile');
+  await expect(panel.locator('.profile-summary[aria-live] .error')).toHaveText('RINF Atlas has no operational point with the '
+    + `address of the end, ${gone}. It may have been removed or renamed in RINF.`);
+  await expect(panel.getByLabel('From operational point')).toHaveValue(from.label);
+  await expect(panel.getByLabel('To operational point')).toHaveValue('');
+});
+
 test('a route from a point to itself says so and keeps both fields', async ({ page, errors: _ }) => {
   const { from, to } = await sampleRoute(page);
   // from a link

@@ -161,7 +161,11 @@ running direction for the detail.
 
 `points` has the operational point at the start of the sequence, at both
 sides of each gap, and at the end of every section. A route between
-operational points that no chain of sections connects answers 404.
+operational points that no chain of sections connects answers 404. So does a
+route with a start, end or `via` point that no dataset has: `detail` then says
+which of them, with its address, and nothing about a missing connection. A
+point that exists but is outside `validity` is named with its period instead
+("is not valid yet").
 
 ## Validity
 
