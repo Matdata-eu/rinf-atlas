@@ -337,11 +337,11 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
 
 function renderLegend() {
   const s = store.get();
-  legend.hidden = !s.colorBy;
+  legend.hidden = !s.colorBy || !s.meta; // without the metadata, a link's property has no name and may not exist
   // The same text while the app goes on asking, so that it is said once.
   const said = !s.colorBy ? '' : error ? `${error}${error === NOT_COMPUTED ? ' Atlas tries again by itself for a while.' : ''}` : backText;
   if (failedStatus.textContent !== said) failedStatus.textContent = said; // outside the legend, which is made anew each time
-  if (!s.colorBy) { legend.replaceChildren(); return; }
+  if (!s.colorBy || !s.meta) { legend.replaceChildren(); return; }
   const t = s.theme;
   const title = t?.label ?? colourLabel(s, s.colorBy);
   const ownerLabel = t ? (t.classes.length ? t.classes.map(classLabel).join(', ') : 'Every class') : '';
@@ -513,7 +513,7 @@ function renderControl() {
   const clear = document.getElementById('colorby-clear') as HTMLButtonElement | null;
   if (!btn || !clear) return;
   const f = s.colorBy ? facetFor(s, s.colorBy) : undefined;
-  const label = s.colorBy ? (f?.label ?? s.theme?.label ?? colourLabel(s, s.colorBy)) : 'Class colours';
+  const label = s.colorBy && !s.meta ? 'Loading…' : s.colorBy ? (f?.label ?? s.theme?.label ?? colourLabel(s, s.colorBy)) : 'Class colours';
   const owner = f && f.class !== '*' ? classLabel(f.class) : f ? 'Every class' : '';
   btn.replaceChildren();
   btn.innerHTML = PALETTE_ICON;

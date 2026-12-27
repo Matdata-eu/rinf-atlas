@@ -1,5 +1,7 @@
 import { classBox, expect, openApp, resultCount, test } from './fixtures';
 import type { Page } from '@playwright/test';
+import type { Meta } from '../src/api';
+import { dropUnknown } from '../src/url';
 
 // Links with values that do not exist (docs/urls.md): dropped, and the rest of the link applies.
 
@@ -83,6 +85,82 @@ test('unknown classes are dropped from a link pasted over the current one', asyn
   // Dropped again when the state itself does not change.
   await paste(page, 'env=prod&map=8/49.6/6.1&c=tunnel,nonsense');
   await expect.poll(() => param(page, 'c')).toBe('tunnel');
+  await expectNoneRefused(seen);
+});
+
+test('unknown filters and an unknown colour are dropped from a link, the known ones stay', async ({ page, errors: _ }) => {
+  const seen = requests(page);
+  const asked: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/tiles/')) asked.push(r.url()); });
+  // what the chips and the legend show until the properties are known, which takes a while here
+  await page.route('**/api/meta?*', async (route) => {
+    await new Promise((done) => setTimeout(done, 1000));
+    await route.continue();
+  });
+  await page.addInitScript(() => {
+    const shown: string[] = (window as unknown as { shown: string[] }).shown = [];
+    new MutationObserver(() => shown.push(['#chips', '#legend', '#colorby-btn'].map((q) => document.querySelector(q)?.textContent ?? '').join(' | ')))
+      .observe(document, { childList: true, subtree: true });
+  });
+  await openApp(page, 'c=running-track&col=nope/nada&colh=x&f=nofacet:1;running-track/nada:1..;country:cty:LUX');
+  await expect.poll(() => param(page, 'f')).toBe('country:cty:LUX');
+  expect(['col', 'colh', 'c'].map((k) => param(page, k))).toEqual([null, null, 'running-track']);
+  await expect(page.locator('#chips .chip')).toHaveCount(2);
+  await expect(page.locator('#legend')).toBeHidden();
+  await expect(page.locator('#colorby-btn')).toContainText('Class colours');
+  await expectNoneRefused(seen);
+  expect(asked.filter((u) => /nofacet|nada|nope/.test(u))).toEqual([]);
+  expect(await page.evaluate(() => (window as unknown as { shown: string[] }).shown.filter((t) => /nofacet|nada|nope/.test(t)))).toEqual([]);
+
+  // pasted over it, and with an unknown property of a class that the environment has
+  await paste(page, 'env=prod&c=running-track&col=running-track/nada&f=nofacet:1');
+  await expect.poll(() => [param(page, 'col'), param(page, 'f')]).toEqual([null, null]);
+  await expect(page.locator('#chips .chip')).toHaveCount(1);
+  await expectNoneRefused(seen);
+});
+
+test('unknown properties are dropped after a change of environment too', async ({ page, errors: _ }) => {
+  // a second environment, with the same data but without one property that the first one has
+  await page.route('**/api/envs', async (route) => {
+    const res = await route.fetch();
+    const [prod] = await res.json();
+    await route.fulfill({ response: res, json: [prod, { ...prod, key: 'uat', label: 'UAT', default: false }] });
+  });
+  await page.route('**/api/meta?env=uat', async (route) => {
+    const res = await route.fetch({ url: route.request().url().replace('env=uat', 'env=prod') });
+    const meta = await res.json();
+    await route.fulfill({ response: res, json: { ...meta, facets: meta.facets.filter((f: { key: string }) => f.key !== 'lengthOfSectionOfLine') } });
+  });
+  const hash = 'f=section-of-line/lengthOfSectionOfLine:1..;country:cty:LUX&col=section-of-line/lengthOfSectionOfLine';
+  const own = hash.slice(2, hash.indexOf('&'));
+  await openApp(page, `env=prod&${hash}`);
+  await expect(page.locator('#chips .chip')).toHaveCount(2);
+  expect(param(page, 'f')).toBe(own);
+  await page.locator('#env-select').selectOption('uat');
+  await expect.poll(() => [param(page, 'env'), param(page, 'col'), param(page, 'f')]).toEqual(['uat', null, 'country:cty:LUX']);
+  await paste(page, 'env=prod&f=nofacet:1;country:cty:LUX&col=nope');
+  await expect(page.locator('#env-select')).toHaveValue('prod');
+  await expect.poll(() => [param(page, 'col'), param(page, 'f')]).toEqual([null, 'country:cty:LUX']);
+});
+
+test('every property that the app can filter on or colour by stays in a link', async ({ request }) => {
+  const meta = await (await request.get('/api/meta?env=prod')).json() as Meta;
+  const keys = [...meta.facets.map((f) => (f.class === '*' ? f.key : `${f.class}/${f.key}`)),
+    ...(meta.views ?? []).flatMap((v) => [v.color_by, v.summary_key, ...v.checks.map((c) => c.key), ...v.params])]
+    .filter((k): k is string => !!k);
+  expect(keys.length).toBeGreaterThan(300);
+  const dropped = keys.filter((k) => Object.keys(dropUnknown({ classes: [], allZoom: [], filters: { [k]: [1] }, colorBy: k }, meta)).length);
+  expect(dropped).toEqual([]);
+});
+
+test('a requirement check of a view stays in a link, as a filter and as the colour', async ({ page, errors: _ }) => {
+  const seen = requests(page);
+  const hash = 'env=prod&map=8/49.6/6.1&vw=ertms&f=ertms.etcs:atlas:Meets&col=ertms.etcs';
+  await openApp(page, hash);
+  await expect(page.locator('#legend')).toContainText('ETCS');
+  await expect(page.locator('#chips .chip')).toHaveCount(1);
+  await page.waitForTimeout(300);
+  expect(new URL(page.url()).hash).toBe(`#${hash}`);
   await expectNoneRefused(seen);
 });
 

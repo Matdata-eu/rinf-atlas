@@ -17,7 +17,7 @@ import { maybeOpenTour } from './tour';
 import { setTheme, themePref, type ThemePref } from './theme';
 import { changed, debounce, h, isFilterEmpty, preparing, PREPARING_TEXT, queryState, store, type AppState, type SideTab } from './state';
 import { markTab, tabKeys } from './tabs';
-import { buildHash, currentLink, dropUnknownClasses, fromUrl, parseHash, URL_DEFAULTS, writeUrl } from './url';
+import { buildHash, currentLink, dropUnknown, fromUrl, parseHash, URL_DEFAULTS, writeUrl } from './url';
 
 /** Facet key of the data quality layer's findings (worker/atlas/quality.py FACET). */
 const QA_FACET = 'quality';
@@ -290,7 +290,7 @@ async function loadMeta(env: string) {
   try {
     const meta = await api.meta(env);
     if (store.get().env !== env) return;
-    const fix = dropUnknownClasses(store.get(), meta);
+    const fix = dropUnknown(store.get(), meta);
     // Cleaning a link is no navigation: it must not leave the broken link behind as a history entry.
     if (Object.keys(fix).length) fromUrl(() => store.set({ meta, ...fix }), store.get.bind(store));
     else store.set({ meta });
@@ -360,8 +360,8 @@ async function main() {
     const link = parseHash(location.hash);
     const next = { ...cur, ...URL_DEFAULTS, ...link };
     if (!envs.some((e) => e.key === next.env)) next.env = cur.env;
-    if (next.env !== cur.env) next.meta = null; // loadMeta drops the unknown classes then
-    else if (next.meta) Object.assign(next, dropUnknownClasses(next, next.meta));
+    if (next.env !== cur.env) next.meta = null; // loadMeta drops what is unknown then
+    else if (next.meta) Object.assign(next, dropUnknown(next, next.meta));
     qInput.value = next.q; // also while the user types there: a link wins from text still waiting (setQ)
     fromUrl(() => store.set(next), store.get.bind(store));
     persist(); // also when nothing changed: the address bar may still name what was dropped

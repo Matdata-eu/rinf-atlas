@@ -66,9 +66,15 @@ the link applies. The address bar then shows the link without it.
   view.
 - Classes the environment does not have are left out of `c` and `az`, and so
   are filters in `f` on such a class (`siding-track/gauge`). With no class
-  left, the link opens as if the parameter were absent. This happens once the
-  environment's classes are known (`/api/meta`), before anything is counted,
-  listed or drawn.
+  left, the link opens as if the parameter were absent.
+- Properties the environment does not have are left out of `f`, on their own
+  (`nofacet`) or on a class (`running-track/nofacet`). In `col` such a
+  property gives class colours, and `colh` goes with it. Text and links, such
+  as a track's own name, count as unknown too: Atlas does not filter on them.
+
+Classes and properties are checked once those of the environment are known
+(`/api/meta`), before anything is counted, listed or drawn. A value that a
+known filter does not have (`country:cty:XYZ`) stays, and gives no results.
 
 ## Encoding
 
