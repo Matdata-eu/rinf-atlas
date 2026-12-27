@@ -14,8 +14,13 @@ import { describeOf } from './url';
 
 const panel = document.getElementById('detail') as HTMLElement;
 
+/** Reads out why there are no details. Outside the panel, which is made anew each time. */
+const said = h('p', { class: 'sr-only', role: 'status', id: 'detail-said' });
+panel.after(said);
+
 let feature: Feature | null = null;
 let featureErr: string | null = null;
+let notFound = false;
 // Describe navigation lives in the store (and so in the link): the selected feature, then
 // the IRIs followed from it, and the direction.
 const nav = () => describeOf(store.get());
@@ -85,7 +90,7 @@ function close() { store.set({ selected: null }); }
 async function open(iri: string) {
   ctl?.abort();
   ctl = new AbortController();
-  feature = null; featureErr = null; ahead = [];
+  feature = null; featureErr = null; notFound = false; said.textContent = ''; ahead = [];
   // Describe navigation started from another feature no longer applies.
   queueMicrotask(() => { const d = store.get().describe; if (d && d.for !== store.get().selected) store.set({ describe: null }); });
   setSelectionGeometry(null);
@@ -98,7 +103,9 @@ async function open(iri: string) {
   } catch (e) {
     if (isAbort(e)) return;
     if (zoomWanted?.iri === iri && zoomWanted.fallback) flyTo(...zoomWanted.fallback);
-    featureErr = e instanceof ApiError && e.status === 404 ? 'Not in the index (it may still be described live).' : (e as Error).message;
+    notFound = e instanceof ApiError && e.status === 404;
+    featureErr = notFound ? 'RINF Atlas has no element with this address. It may have been removed or renamed in RINF.' : (e as Error).message;
+    said.textContent = featureErr;
   }
   render();
   if (zoomWanted?.iri === iri) {
@@ -182,7 +189,7 @@ function copyButton(text: string, what: string): HTMLElement {
 
 function zoomButton(): HTMLElement {
   const g = feature?.geometry;
-  const title = g ? 'Zoom to this feature' : feature ? 'This feature has no geometry' : featureErr ? 'Not in the index' : 'Loading…';
+  const title = g ? 'Zoom to this feature' : feature ? 'This feature has no geometry' : notFound ? 'RINF Atlas has no element with this address' : featureErr ? 'The details could not be loaded' : 'Loading…';
   const b = h('button', { class: 'icon-btn zoom-btn', title, 'aria-label': title, disabled: !g, onclick: () => g && fitGeometry(g) });
   b.innerHTML = ZOOM_ICON;
   return b;
@@ -416,7 +423,7 @@ export function initDetail() {
       if (s.selected) open(s.selected);
       else {
         ctl?.abort(); graph?.destroy(); graph = null;
-        panel.hidden = true; panel.replaceChildren();
+        panel.hidden = true; said.textContent = ''; panel.replaceChildren();
         document.body.classList.remove('detail-open');
         setSelectionGeometry(null);
       }

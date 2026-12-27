@@ -295,8 +295,9 @@ async function load() {
   if (spec.mode === 'route' && (routeDraft.from?.iri !== spec.from || routeDraft.to?.iri !== spec.to)) {
     // Opened from a link or with Back: the fields get their names from the route, or one by one when there is none.
     const at = data?.points.flatMap((p) => (p.same_as ? [p, p.same_as] : [p]));
+    // A point without a name stays empty: the message names its address, which the field would cut off.
     const end = async (iri: string) => ({ iri, label: at?.find((p) => p.iri === iri)?.label
-      ?? (await api.feature(s.env, iri).catch(() => null))?.label ?? iri });
+      ?? (await api.feature(s.env, iri).catch(() => null))?.label ?? '' });
     const [from, to] = await Promise.all([end(spec.from), end(spec.to)]);
     if (store.get().profile !== spec) return; // another one was asked for in the meantime
     routeDraft = { from, to };

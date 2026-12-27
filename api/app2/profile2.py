@@ -478,6 +478,25 @@ class ProfileRequest(BaseModel):
     validity: Validity = "today"
 
 
+def _unknown_points(env: str, d: dict, stops: list[str]) -> str | None:
+    """Which of a route's points (start, via points, end) no dataset has, as a sentence; None when all are known."""
+    cls = _class(d, OP_CLASS)
+    if not cls:
+        return None
+    known = {r["x"]["value"] for r in m.select(env, f"SELECT DISTINCT ?x WHERE {{ {_values_block('x', list(dict.fromkeys(stops)))} "
+                                                    f"?x a <{cls['class_iri']}> }}")}
+    vias = len(stops) - 2
+    names = ["start", *(f"via point {i + 1}" if vias > 1 else "via point" for i in range(vias)), "end"]
+    gone = [(n, x) for n, x in zip(names, stops, strict=True) if x not in known]
+    if not gone:
+        return None
+    if len(gone) == 1:
+        return (f"RINF Atlas has no operational point with the address of the {gone[0][0]}, {gone[0][1]}. "
+                "It may have been removed or renamed in RINF.")
+    return ("RINF Atlas has no operational points with these addresses: "
+            + ", ".join(f"{x} ({n})" for n, x in gone) + ". They may have been removed or renamed in RINF.")
+
+
 @router.post("/api/profile")
 def profile(req: ProfileRequest):
     """Sections of a national line, a list of sections, or a route between operational points,
@@ -519,10 +538,13 @@ def profile(req: ProfileRequest):
         missing = [s for s in req.sections if s not in rows]
         mode = "sections"
     elif req.from_ and req.to:
-        steps = pf.route(route_edges(env, d, req.validity), [req.from_, *req.via, req.to], border_joins(env, req.validity))
+        stops = [req.from_, *req.via, req.to]
+        steps = pf.route(route_edges(env, d, req.validity), stops, border_joins(env, req.validity))
+        if not steps and (unknown := _unknown_points(env, d, stops)):  # a point without sections gives no route either
+            raise HTTPException(404, unknown)
         if steps is None:
             out = validity2.outside(env)
-            for op in (req.from_, *req.via, req.to):
+            for op in stops:
                 if not validity2.in_scope(out, op, req.validity) and op in out:
                     raise HTTPException(404, f"no route: {labels(env, {op}).get(op) or m._local(op)} is "
                                              f"{validity2.WORDS[out[op]]}")
