@@ -109,6 +109,43 @@ test('a link that is valid stays as it is', async ({ page, errors: _ }) => {
   expect(new URL(page.url()).hash).toBe(`#${hash}`);
 });
 
+// The forms from before the scheme of docs/urls.md ("Older links"): read as before, and rewritten.
+test('links in the older forms open as before, and the address bar gets the new form', async ({ page, errors: _ }) => {
+  const [line] = await (await page.request.get('/api/lines?env=prod&q=Luxembourg')).json() as { line: string; sections: number }[];
+  const country = 'http://publications.europa.eu/resource/authority/country/LUX';
+  const lux = await (await page.request.get(`/tt/prod/tiles/features?collection=section-of-line&country=${country}&limit=1`)).json();
+  const { iri } = lux.features[0];
+  expect(iri).toMatch(/^http:\/\/data\.europa\.eu\/949\//);
+  const enc = (v: unknown) => encodeURIComponent(typeof v === 'string' ? v : JSON.stringify(v));
+
+  // filters and the line as JSON, whole addresses, lists separated by spaces, a map with fixed decimals
+  await openApp(page, 'env=prod&map=8.00/49.60000/6.10000&c=section-of-line'
+    + `&f=${enc({ country: [country], 'section-of-line/lengthOfSectionOfLine': { min: 0 } })}`
+    + `&ds=${enc('http://data.europa.eu/949/graph/0082')}+${enc('http://data.europa.eu/949/graph/0088')}`
+    + `&sel=${enc(iri)}&col=running-track/maximumPermittedSpeed&colh=bin:0+bin:1`
+    + `&lp=${enc({ mode: 'line', line: line.line })}`);
+  await expect(page.locator('#chips')).toContainText('Country: ');
+  // the filters count: every section of the sample that states a length
+  const wanted = await (await page.request.get(`/tt/prod/tiles/features?collection=section-of-line&country=${country}&lengthOfSectionOfLine.min=0&limit=1`)).json();
+  expect(wanted.total).toBeGreaterThan(0);
+  await expect.poll(() => resultCount(page)).toBe(wanted.total);
+  await expect(page.locator('#detail')).toContainText(iri);
+  await expect(page.locator('#profile .profile-summary')).toContainText(`${line.sections} section`);
+  await expect.poll(() => param(page, 'map')).toBe('8/49.6/6.1');
+  expect(param(page, 'f')).toBe('country:cty:LUX;section-of-line/lengthOfSectionOfLine:0..');
+  expect(param(page, 'ds')).toBe('era:graph/0082,era:graph/0088');
+  expect(param(page, 'sel')).toBe(iri.replace('http://data.europa.eu/949/', 'era:'));
+  expect(param(page, 'colh')).toBe('bin:0,bin:1');
+  expect(param(page, 'lp')).toMatch(/^line,/);
+
+  // the vehicle check was a tab of the side panel
+  await page.goto('about:blank');
+  await openApp(page, 'env=prod&side=vehicle');
+  await expect(page.locator('#vehicle-panel')).toBeVisible();
+  await expect.poll(() => param(page, 'vp')).toBe('1');
+  expect(param(page, 'side')).toBeNull();
+});
+
 // A link that is opened wins from what was still waiting (#330).
 test('a link opened right after typing a search keeps its own search, also after a reload', async ({ page, errors: _ }) => {
   await openApp(page, 'c=tunnel');
