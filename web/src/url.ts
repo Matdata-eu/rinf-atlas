@@ -208,15 +208,24 @@ export function parseHash(hash: string): Partial<AppState> {
   return out;
 }
 
-/** What has to change in a link's state so that it names only classes the environment has: an unknown
- *  one (mistyped, or renamed since) would fail every request. Known only once the metadata is in. */
-export function dropUnknownClasses(s: Pick<AppState, 'classes' | 'filters' | 'allZoom'>, meta: Meta): Partial<AppState> {
-  const known = new Set(meta.classes.map((c) => c.class));
-  const hasClass = (key: string) => !key.includes('/') || known.has(key.slice(0, key.indexOf('/')));
+/** What has to change in a link's state so that it names only classes and properties the environment has.
+ *  An unknown one (mistyped, or renamed since) would fail every request, or stand there as a filter that is
+ *  not applied. Known only once the metadata is in. */
+export function dropUnknown(s: Pick<AppState, 'classes' | 'filters' | 'allZoom' | 'colorBy'>, meta: Meta): Partial<AppState> {
+  const classes = new Set(meta.classes.map((c) => c.class));
+  const shared = new Set(meta.facets.filter((f) => f.class === '*').map((f) => f.key));
+  const own = new Set(meta.facets.map((f) => `${f.class}/${f.key}`));
+  const any = new Set(meta.facets.map((f) => f.key));
+  /** `class/key`, or a plain key: a property of every class, or one of a view, for all classes that have it. */
+  const hasProperty = (key: string) => {
+    const i = key.indexOf('/');
+    return i < 0 ? any.has(key) : classes.has(key.slice(0, i)) && (own.has(key) || shared.has(key.slice(i + 1)));
+  };
   const out: Partial<AppState> = {};
-  if (!s.classes.every((c) => known.has(c))) out.classes = s.classes.filter((c) => known.has(c));
-  if (!s.allZoom.every((c) => known.has(c))) out.allZoom = s.allZoom.filter((c) => known.has(c));
-  if (!Object.keys(s.filters).every(hasClass)) out.filters = Object.fromEntries(Object.entries(s.filters).filter(([k]) => hasClass(k)));
+  if (!s.classes.every((c) => classes.has(c))) out.classes = s.classes.filter((c) => classes.has(c));
+  if (!s.allZoom.every((c) => classes.has(c))) out.allZoom = s.allZoom.filter((c) => classes.has(c));
+  if (!Object.keys(s.filters).every(hasProperty)) out.filters = Object.fromEntries(Object.entries(s.filters).filter(([k]) => hasProperty(k)));
+  if (s.colorBy && !hasProperty(s.colorBy)) Object.assign(out, { colorBy: null, colorHidden: [], theme: null });
   return out;
 }
 

@@ -568,11 +568,12 @@ function renderChips() {
   if (s.validity !== 'today' && s.meta?.validity) {
     chips.push(chip(VALIDITY[s.validity], 'validity', () => store.set({ validity: 'today' })));
   }
-  for (const c of s.classes) {
+  // What a link names has no label before the metadata is in, and may not exist (dropUnknown in url.ts).
+  for (const c of s.meta ? s.classes : []) {
     const cm = s.meta?.classes.find((x) => x.class === c);
     chips.push(chip(cm?.label ?? c, 'class', () => toggleClass(c)));
   }
-  for (const [k, v] of Object.entries(s.filters)) {
+  for (const [k, v] of Object.entries(s.meta ? s.filters : {})) {
     if (isFilterEmpty(v)) continue;
     const fm = meta.get(k);
     const owner = fm && fm.class !== '*' && k.includes('/') ? classLabel.get(fm.class) : undefined;
