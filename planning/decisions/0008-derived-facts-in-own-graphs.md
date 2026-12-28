@@ -21,9 +21,10 @@ exception, and no page that says which to use.
 ## Decision
 
 - A derived fact goes into a graph of its own, never into a provider's graph. The worker can write it
-  again from ERA's data at any time.
-- **`urn:atlas:…`** is for what Atlas says *about* the data. Describe pages in the app and the element
-  details leave these graphs out.
+  again at any time, from ERA's data and, for the managers' names, ERA's organisation code register.
+- **`urn:atlas:…`** is for what Atlas says *about* the data. The element details and the Describe tab
+  leave these graphs out. TripleTrail's own describe pages ("Full describe") show them, so what is in
+  them needs an English label.
 - **`https://rinf-atlas.matdata.eu/graph/…`** is for names that a reader should see everywhere, describe
   included.
 - Write the exceptions, not the rule, when they are the smaller part: `validity` marks what is *not*
@@ -34,8 +35,9 @@ exception, and no page that says which to use.
 
 **The one exception:** a provider's names for what ERA's vocabularies or its organisation code register
 name (a country, a code, an infrastructure manager) are deleted from the local copy, because TripleTrail
-shows one label per IRI, whichever graph it comes from (#239, #286). Only labels go, and never those of a
-provider's own elements.
+shows one label per IRI, whichever graph it comes from (#239, #286). For the infrastructure managers this
+goes for every other graph, ERA's own included, also when the register does not know the code. Only labels
+go, and never those of a provider's own elements.
 
 ## Consequences
 
