@@ -460,6 +460,7 @@ def test_the_full_csv_keeps_a_gradient_profile_and_guards_formulas(env, tracks, 
 def test_both_csv_exports_have_the_same_rule():
     from app.export import _csv_safe
     from atlas.exporter import csv_safe
-    more = ["+(23.150)", "-", "+1.0 (4.5)", "-Bahn_1", "+49 A1", "-1e5", "\r=1", "=(1)", ""]
+    more = ["+(23.150)", "-", "+1.0 (4.5)", "+0.0(1.5); +0.8(2.5)", "-5; 3", "-5; =1+1", "-Bahn_1", "+49 A1", "-1e5", "\r=1", "=(1)", ""]
     assert [_csv_safe(t) for t in [*TEXTS, *more]] == [csv_safe(t) for t in [*TEXTS, *more]]
-    assert [csv_safe(t) for t in more] == ["+(23.150)", "-", "+1.0 (4.5)", "'-Bahn_1", "'+49 A1", "-1e5", "'\r=1", "'=(1)", ""]
+    assert [csv_safe(t) for t in more] == ["+(23.150)", "-", "+1.0 (4.5)", "+0.0(1.5); +0.8(2.5)", "-5; 3", "'-5; =1+1",
+                                          "'-Bahn_1", "'+49 A1", "-1e5", "'\r=1", "'=(1)", ""]

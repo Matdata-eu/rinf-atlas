@@ -148,8 +148,9 @@ def _row(r: dict, cols: list[Column], vals: Values, class_labels: dict[str, str]
 
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 # Digits, signs, points, commas, brackets and spaces hold no function and no cell reference: a
-# gradient profile, "+0.0(15.109),+0.8(16.174)", stays as RINF has it (#388).
-_HARMLESS = re.compile(r"[-+0-9.,()\[\] ]*")
+# gradient profile, "+0.0(15.109),+0.8(16.174)", stays as RINF has it (#388). So do several of
+# them, or of numbers, in one cell, which are joined with "; ".
+_HARMLESS = re.compile(r"[-+0-9.,;()\[\] ]*")
 
 
 def _is_number(v: str) -> bool:
