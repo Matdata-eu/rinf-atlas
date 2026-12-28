@@ -1,4 +1,6 @@
 """Elements that only say there is nothing are no features (atlas.presence, rinf-atlas#276)."""
+import time
+
 import httpx
 from atlas import ingest, presence
 from atlas.shapes import load_shapes
@@ -30,7 +32,12 @@ def _shown(server):  # noqa: F811
     get = lambda path, **q: httpx.get(f"{server}/prod/{path}", params=q, headers={"Accept": "application/json"}).json()  # noqa: E731
     results = get("tiles/features", collection=KEY)
     assert results["total"] == len(results["features"])
-    ogc = [f["id"] for f in get(f"ogc/collections/{KEY}/items")["features"]]
+    # The OGC API works out anew after a write which elements take their track's position.
+    for _ in range(50):
+        ogc = [f["id"] for f in get(f"ogc/collections/{KEY}/items")["features"]]
+        if sorted(ogc) == sorted(f["iri"] for f in results["features"]):
+            break
+        time.sleep(0.1)
     assert sorted(ogc) == sorted(f["iri"] for f in results["features"])
     assert not [c for c in get("ogc/collections")["collections"] if "HABD" in c["id"]]
     return sorted(ogc)
