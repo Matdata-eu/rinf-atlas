@@ -338,11 +338,19 @@ async function main() {
   initTheme();
 
   let envs: Env[] = [];
-  try { envs = await api.envs(); } catch (e) { showMsg(`API unavailable: ${(e as Error).message}`, 10000); }
+  try {
+    envs = await api.envs();
+    if (!envs.length) showMsg('The API lists no environments: check ATLAS_ENVS in .env (prod, uat).', 15000);
+    // An api of another version than the web app: nothing on the page can work.
+    const bare = envs.find((e) => !e.tripletrail);
+    if (bare) {
+      envs = [];
+      showMsg(`The API names no TripleTrail address for ${bare.label}: run the web app and the API in the same version.`, 15000);
+    }
+  } catch (e) { showMsg(`API unavailable: ${(e as Error).message}`, 10000); }
   const env = envs.find((e) => e.key === fromHash.env) ?? envs.find((e) => e.default) ?? envs[0];
   initTopBar(envs);
   renderStatus();
-  if (!envs.length) showMsg('The API lists no environments: check ATLAS_ENVS in .env (prod, uat).', 15000);
 
   const persist = debounce(() => writeUrl(store.get()), 150);
   store.subscribe((s, prev) => {

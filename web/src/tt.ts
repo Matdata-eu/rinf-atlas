@@ -1,7 +1,6 @@
 // RINF Atlas 2.0: the map, facets, search and colour legend straight from TripleTrail's map API
-// (docs/tripletrail-migration.md). api.ts sends an environment here when /api/envs names its
-// TripleTrail base (`tripletrail`); the answers keep the shapes of the 1.x API, so the rest of
-// the app does not know which backend it talks to.
+// (docs/tripletrail-migration.md). /api/envs names the TripleTrail base of each environment
+// (`tripletrail`), and the answers have the shapes of api.ts.
 //
 // Query state -> TripleTrail parameters:
 //   classes            collection=…, repeated (every class when none is selected)
@@ -35,11 +34,9 @@ const VALIDITY_IRI = { not_yet: 'https://rinf-atlas.matdata.eu/ns#NotValidYet', 
 const bases = new Map<string, string>();
 const metas = new Map<string, Meta>();
 
-export function setBase(env: string, base: string | null | undefined) {
-  if (base) bases.set(env, new URL(base, location.href).href.replace(/\/$/, ''));
-  else bases.delete(env);
+export function setBase(env: string, base: string) {
+  bases.set(env, new URL(base, location.href).href.replace(/\/$/, ''));
 }
-export const isTT = (env: string) => bases.has(env);
 export function setMeta(env: string, m: Meta) { metas.set(env, m); }
 
 class TTError extends Error {

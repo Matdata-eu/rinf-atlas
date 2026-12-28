@@ -86,12 +86,12 @@ function setFilterAll(logical: string, f: ExpressionSpecification) {
   for (const id of ids(logical)) map.setFilter(id, forLayer(id, f) as ExpressionSpecification);
 }
 
-/** (Re)makes the per-class copies for the environment's classes; none for a 1.x environment. */
+/** (Re)makes the per-class copies for the environment's classes (none before its meta is in). */
 function rebuildClones(s: AppState = store.get()) {
   if (!map || !loaded) return;
   for (const id of Object.values(clones).flat()) if (map.getLayer(id)) map.removeLayer(id);
   clones = {};
-  const cls = s.env && api.isTripleTrail(s.env) ? [...(s.meta?.classes ?? [])] : [];
+  const cls = s.env ? s.meta?.classes ?? [] : [];
   if (!cls.length) return;
   // Lowest draw order first: later layers are drawn on top.
   const order = cls.map((c, i) => ({ c: c.class, rank: drawOrder(c, i) })).sort((a, b) => a.rank - b.rank).map((x) => x.c);
@@ -455,10 +455,9 @@ function wireInteraction(container: HTMLElement) {
     const pad = 5;
     const layers = [...DATA_LAYERS.flatMap(ids), ...overlayLayers.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none')];
     const fs = map.queryRenderedFeatures([[x - pad, y - pad], [x + pad, y + pad]], { layers });
-    // TripleTrail tiles: the class is the source layer and the colour value is `value`.
+    // The class is the source layer and the colour value is `value`.
     // Generalised low-zoom tiles carry a number in place of the IRI: the id /tiles/iris resolves.
     for (const f of fs) {
-      if (!classOfLayer(f.layer.id) && (f.properties.class != null || !f.sourceLayer || f.sourceLayer === 'features')) continue;
       const { iri, ...p } = f.properties;
       f.properties = { ...p, class: f.sourceLayer, ...(typeof iri === 'number' ? { id: iri } : iri != null ? { iri } : {}),
         ...(p.value != null ? { v: p.value } : {}) };
@@ -479,13 +478,13 @@ function wireInteraction(container: HTMLElement) {
       return true;
     });
   };
-  /** TripleTrail's tiles carry no labels: look them up by IRI in a box around the pointer,
-   *  as 1.x's tiles had them. Low-zoom tiles carry numbers, not IRIs: those stay unlabelled. */
+  /** TripleTrail's tiles carry no labels: look them up by IRI in a box around the pointer.
+   *  Low-zoom tiles carry numbers, not IRIs: those stay unlabelled. */
   const labels = new Map<string, string>();
   let labelsEnv = '';
   const withLabels = async (fs: MapGeoJSONFeature[], pt: maplibregl.Point, signal?: AbortSignal) => {
     const env = store.get().env;
-    if (!env || !api.isTripleTrail(env)) return fs;
+    if (!env) return fs;
     const { validity } = store.get(); // says whether the names carry their period
     if (labelsEnv !== `${env}|${validity}`) { labels.clear(); labelsEnv = `${env}|${validity}`; }
     const missing = fs.filter((f) => f.properties.iri && f.properties.label == null && !labels.has(String(f.properties.iri)));
@@ -541,7 +540,7 @@ function wireInteraction(container: HTMLElement) {
   const unthin = async (fs: MapGeoJSONFeature[], pt: maplibregl.Point, signal: AbortSignal): Promise<MapGeoJSONFeature[]> => {
     const thin = fs.filter(isThinned);
     const env = store.get().env;
-    if (!thin.length || !env || !api.isTripleTrail(env)) return fs;
+    if (!thin.length || !env) return fs;
     const byClass = new Map(thin.map((f) => [String(f.properties.class), f]));
     const pad = 5; // as pickFeatures
     const sw = map.unproject([pt.x - pad, pt.y + pad]);

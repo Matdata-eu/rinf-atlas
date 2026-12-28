@@ -25,6 +25,18 @@ test('the environment names its TripleTrail map API', async ({ page }) => {
   expect(envs[0].tripletrail).toBe(TT);
 });
 
+test('an api that names no TripleTrail address gives one clear message', async ({ page, errors: _ }) => {
+  await page.route('**/api/envs', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: (await res.json()).map((e: object) => ({ ...e, tripletrail: null })) });
+  });
+  const asked: string[] = [];
+  page.on('request', (r) => { if (/\/tiles\/|undefined/.test(new URL(r.url()).pathname)) asked.push(r.url()); });
+  await page.goto('/');
+  await expect(page.getByText(/^The API names no TripleTrail address for .+: run the web app and the API in the same version\.$/)).toBeVisible();
+  expect(asked).toEqual([]);
+});
+
 test('loads every class with its count, and the results are TripleTrail’s', async ({ page, errors: _ }) => {
   // the API counts every element; the app shows what is valid today unless asked (validity.spec.ts)
   await openApp(page, 'val=all');
