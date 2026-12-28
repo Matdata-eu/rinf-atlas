@@ -351,3 +351,46 @@ def test_the_file_of_a_quick_export_has_unique_headers(env, fmt, view):
     for rows in quick(env, fmt, view).values():
         assert len(rows) > 1 and len(rows[0]) == len(set(rows[0]))
         assert not any("KiloM" in h or "MilliM" in h for h in rows[0])
+
+
+# As RINF has it -> as both CSV exports write it (#388)
+TEXTS = {"+0.0(15.109),+0.8(16.174)": "+0.0(15.109),+0.8(16.174)", "-5": "-5", "=1+1": "'=1+1", "@SUM(A1)": "'@SUM(A1)",
+         "+cmd|x": "'+cmd|x", "\t=1": "'\t=1", "a=1": "a=1"}
+
+
+@pytest.fixture
+def tracks(env):
+    """A track per text, with it as its gradient profile."""
+    base = env[2].tripletrail_url
+    data = " ".join(f'<http://ex/T{i}> a era:RunningTrack ; era:gradientProfile {json.dumps(t)} .' for i, t in enumerate(TEXTS))
+    _update(base, "prod", f"PREFIX era: <{ERA}> INSERT DATA {{ GRAPH <{G}> {{ {data} }} }}")
+    yield {f"http://ex/T{i}": t for i, t in enumerate(TEXTS.values())}
+    _update(base, "prod", f"PREFIX era: <{ERA}> DELETE WHERE {{ GRAPH <{G}> {{ ?t a era:RunningTrack ; era:gradientProfile ?v }} }}")
+
+
+def _table(body: bytes) -> list[list[str]]:
+    return list(csv.reader(io.StringIO(body.decode("utf-8-sig"), newline="")))
+
+
+def test_the_quick_csv_keeps_a_gradient_profile_and_guards_formulas(env, tracks):
+    r = env[0].get("/api/export", params={"state": _state(classes=["running-track"]), "format": "csv"})
+    head, *rows = _table(r.content)
+    assert {x[0]: x[head.index("Gradient profile")] for x in rows} == tracks
+
+
+@pytest.mark.parametrize("shape", ["wide", "long"])
+def test_the_full_csv_keeps_a_gradient_profile_and_guards_formulas(env, tracks, shape):
+    r = env[0].post("/api/exports", json={"state": {"env": "prod", "classes": ["running-track"]}, "format": "csv", "shape": shape})
+    head, *rows = _table(finished(env, r.json())[1])
+    if shape == "long":
+        rows = [x for x in rows if x[head.index("Property path")] == "gradientProfile"]
+    col = head.index("Value" if shape == "long" else "Gradient profile")
+    assert {x[0]: x[col] for x in rows} == tracks
+
+
+def test_both_csv_exports_have_the_same_rule():
+    from app.export import _csv_safe
+    from atlas.exporter import csv_safe
+    more = ["+(23.150)", "-", "+1.0 (4.5)", "-Bahn_1", "+49 A1", "-1e5", "\r=1", "=(1)", ""]
+    assert [_csv_safe(t) for t in [*TEXTS, *more]] == [csv_safe(t) for t in [*TEXTS, *more]]
+    assert [csv_safe(t) for t in more] == ["+(23.150)", "-", "+1.0 (4.5)", "'-Bahn_1", "'+49 A1", "-1e5", "'\r=1", "'=(1)", ""]

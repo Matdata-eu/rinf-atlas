@@ -20,6 +20,12 @@ its view, `Electrified (Electrification)`, and a facet of a single class the nam
 of that class, `European transport corridor (Running track)`. A column keeps its
 name whatever classes or view are exported.
 
+**Texts that start like a formula.** In CSV files, quick and full, a text that
+starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets an apostrophe in
+front, so that a spreadsheet does not run it. Numbers and texts of only digits,
+signs, points, commas, brackets and spaces, such as a gradient profile
+(`+0.0(15.109),+0.8(16.174)`), are written as RINF has them.
+
 The full export answers the request for "more advanced exporting": the former
 Turtle export fetched one hop live from ERA and stopped at 20,000 elements,
 and the tables only held the facets.

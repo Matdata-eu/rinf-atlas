@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import re
 import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -146,17 +147,26 @@ def _row(r: dict, cols: list[Column], vals: Values, class_labels: dict[str, str]
 
 
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+# Digits, signs, points, commas, brackets and spaces hold no function and no cell reference: a
+# gradient profile, "+0.0(15.109),+0.8(16.174)", stays as RINF has it (#388).
+_HARMLESS = re.compile(r"[-+0-9.,()\[\] ]*")
+
+
+def _is_number(v: str) -> bool:
+    try:
+        float(v)
+    except ValueError:
+        return False
+    return True
 
 
 def _csv_safe(v):
-    """Neutralise text a spreadsheet would run as a formula (CSV injection)."""
+    """Neutralise text a spreadsheet would run as a formula (CSV injection). The full export has the
+    same rule: `csv_safe` in worker/atlas/exporter.py."""
     if v is None:
         return ""
-    if isinstance(v, str) and v.startswith(_FORMULA_START):
-        try:
-            float(v)
-        except ValueError:
-            return "'" + v
+    if isinstance(v, str) and v.startswith(_FORMULA_START) and not _is_number(v) and not _HARMLESS.fullmatch(v):
+        return "'" + v
     return v
 
 
