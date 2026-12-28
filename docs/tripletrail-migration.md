@@ -297,7 +297,7 @@ one of two forms:
      small SQLite file next to the export;
    - tables and GIS files take TripleTrail's geometry from the OGC API items of each class, so
      derived geometry (a tunnel on its section) comes too. The whole class was paged, because
-     pages with a `bbox` had no stable order (tripletrail#592); since 2.7 a small selection
+     pages with a `bbox` had no stable order (tripletrail#592); since 2.6 a small selection
      reads only its box;
    - every element is resolved over SPARQL with 1.x's resolver, each provider graph as the
      default graph (`default-graph-uri`);
@@ -355,7 +355,7 @@ one of two forms:
    each, with a temporary report of 12 to 13 GB on disk.
 
    Gaps that can stay after the switch: no count of the features with several values in the
-   legend, and exports paged whole classes until 2.7 (tripletrail#592). The halo, "mixed" (#589), the
+   legend, and exports paged whole classes until 2.6 (tripletrail#592). The halo, "mixed" (#589), the
    legend's class counts (#590), the scorecard's kilometres (#591) and the path prefix (#588)
    came with 0.3.1.
 
