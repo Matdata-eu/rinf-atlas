@@ -356,7 +356,7 @@ const SOME_DASH = [1.2, 1.4];
  *  list with each tile it parsed: seconds of a busy page on all of PROD, and generalised tiles
  *  were not coloured at all.) */
 function ensureLayers(m: maplibregl.Map) {
-  if (m.getSource(SRC)) return;
+  if (!rules || m.getSource(SRC)) return; // the rules name the class of the sections
   const vis = saved.show ? 'visible' : 'none';
   const sl = sectionClass();
   const st = statusExpr(baseCode);
@@ -442,6 +442,7 @@ function applyResult(r: CompatResponse | null) {
   if (r?.version && r.version !== tilesVersion) { tilesVersion = r.version; updateSource(); }
   if (!mapRef) return;
   ensureLayers(mapRef);
+  if (!mapRef.getSource(SRC)) return;
   // the most common status is the layers' default; the other sections get a feature state
   const counts = { green: 0, yellow: 0, orange: 0, red: 0 };
   for (const c of statusById.values()) counts[c]++;
