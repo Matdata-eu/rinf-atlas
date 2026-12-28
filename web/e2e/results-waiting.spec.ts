@@ -72,10 +72,20 @@ test('while TripleTrail prepares its indexes a new search says so', async ({ pag
 
 test('a quick answer changes the list at once, without a sign of waiting', async ({ page, errors: _ }) => {
   await openApp(page, 'env=prod&side=results');
-  // answered from the test, so that a slow machine is no slow answer
+  // Answered from the test after 200 ms on the page's clock, which only the test moves: a slow
+  // machine is no slow answer.
+  let asked = false;
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
   const body = await (await page.request.get(`/tt/prod/tiles/features?collection=operational-point&q=${SLOW}&limit=50`)).text();
   await page.route((u) => u.pathname.endsWith('/tiles/features') && u.searchParams.get('q') === SLOW,
-    (route) => route.fulfill({ contentType: 'application/json', body }));
+    async (route) => {
+      asked ||= route.request().url().includes('limit=50'); // the list, not the extent for the map
+      await held;
+      await route.fulfill({ contentType: 'application/json', body });
+    });
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
   await page.evaluate(() => {
     const w = window as unknown as { signs: string[] };
     w.signs = [];
@@ -84,8 +94,14 @@ test('a quick answer changes the list at once, without a sign of waiting', async
       .observe(pane, { subtree: true, attributes: true, attributeFilter: ['aria-busy', 'disabled'] });
   });
   await page.locator('#q').fill(SLOW);
+  await expect(async () => {
+    if (!asked) await page.clock.runFor(50); // the search waits for the end of the typing
+    expect(asked).toBe(true);
+  }).toPass({ intervals: [100] });
+  await page.clock.runFor(200);
+  answer();
   await expect(page.locator('#results .result').first()).toContainText(SLOW);
-  await page.waitForTimeout(500);
+  await page.clock.runFor(1000);
   expect(await page.evaluate(() => (window as unknown as { signs: string[] }).signs)).toEqual([]);
 });
 
