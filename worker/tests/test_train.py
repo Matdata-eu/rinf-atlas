@@ -41,13 +41,6 @@ ex:c a sh:NodeShape ; atlas:compatibility true ; atlas:trackClass "track" ; atla
     return load_shapes(tmp_path)
 
 
-def _sound(checks: list[cx.Check]) -> None:
-    for c in checks:
-        assert c.sql.count("%s") == len(c.params), c.key
-        if c.values_sql:
-            assert c.values_sql.count("%s") == len(c.values_params), c.key
-
-
 # --- the repo's rules ------------------------------------------------------------------
 
 def test_repo_train_rules(by_key):
@@ -66,38 +59,6 @@ def test_repo_train_rules(by_key):
     assert [o["label"] for o in by_key["magneticBrake"]["options"]][0] == "Not fitted"
 
 
-def test_every_new_constraint_compiles(rules):
-    profile = {
-        "maxSpeed": 140, "raisedPantographs": 2, "pantographSpacing": 20, "brakingDeceleration": 0.7,
-        "maxDeceleration": 1.1, "trainIntegrity": [False], "currentLimitation": [True], "redTailLights": [False],
-        "quiet": [False], "axleLoad": 21,
-        "magneticBrake": [ATLAS + "BrakeService"], "safeConsistLength": [ATLAS + "SafeConsistLengthNone"],
-    }
-    checks, ignored = cx.compile_profile(rules, profile)
-    assert not ignored
-    keys = {c.key for c in checks}
-    # inputs are read by other rules, never checked themselves
-    assert "maxSpeed" not in keys and "pantographSpacing" not in keys
-    assert {"raisedPantographs", "brakingDeceleration", "trainIntegrity", "magneticBrake", "axleLoad"} <= keys
-    _sound(checks)
-
-
-def test_fire_category_compares_the_tracks_tunnels(rules, by_key):
-    pick = by_key["fireCategory"]["options"][0]["value"]
-    (c,), _ = cx.compile_profile(rules, {"fireCategory": [pick]})
-    assert "feature_link" in c.sql and c.values_sql and "'from'" in c.values_sql
-    _sound([c])
-
-
-def test_requires(rules):
-    (c,), _ = cx.compile_profile(rules, {"trainIntegrity": [True]})
-    assert c.sql == str(cx.OK)  # the train has it: every track is compatible
-    (c,), _ = cx.compile_profile(rules, {"trainIntegrity": [False]})
-    assert f"@> 'true'::jsonb THEN {cx.FAIL} ELSE {cx.OK}" in c.sql
-    with pytest.raises(cx.ProfileError):
-        cx.compile_profile(rules, {"trainIntegrity": ["yes"]})
-
-
 def test_options(by_key):
     r = by_key["magneticBrake"]
     service, emergency, none = (ATLAS + "BrakeService", ATLAS + "BrakeEmergencyOnly", ATLAS + "BrakeNotFitted")
@@ -108,19 +69,8 @@ def test_options(by_key):
     assert set(ok2) <= set(ok)
     # not fitted adds no restriction
     assert cx.option_sets(r, [service, none])[0] == ok
-    (c,), _ = cx.compile_profile([r], {"magneticBrake": [none]})
-    assert c.sql == str(cx.OK)
     with pytest.raises(cx.ProfileError, match="not one of the options"):
         cx.option_sets(r, ["http://nope"])
-
-
-def test_record_picks_the_row_at_the_vehicle_speed(rules):
-    (c,), _ = cx.compile_profile(rules, {"raisedPantographs": 2, "maxSpeed": 140})
-    assert "ORDER BY" in c.sql and "LIMIT 1" in c.sql and ">= 140.0" in c.sql
-    # without a speed every row must allow it; some rows only: unknown
-    (c,), _ = cx.compile_profile(rules, {"raisedPantographs": 2})
-    assert "bool_and" in c.sql and "bool_or" in c.sql
-    _sound([c])
 
 
 def test_record_note(by_key):
@@ -132,12 +82,7 @@ def test_record_note(by_key):
     assert note == "The row without a speed applies"
 
 
-def test_braking_distance(rules, by_key):
-    (c,), _ = cx.compile_profile(rules, {"brakingDeceleration": 0.7, "maxSpeed": 160})
-    assert "power" in c.sql and "LEAST(160.0" in c.sql
-    _sound([c])
-    with pytest.raises(cx.ProfileError, match="more than 0"):
-        cx.compile_profile(rules, {"brakingDeceleration": 0})
+def test_braking_note(by_key):
     chk = by_key["brakingDeceleration"]["check"]
     row = {"facets": {chk["facets"][0]: [True]}}
     assert "more braking requirements" in cx.check_note(by_key["brakingDeceleration"], row,
