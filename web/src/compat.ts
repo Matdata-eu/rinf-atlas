@@ -23,7 +23,7 @@ import { eratvSection } from './eratv';
 import * as TE from './train-editor';
 
 const SRC = 'compat';
-/** TripleTrail only: the same tiles again, for their generalised features (see ensureLayers). */
+/** The same tiles again, for their generalised features (see ensureLayers). */
 const SRC_LOW = 'compat-low';
 const LAYERS = ['compat-casing', 'compat-line', 'compat-some', 'compat-low-casing', 'compat-low-line', 'compat-low-some', 'compat-op'];
 /** Operational points coloured from their own tracks (rinf-atlas#202), from TripleTrail's tiles of the class. */
@@ -317,13 +317,6 @@ function sourceTiles(): string {
   return tilesVersion ? `${url}&v=${encodeURIComponent(tilesVersion)}` : url;
 }
 
-/** TripleTrail tiles have a layer per collection; sections are coloured by feature state, by
- *  their IRI or their number (ensureLayers), as 1.x's by numeric id. (A match expression over
- *  every IRI made MapLibre copy the whole list with each tile it parsed: seconds of a busy page
- *  on all of PROD, and generalised tiles were not coloured at all.) */
-const onTT = () => api.isTripleTrail(store.get().env);
-const sourceLayer = () => (onTT() ? sectionClass() : 'features');
-
 const utf8 = new TextEncoder();
 /** The number generalised low-zoom TripleTrail tiles carry in place of an IRI: the low 40 bits of
  *  its 64-bit FNV-1a hash (as TripleTrail computes it), in four 16-bit limbs (no BigInt: 5 times
@@ -358,33 +351,26 @@ const casingOpacity = (st: ExpressionSpecification) => ['case', ['>=', st, 0], 0
 const someColour = lineColour(['coalesce', ['feature-state', 'w'], -1] as ExpressionSpecification);
 const SOME_DASH = [1.2, 1.4];
 
+/** TripleTrail's tiles have a layer per collection; sections are coloured by feature state, by
+ *  their IRI or their number. (A match expression over every IRI made MapLibre copy the whole
+ *  list with each tile it parsed: seconds of a busy page on all of PROD, and generalised tiles
+ *  were not coloured at all.) */
 function ensureLayers(m: maplibregl.Map) {
-  if (m.getSource(SRC)) {
-    // another kind of tiles (environment switched between a 1.x and a TripleTrail api): start again
-    const layer = m.getLayer('compat-line') as { sourceLayer?: string } | undefined;
-    if (!layer || layer.sourceLayer === sourceLayer()) return;
-    for (const id of LAYERS) if (m.getLayer(id)) m.removeLayer(id);
-    for (const id of [SRC, SRC_LOW, SRC_OP]) if (m.getSource(id)) m.removeSource(id);
-  }
+  if (m.getSource(SRC)) return;
   const vis = saved.show ? 'visible' : 'none';
-  const sl = sourceLayer();
+  const sl = sectionClass();
   const st = statusExpr(baseCode);
   const layout = { 'line-cap': 'round', 'line-join': 'round', visibility: vis } as const;
   const casing = { 'line-color': '#101828', 'line-opacity': casingOpacity(st),
     'line-width': ['interpolate', ['linear'], ['zoom'], 4, 3.6, 10, 6, 15, 10] as ExpressionSpecification };
   const line = { 'line-color': lineColour(st), 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 2.2, 10, 4, 15, 7] as ExpressionSpecification };
-  const add = (src: string, prefix: string, filter?: FilterSpecification) => {
-    m.addLayer({ id: `${prefix}-casing`, type: 'line', source: src, 'source-layer': sl, layout, paint: casing, ...(filter ? { filter } : {}) }, OVERLAY_BEFORE);
-    m.addLayer({ id: `${prefix}-line`, type: 'line', source: src, 'source-layer': sl, layout, paint: line, ...(filter ? { filter } : {}) }, OVERLAY_BEFORE);
+  const add = (src: string, prefix: string, filter: FilterSpecification) => {
+    m.addLayer({ id: `${prefix}-casing`, type: 'line', source: src, 'source-layer': sl, layout, paint: casing, filter }, OVERLAY_BEFORE);
+    m.addLayer({ id: `${prefix}-line`, type: 'line', source: src, 'source-layer': sl, layout, paint: line, filter }, OVERLAY_BEFORE);
     m.addLayer({ id: `${prefix}-some`, type: 'line', source: src, 'source-layer': sl, layout: { ...layout, 'line-cap': 'butt' },
-      paint: { ...line, 'line-color': someColour, 'line-dasharray': SOME_DASH }, ...(filter ? { filter } : {}) }, OVERLAY_BEFORE);
+      paint: { ...line, 'line-color': someColour, 'line-dasharray': SOME_DASH }, filter }, OVERLAY_BEFORE);
     addPickableLayer(`${prefix}-line`);
   };
-  if (!onTT()) {
-    m.addSource(SRC, { type: 'vector', tiles: [sourceTiles()], minzoom: 0, maxzoom: 14 });
-    add(SRC, 'compat');
-    return;
-  }
   // A TripleTrail tile has a section's IRI in its `iri` property, or, where the tile is
   // generalised (low zoom, dense areas), only its number as the feature id. One source promotes
   // the IRI to the feature id; MapLibre then drops the numbers, so a second source over the same
@@ -476,25 +462,20 @@ function applyResult(r: CompatResponse | null) {
   opCtl?.abort();
   if (mapRef.getSource(SRC_OP)) mapRef.removeFeatureState({ source: SRC_OP, sourceLayer: OP_CLASS });
   if (r) loadPointsSoon();
-  const sl = sourceLayer();
+  const sl = sectionClass();
   mapRef.removeFeatureState({ source: SRC, sourceLayer: sl });
   if (mapRef.getSource(SRC_LOW)) mapRef.removeFeatureState({ source: SRC_LOW, sourceLayer: sl });
   statusByNumber.clear();
   for (const [id, c] of statusById) {
     const w = worstById.get(id);
     const state = { ...(c === base ? {} : { s: CODE[c] }), ...(w ? { w: CODE[w] } : {}) };
-    if (onTT()) {
-      // the tooltip finds a low-zoom section by its number; two with the same number keep the first colour
-      const n = featureNumber(id);
-      const first = !statusByNumber.has(n);
-      if (first) statusByNumber.set(n, c);
-      if (c === base && !w) continue;
-      mapRef.setFeatureState({ source: SRC, sourceLayer: sl, id }, state);
-      if (first) mapRef.setFeatureState({ source: SRC_LOW, sourceLayer: sl, id: n }, state);
-      continue;
-    }
-    const n = Number(id);
-    if ((c !== base || w) && Number.isFinite(n)) mapRef.setFeatureState({ source: SRC, sourceLayer: sl, id: n }, state);
+    // the tooltip finds a low-zoom section by its number; two with the same number keep the first colour
+    const n = featureNumber(id);
+    const first = !statusByNumber.has(n);
+    if (first) statusByNumber.set(n, c);
+    if (c === base && !w) continue;
+    mapRef.setFeatureState({ source: SRC, sourceLayer: sl, id }, state);
+    if (first) mapRef.setFeatureState({ source: SRC_LOW, sourceLayer: sl, id: n }, state);
   }
 }
 

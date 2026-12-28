@@ -5,8 +5,8 @@ export interface Env {
   key: string; label: string; sparql: string; default: boolean;
   /** "Full describe" link template with {iri} and {env} placeholders; null = no link. */
   describe_url?: string | null;
-  /** 2.0: TripleTrail's map API for this environment (tt.ts answers facets, search, tiles and the legend). */
-  tripletrail?: string | null;
+  /** TripleTrail's map API for this environment (tt.ts: facets, search, tiles and the legend). */
+  tripletrail: string;
   /** RINF Routing's base URL, for "Open in RINF Routing" from the vehicle check (#211); null = no link. */
   routing_url?: string | null;
 }
@@ -645,8 +645,6 @@ export const api = {
   /** Low-zoom tiles carry only a numeric id (per class on TripleTrail); this resolves it. */
   featureById: (env: string, id: number | string, signal?: AbortSignal, cls?: string) =>
     request<Feature>(`/feature?${qs({ env, id: String(id), ...(cls ? { class: cls } : {}) })}`, { signal }),
-  /** The map's tiles come from TripleTrail: a layer per class, colour values in `value`. */
-  isTripleTrail: (env: string) => tt.isTT(env),
   describe: (env: string, iri: string, direction: 'out' | 'in', signal?: AbortSignal) =>
     request<DescribeResponse>(`/describe?${qs({ env, iri, direction })}`, { signal }),
   datasets: (env: string) => request<Dataset[]>(`/datasets?${qs({ env })}`),
@@ -725,7 +723,6 @@ export interface EratvType {
   coverage: number | null; ttl: string; fetchedAt: string; url: string; source?: 'eratv' | 'import' | 'upload';
 }
 export interface EratvRequest {
-  /** A number on 1.x, a string on 2.0. */
   id: number | string | null; typeId: string | null; status: 'queued' | 'running' | 'done' | 'failed';
   reason: string | null; message: string | null;
 }
