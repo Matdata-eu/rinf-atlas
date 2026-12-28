@@ -210,6 +210,21 @@ def test_geojson_derived_geometry(env):
     assert f["properties"]["label"] == "Tunnel"
 
 
+def test_the_box_of_a_selection_has_its_geometry(env, monkeypatch):
+    """rinf-atlas#393: a small part of a class is read in its box, here of a class of two."""
+    from atlas import exporter2
+    monkeypatch.setattr(exporter2, "OGC_PAGE", 1)
+    monkeypatch.setattr(exporter2, "BOX_PAGE_COST", 1)
+    asked = []
+    get = exporter2.Job2._get
+    monkeypatch.setattr(exporter2.Job2, "_get", lambda self, path, params: asked.append((path, dict(params))) or get(self, path, params))
+    j, body = finished(env, queue(env[0], "geojson", classes=["operational-point"], q="Beta"))
+    assert [(f["id"], f["geometry"]) for f in json.loads(body)["features"]] == [
+        ("http://ex/OP2", {"type": "Point", "coordinates": [6.2, 49.7]})]
+    pages = [p for path, p in asked if path.startswith("ogc/")]
+    assert len(pages) == 1 and "bbox" in pages[0] and j["warning"] is None
+
+
 def test_gpkg_layers(env, tmp_path):
     import sqlite3
     _, body = finished(env, queue(env[0], "gpkg", classes=["operational-point", "section-of-line"]))
