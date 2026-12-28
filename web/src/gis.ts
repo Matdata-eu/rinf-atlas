@@ -24,7 +24,7 @@ function urlRow(label: string, url: string, hint: string, autoCopy = false) {
 export function openGis() {
   const s = store.get();
   if (!s.env) return;
-  const st = queryState(s, false);
+  const st = queryState(s);
   st.filters = Object.fromEntries(Object.entries(st.filters).filter(([, v]) => !isFilterEmpty(v)));
   if (!dlg) {
     dlg = h('dialog', { class: 'datasets-dialog about-dialog gis-dialog', 'aria-label': 'Open in GIS' });
@@ -46,18 +46,19 @@ export function openGis() {
 function fillTT(st: QueryState, g: Awaited<ReturnType<typeof api.ttGis>>) {
   const filtered = Object.keys(st.filters).length > 0 || !!st.q || !!st.graphs?.length
     || (st.validity !== 'all' && !!store.get().meta?.validity);
+  const kept = [filtered && (g.items ? 'its filters' : 'the filters'), st.bbox && 'the map view'].filter(Boolean).join(' and ');
   const rows: HTMLElement[] = [
     h('p', {}, 'Load Atlas layers straight into QGIS, ArcGIS Pro or GDAL. ',
-      g.items && filtered ? 'The GeoJSON link of the class keeps its filters; the OGC API connection has every class unfiltered.'
-        : filtered ? 'Select one class to get its GeoJSON with the filters; the OGC API connection has every class unfiltered.'
-        : 'Nothing is filtered, so this is the whole index.'),
+      !kept ? 'Nothing is filtered, so this is the whole index.'
+        : `${g.items ? `The GeoJSON link of the class keeps ${kept}` : `Select one class to get its GeoJSON with ${kept}`}; `
+          + `the OGC API connection has every class unfiltered.${st.bbox ? ' The vector tiles do not keep the map view.' : ''}`),
     urlRow('OGC API – Features', g.ogc,
       'QGIS: Layer › Add Layer › Add WFS / OGC API – Features Layer › New, paste as URL, Connect. '
       + 'ArcGIS Pro: Insert › Connections › Server › New OGC API Server. One layer per class.', !g.items),
   ];
   if (g.items) {
     rows.push(urlRow('GeoJSON of this class', g.items,
-      `Paged GeoJSON (add ${g.items.includes('?') ? '&' : '?'}limit=1000; follow the "next" links).${g.items.includes('?') ? ' The filters are a CQL2 filter.' : ''} Opens in any tool that reads GeoJSON.`, true));
+      `Paged GeoJSON (add ${g.items.includes('?') ? '&' : '?'}limit=1000; follow the "next" links).${/[?&]filter=/.test(g.items) ? ' The filters are a CQL2 filter.' : ''} Opens in any tool that reads GeoJSON.`, true));
   }
   if (g.dropped.length) {
     rows.push(h('p', { class: 'muted small' }, `Not in the OGC API links: ${g.dropped.join(', ')}. The vector tiles below keep them.`));

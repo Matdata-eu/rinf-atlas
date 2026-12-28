@@ -255,6 +255,38 @@ test('Open in GIS gives TripleTrail\'s OGC API, with the filters of one class as
   expect((await all.json()).numberMatched).toBe(await ttTotal(page, 'collection=running-track'));
 });
 
+test('Open in GIS keeps the map view in the GeoJSON link when the results are limited to it', async ({ page, errors: _ }) => {
+  await openApp(page, 'c=operational-point&map=12/49.6/6.13&side=results');
+  const dlg = page.getByRole('dialog', { name: 'Open in GIS' });
+  const link = async () => {
+    await page.locator('#export-gis').click();
+    const url = await dlg.getByRole('textbox', { name: 'GeoJSON of this class' }).inputValue();
+    await expect(dlg.getByRole('textbox', { name: 'Vector tiles', exact: true })).not.toHaveValue(/bbox/);
+    return new URL(url);
+  };
+  const count = async (url: URL) => {
+    url.searchParams.set('limit', '1');
+    return (await (await page.request.get(url.href)).json()).numberMatched as number;
+  };
+  const all = await resultCount(page);
+  const whole = await link();
+  expect(whole.searchParams.has('bbox')).toBe(false);
+  await expect(dlg).not.toContainText('map view');
+  expect(await count(whole)).toBe(all);
+  await page.keyboard.press('Escape');
+
+  await page.locator('#tab-filters').click();
+  await page.locator('#limit-view').check();
+  await page.locator('#tab-results').click();
+  await expect.poll(() => resultCount(page)).toBeLessThan(all);
+  const part = await link();
+  await expect(dlg).toContainText('keeps its filters and the map view');
+  await expect(dlg).toContainText('The vector tiles do not keep the map view.');
+  const shown = await resultCount(page);
+  expect(shown).toBeGreaterThan(0);
+  expect(await count(part)).toBe(shown);
+});
+
 test('a click on overlapping features offers them by name, looked up as the tiles carry none', async ({ page, errors: _ }) => {
   await openApp(page, 'map=16/49.599722/6.134722');
   const canvas = page.locator('canvas.maplibregl-canvas');
