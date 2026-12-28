@@ -26,7 +26,7 @@ flowchart LR
 | Service | Technology | Role |
 |---|---|---|
 | `tripletrail` | [TripleTrail](https://github.com/Matdata-eu/tripletrail) 0.7.2 | The store: one dataset per environment (`prod`, `uat`) with a named graph per ERA graph, the facet shapes as its shape set, and the data quality results; plus the dataset `atlas` with the app's own state. From the shapes it serves the map API (vector tiles, facet counts, feature lists), an OGC API – Features, describe pages and SPARQL. |
-| `worker` | Python 3.14, TripleTrail (Python package and CLI), shacl-report | Polls ERA and writes changed named graphs to TripleTrail (one Graph Store PUT each), installs the facet shapes, validates each changed dataset against ERA's SHACL shapes (`tripletrail validate`), runs the export jobs and ERATV lookups the api queues. See [datasets.md](datasets.md). |
+| `worker` | Python 3.14, TripleTrail (Python package and CLI), shacl-report | Polls ERA and writes changed named graphs to TripleTrail (one Graph Store PUT each), installs the facet shapes, validates each changed dataset against ERA's SHACL shapes (`tripletrail validate`), also against earlier versions of those shapes, writes what Atlas derives from the data (what is valid today, which elements exist, names) into graphs of its own, runs the export jobs and ERATV lookups the api queues. See [datasets.md](datasets.md). |
 | `api` | Python 3.14, FastAPI, uvicorn | What TripleTrail does not answer itself: environments and metadata, dataset status and data quality, the compiled shapes, feature details and describe (over SPARQL), line profiles, the vehicle check, the views' scorecard, export jobs and quick exports, ERATV lookups and the proxy for extra map layers. Contract: [api.md](api.md). |
 | `web` | TypeScript, Vite, MapLibre GL JS, vis-network, nginx | The single-page UI; nginx serves the build, proxies `/api/` to the api and `/tt/{env}/tiles\|ogc\|describe` to TripleTrail, read only. |
 
@@ -53,6 +53,21 @@ flowchart LR
   to every class. A class's own facets are scoped to that class
   (`class/key`), so filtering operational points leaves other classes alone.
   Counts for a facet ignore that facet's own selection (multi-select).
+- **Valid today by default.** Datasets can hold several editions of the network.
+  The worker marks the elements that are not valid today, and the map, counts,
+  results, exports, line profile and vehicle check leave them out unless asked
+  ([datasets.md](datasets.md#validity)). What Atlas derives like this is in
+  graphs of its own, next to ERA's
+  ([0008](../planning/decisions/0008-derived-facts-in-own-graphs.md)).
+- **The vehicle check runs in the api.** Its rules are shared with other apps
+  ([0002](../planning/decisions/0002-shared-vehicle-rules.md)) and evaluated in
+  Python over an index of the tracks' values. Each api process reads that index
+  from TripleTrail after a change of data and keeps it in memory; the index
+  before it answers until the new one is ready.
+- **One validator.** Data quality comes from `tripletrail validate`
+  ([0007](../planning/decisions/0007-one-shacl-validator.md)). Results against
+  other versions of ERA's shapes are files, so that comparing versions writes
+  nothing to TripleTrail.
 - **State as RDF.** Dataset status, ingest runs, the job queue, export
   records and ERATV lookups live in TripleTrail's `atlas` dataset, whose
   shapes give them a REST API. There is no other database.
@@ -63,9 +78,13 @@ flowchart LR
   TripleTrail server; the UI switches between them.
 
 Measured on all of PROD (101 datasets, about one million elements, a 4-core
-box): sync 16 minutes, validation 46 minutes more, TripleTrail 6.3 GB on disk
-and 5 to 6 GB of memory after a warm-up of 8 to 11 minutes; uncached tiles
-1 to 5 ms. Details in [tripletrail-migration.md](tripletrail-migration.md), which
+box) with TripleTrail 0.3.1 and 0.3.2, around 1 December 2026: sync 16 minutes, validation
+46 minutes more, TripleTrail 6.3 GB on disk and 5 to 6 GB of memory after a
+warm-up of 8 to 11 minutes; uncached tiles 1 to 5 ms; the index of the vehicle
+check about 600 MB per api process (there are two), and twice that while it is
+read again. With 0.7.0 (23 December) the warm-up took 7 to 8 minutes, and
+validating Germany, the largest dataset, 8 to 12 GB of memory. Until the
+warm-up ends, counts can be missing and the app says so. Details in [tripletrail-migration.md](tripletrail-migration.md), which
 also records how 2.0 replaced 1.x's Oxigraph mirror and PostGIS index.
 
 More detail: [DESIGN.md](DESIGN.md).
