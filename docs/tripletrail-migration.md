@@ -347,6 +347,12 @@ one of two forms:
      triples) needs more than 8.6 GB for `tripletrail validate`: set `ATLAS_QUALITY_MAX_TRIPLES`
      to skip it, or give the worker more memory.
 
+   Again with TripleTrail 0.7.0 (2026-12-23, the same 101 datasets, one 4-core container with
+   16 GB): counts warm 7 to 8 minutes after installing the shapes, and until then facet counts can
+   be missing or time out (503). `tripletrail validate` on Germany (11.9 million triples plus the
+   vocabularies) peaked at 8.0 GB with ERA's shapes v4.0.2 and 11.6 GB with v3.2.2, about 6 minutes
+   each, with a temporary report of 12 to 13 GB on disk.
+
    Gaps that can stay after the switch: no count of the features with several values in the
    legend, and exports page whole classes (tripletrail#592). The halo, "mixed" (#589), the
    legend's class counts (#590), the scorecard's kilometres (#591) and the path prefix (#588)
