@@ -3,15 +3,22 @@ name: Publish images
 # Builds the worker, api and web images and pushes them to GitHub Container
 # Registry: `edge` and `sha-…` on every push to main; `latest`, `X.Y.Z` and
 # `X.Y` only on version tags (v1.2.3), so a host that runs `latest` gets
-# released versions only. Pull requests that touch an image only build it
-# (both architectures) without pushing. docker-compose.yml uses these names, so
+# released versions only. CI builds the images of every pull request for amd64; one that
+# can break the arm64 image (a Dockerfile, the dependencies, this file) is built here for
+# both architectures, without pushing. docker-compose.yml uses these names, so
 # `docker compose pull && docker compose up -d` runs the latest release.
 on:
   push:
     branches: [main]
     tags: ["v*.*.*"]
   pull_request:
-    paths: ["worker/**", "api/**", "web/**", "describe-shapes/**", ".github/workflows/docker-publish.yml"]
+    paths:
+      - "*/Dockerfile"
+      - worker/pyproject.toml
+      - api/requirements.txt
+      - web/package.json
+      - web/package-lock.json
+      - .github/workflows/docker-publish.yml
   workflow_dispatch:
 
 permissions:
