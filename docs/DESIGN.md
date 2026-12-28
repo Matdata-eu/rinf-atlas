@@ -431,73 +431,50 @@ ERA publishes the SHACL shapes RINF data must conform to in the repository
 itself (`http://data.europa.eu/949/graph/rinf/shacl`: PROD about 7 600
 triples, 76 node shapes, 211 `sh:sparql` constraints, 7 SPARQL-based targets,
 GeoSPARQL `geof:distance` in some of them). The worker validates every
-provider graph against them and stores the results in PostGIS, so the UI and
-API read them like any other index data.
+provider graph against them and stores the report and the results in
+TripleTrail, beside the data.
 
-**Where it runs.** In the worker, on the local Oxigraph mirror, after a graph
-is (re)indexed. The shapes graph is mirrored with the vocabularies on every
-sync; a graph is validated again when its data changed or when the shapes'
-fingerprint (sha256 of the sorted triples) differs from the one it was last
-validated with, so a new shapes release re-validates everything once, smallest
-graph first. `atlas validate [--env E] [--graph G] [--force]` runs it by hand.
+**Where it runs.** In the worker, after a sync. It reads the vocabularies, ERA's shapes and one
+provider graph at a time from TripleTrail into a scratch store, and writes the report back
+(`worker/atlas/quality2.py`). A graph is validated again when its data changed or when what it was
+validated with did: the shapes, the rules left out, the vocabularies or the validator.
+`atlas validate [--env E] [--graph G] [--force]` runs it by hand.
 
-**Engine options considered.**
+**The validator** is TripleTrail's `tripletrail validate`, and no other
+([0007](../planning/decisions/0007-one-shacl-validator.md)): complete SHACL Core and SHACL-SPARQL
+with the `geof:` functions that ERA's shapes need, in the worker image. Measured on PROD on
+2026-11-21: Infrabel (0088, 676k triples, shapes v3.3.4) 17 s, DB InfraGO (0080, 12M triples)
+7 minutes. The others were:
 
-| Option | Verdict |
+| Option | Why not |
 |---|---|
-| pySHACL (rdflib) | Correct and complete, but rdflib holds the graph in Python objects: roughly 1 KB+ per triple and hours for the 12M-triple 0080 graph. Not feasible in the worker's memory. |
-| [shacl-report](https://github.com/Matdata-eu/shacl-report)'s built-in engine (Rust, SHACL Core + SPARQL, passes the W3C suite) | Fast, but fails on ERA's shapes (`custom function geof:distance not supported`), has no SPARQL targets, and is in-memory (~400 MB per 100k triples here). Used for what it is best at instead: the report viewer (below). |
+| pySHACL (rdflib) | Holds the graph in Python objects: roughly 1 KB per triple and hours for the 12M-triple 0080 graph. |
+| [shacl-report](https://github.com/Matdata-eu/shacl-report)'s built-in engine | Fails on ERA's shapes (`custom function geof:distance not supported`) and has no SPARQL targets. It makes the report viewer (below). |
 | A SHACL engine on a triple store (Jena, TopBraid, RDF4J) | Another JVM service and a second copy of the data. |
-| **Own validator on the mirror** (`worker/atlas/shacl.py`) | **Chosen** (2026-10). Targets and value lists come from SPARQL on the mirror; Core constraints are evaluated in Python; `sh:sparql` constraints and SPARQL targets run as SPARQL on Oxigraph (which supports `geof:distance`). No new service, the data is already there. |
-| [TripleTrail](https://github.com/Matdata-eu/tripletrail)'s `tripletrail validate` (Rust, on Oxigraph's crates, complete SHACL Core and SHACL-SPARQL, `geof:` functions) | **Used when installed, and the worker image ships it** (2026-11, `quality.engine`, `worker/atlas/tt_shacl.py`). Measured on PROD 2026-11-21: Infrabel (0088, 676k triples, shapes v3.3.4) 17 s against 368 s for `atlas.shacl`, the same counts for every shape and constraint after the duplicate rows of SPARQL constraints are counted once; the two `exclude_shapes` rules add 2 s; DB InfraGO (0080, 12M triples) 7 minutes. The graph and the vocabularies are written to N-Triples, the shapes with the mirror's skolem IRIs back to blank nodes except the shapes themselves (so results name a property shape as before), and the report is read back into the same `shacl.Run`. Only results on focus nodes of the provider graph are kept. Since TripleTrail 0.1.0 it fills in message templates itself (the worker still fills `{$this}` and `{?value}` where one is left). |
+| A validator of our own in Python (1.x) | 368 s for Infrabel, with the same counts. |
 
-**How the validator stays fast enough.**
+`worker/atlas/tt_shacl.py` writes the graph and the vocabularies to N-Triples, and the shapes with
+the scratch store's skolem IRIs back to blank nodes, except the shapes themselves, so that a result
+names its property shape. It reads the report back and
 
-- One SPARQL query per node shape fetches every (focus node, path, value)
-  of its property shapes; Core constraints (`sh:class`, `sh:datatype`,
-  `sh:min/maxCount`, `sh:in`, `sh:pattern`, ranges, `sh:node`, `sh:or`/
-  `sh:and`/`sh:not`/`sh:xone`, `sh:closed`, …) are then checked in Python.
-  `sh:class` looks types up in the whole mirror with the subclass closure of
-  the ontology, so values that are concepts or countries resolve.
-- The provider graph and the vocabularies are copied into one default graph
-  of a scratch Oxigraph store on disk: queries over a union default graph were
-  5 to 20 times slower.
-- SPARQL constraints of class-targeted shapes get a seed pattern
-  (`?this rdf:type ?t` for the target classes) injected at the start: many of
-  ERA's constraints begin with `OPTIONAL { $this rdfs:label ?l }`, which made
-  Oxigraph enumerate every labelled resource first. Constraints that only use
-  `$this` inside `FILTER NOT EXISTS` are pre-bound with `VALUES` in batches.
-- Scratch queries run in a child process (`python -m atlas.shacl`) so a
-  runaway query can be killed (`query_timeout`, 15 min) without losing the
-  rest; that constraint is reported in the run's note.
-- A per-graph time budget (`quality.time_budget_minutes`, 60) and result caps
-  (`max_results_per_constraint` 10 000, `max_results_per_graph` 200 000) make
-  a run `partial` instead of endless; counts per shape/constraint stay exact
-  even when results are capped. Graphs above `quality.max_triples` (15M) are
-  `skipped`.
+- keeps only results on focus nodes of the provider graph: the vocabularies are there for lookups;
+- counts the duplicate rows of a SPARQL constraint once;
+- turns off a constraint that TripleTrail refuses, and says in the note that it was not checked.
 
-Measured on this container (PROD shapes): the LU sample in 5 s, 0082 (115k
-triples) in 27 s / 190 MB, 0088 (676k triples) in 13 min / 630 MB with every
-rule. Two `sh:sparql` warnings on `era:RunningTrack` took 290 s each of those
-13 minutes: `LinesideDistanceIndicationRequiredForSoL` (tracks of a section of
-line must give `era:linesideDistanceIndication`) and
+**What bounds a check.** `quality.time_budget_minutes` (60): a check that takes longer is `failed`.
+`max_results_per_constraint` (10 000) and `max_results_per_graph` (200 000) limit the results that
+are kept; the counts per rule stay exact. Graphs above `quality.max_triples` (15M) are `skipped`.
+
+**Two rules are left out by default** (`quality.exclude_shapes` in `config/environments.yaml`; the
+same list is the default when the key is absent): `LinesideDistanceIndicationRequiredForSoL` (tracks
+of a section of line must give `era:linesideDistanceIndication`) and
 `MaxPermittedTrainLengthApplicability` (tracks on freight corridors must give
-`era:maxPermittedTrainLength`). Both walk from every track to its section of
-line and on to other resources, which Oxigraph evaluates as a large join, so
-their cost grows faster than the graph.
-
-**Default: those two rules are left out** (`quality.exclude_shapes` in
-`config/environments.yaml`; the same list is the built-in default when the key
-is absent). With them out, 0088 validates in about 3 minutes (187 s, 630 MB) instead of 13; the 19 violations are unchanged. A dataset left
-with fewer checks says so in its note ("2 rule(s) left out by
-configuration: …"), as does the report's `rdfs:comment`. To check them, set
-`exclude_shapes: []` (or list only what should stay out); the exclusion list
-is part of the fingerprint a graph was validated with, so changing it
-re-validates every graph once. `exclude_shapes` matches node shapes, property
-shapes and named `sh:sparql` constraints by IRI or regex.
-
-The largest graphs (0080: 12M, 0087: 6.6M triples) may still end `partial`
-at the 60-minute budget; raise `time_budget_minutes` for complete runs.
+`era:maxPermittedTrainLength`). They took minutes per graph with the validator of 1.x; with
+TripleTrail they add 2 s on Infrabel's graph. A dataset left with fewer checks says so in its note
+("2 rule(s) left out by configuration: …"), as does the report's `rdfs:comment`. To check them, set
+`exclude_shapes: []`. The list is part of the fingerprint, so changing it validates every graph once
+more. `exclude_shapes` matches node shapes, property shapes and named `sh:sparql` constraints by IRI
+or regex.
 
 **Shapes source and versions.** The default source is the shapes graph in
 ERA's repository, which follows ERA's updates but has no stable version name
@@ -553,15 +530,9 @@ open a remote report by URL (its public mode refuses URL loading), so the UI
 links to a configurable instance (`ATLAS_SHACL_REPORT_URL`) with "drop both
 files" instructions rather than deep links.
 
-**Trade-offs and limits.** The validator implements the SHACL Core and SPARQL
-features ERA's shapes use, not the whole spec: no
-`sh:qualifiedValueShapesDisjoint`, no SHACL-AF, and `sh:or`/`sh:and`/`sh:not`/
-`sh:xone`/`sh:node` only when the shapes they combine constrain the value
-itself (true for ERA's). Anything else is counted in the run note as
-unsupported rather than guessed. Results on blank-node focus nodes keep the
-mirror's skolem IRIs (`urn:atlas:bnode:…`). A large provider takes minutes of worker
-CPU per sync, after indexing, so a new dataset appears on the map before its
-quality data. The results are as fresh as the mirror, not live.
+**Trade-offs and limits.** Results on blank-node focus nodes keep the skolem IRIs
+(`urn:atlas:bnode:…`). A large provider takes minutes of worker CPU per sync, so a new dataset
+appears on the map before its quality data.
 
 ## Open points
 - KilometricPost geometry via LRS (`era:hasLRS` + `era:measuredDistance`).
