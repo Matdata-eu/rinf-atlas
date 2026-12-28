@@ -39,7 +39,9 @@ flowchart LR
   `era:InfrastructureElement` subclass, with property paths annotated as
   facets (`terms`, `range`, `boolean`, `text`, `link`). The worker turns them
   into TripleTrail's shape set (`tripletrail shapes import-atlas`), which builds
-  its map and facet indexes from them; the api and UI read the compiled facet
+  its map and facet indexes from them. An element is drawn at its own position,
+  and at that of what it belongs to (`atlas:geometryFrom`: its primary location,
+  its section) only when it has none, which `atlas_pack` adds to that set; the api and UI read the compiled facet
   list. A shape change rebuilds the indexes from the data TripleTrail holds,
   without downloading anything.
 - **The map is TripleTrail's.** Tiles have one source layer per class

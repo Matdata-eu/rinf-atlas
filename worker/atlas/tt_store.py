@@ -19,7 +19,7 @@ from pathlib import Path
 import httpx
 import tripletrail as ox
 
-from .shapes import ATLAS
+from .shapes import ATLAS, RDF, SH, ClassShape, _Reader, load_shapes
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +30,10 @@ HIDE_GENERATED = """@prefix tts: <http://w3id.org/tripletrail/shapes#> .
 """
 SET_FILE = "_atlas-set.ttl"
 SH_TARGET_CLASS = "http://www.w3.org/ns/shacl#targetClass"
+TTS = "http://w3id.org/tripletrail/shapes#"
+# Part of the installed set's digest: raise it when `atlas_pack` makes something else of the same
+# shapes, so that a running instance installs them again.
+PACK_VERSION = 2
 
 
 class TripleTrail:
@@ -190,6 +194,61 @@ def retarget(shapes_dir: Path, targets: dict[str, tuple[str, str, str]], dest: P
     return dest
 
 
+def own_geometry_first(turtle: str, classes: dict[str, ClassShape]) -> str:
+    """`import-atlas` writes a class's `atlas:geometryPath` and the first round of its
+    `atlas:geometryFrom` as one `tts:geometry`, so an element with both gets both: Paris-Nord was in
+    Paris and, through its primary location, off Somalia (#285). This makes two of it, the element's
+    own paths first: TripleTrail takes a next `tts:geometry` only for elements without one so far,
+    which is what `atlas:geometryFrom` means."""
+    st = ox.Store()
+    st.load(turtle.encode(), format=ox.RdfFormat.TURTLE)
+    r = _Reader(st)
+    order, geometry = ox.NamedNode(SH + "order"), ox.NamedNode(TTS + "geometry")
+    path, alternatives = ox.NamedNode(SH + "path"), ox.NamedNode(SH + "alternativePath")
+    integer = ox.NamedNode("http://www.w3.org/2001/XMLSchema#integer")
+
+    def rdf_list(nodes: list):
+        head = ox.NamedNode(RDF + "nil")
+        for n in reversed(nodes):
+            cell = ox.BlankNode()
+            st.add(ox.Quad(cell, ox.NamedNode(RDF + "first"), n))
+            st.add(ox.Quad(cell, ox.NamedNode(RDF + "rest"), head))
+            head = cell
+        return head
+
+    changed = False
+    for q in list(st.quads_for_pattern(None, ox.NamedNode(TTS + "key"), None)):
+        c = classes.get(q.object.value)
+        ways = sorted(r.objs(q.subject, geometry.value), key=lambda w: int(r.one(w, order.value).value))
+        if c is None or not c.geometry_from or not ways:
+            continue
+        first = r.one(ways[0], path.value)
+        several = r.one(first, alternatives.value) if isinstance(first, ox.BlankNode) else None
+        if several is None:
+            continue
+        branches = r.rdf_list(several)
+        own = [b for b in branches if r.path(b) in c.geometry_paths]
+        other = [b for b in branches if r.path(b) not in c.geometry_paths]
+        if not own or not other:
+            continue
+        for w in ways[1:]:  # one place further back
+            old = r.one(w, order.value)
+            st.remove(ox.Quad(w, order, old))
+            st.add(ox.Quad(w, order, ox.Literal(str(int(old.value) + 1), datatype=integer)))
+        st.remove(ox.Quad(ways[0], path, first))
+        second = ox.BlankNode()
+        st.add(ox.Quad(q.subject, geometry, second))
+        st.add(ox.Quad(second, order, ox.Literal(str(int(r.one(ways[0], order.value).value) + 1), datatype=integer)))
+        for way, nodes in ((ways[0], own), (second, other)):
+            alt = ox.BlankNode()
+            st.add(ox.Quad(way, path, alt))
+            st.add(ox.Quad(alt, alternatives, rdf_list(nodes)))
+        changed = True
+    if not changed:
+        return turtle
+    return st.dump(format=ox.RdfFormat.TURTLE, from_graph=ox.DefaultGraph()).decode()
+
+
 def atlas_pack(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None = None,
                targets: dict[str, tuple[str, str, str]] | None = None) -> dict[str, str]:
     """The facet shapes in TripleTrail's terms: `tripletrail shapes import-atlas`, plus the set file.
@@ -210,7 +269,8 @@ def atlas_pack(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None
         for line in p.stderr.splitlines():
             if line.startswith("left out"):
                 log.info("tripletrail import-atlas %s", line)
-        files = {f.name: f.read_text(encoding="utf-8") for f in sorted(out.glob("*.ttl"))}
+        classes = {c.key: c for c in load_shapes(shapes_dir).classes}
+        files = {f.name: own_geometry_first(f.read_text(encoding="utf-8"), classes) for f in sorted(out.glob("*.ttl"))}
     files[SET_FILE] = HIDE_GENERATED  # import-atlas's own _set.ttl hides them from the map only
     if describe:
         files.update(describe)

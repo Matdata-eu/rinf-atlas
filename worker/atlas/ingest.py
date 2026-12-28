@@ -48,6 +48,7 @@ from .state import State, now
 from .tt_store import (
     HIDE_GENERATED,
     OTHER_CLASSES_FILE,
+    PACK_VERSION,
     TripleTrail,
     atlas_pack,
     describe_files,
@@ -131,7 +132,7 @@ def shapes_digest(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | N
         version = ""
     files = {str(f.relative_to(shapes_dir)): f.read_text(encoding="utf-8")
              for f in sorted(shapes_dir.rglob("*.ttl"))}
-    parts = [version, files, HIDE_GENERATED]
+    parts = [version, files, HIDE_GENERATED, PACK_VERSION]
     if describe := describe_files(describe_dir):
         parts.append(describe)
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
