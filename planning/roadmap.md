@@ -40,13 +40,11 @@ changes to its scope or order. An issue's release is its milestone.
 and can reuse the data without asking.
 
 Most of it is on `main`: names, units and codes, the empty search, citing the data, keyboard and
-screen reader, routes across a border, links that are partly out of date. What is left:
+screen reader, routes across a border, links that are partly out of date, stations drawn at their own
+position, and exports that say the same as the app. What is left:
 
 | | Issues |
 |---|---|
-| Things that are not where the map says | #285 |
-| Results that belong to the search before | #390 |
-| Exports and GIS that say the same as the app | #387, #388, #389 |
 | Needs a TripleTrail release after 0.7.2 | #287, #315, #379 |
 
 **Exit criteria**
@@ -70,7 +68,7 @@ screen reader, routes across a border, links that are partly out of date. What i
 | Map colours for tracks with several values | #279 (needs TripleTrail) |
 | The station itself first in a search | #298 (needs TripleTrail) |
 | An OGC API with only what a GIS user needs | #290 (needs TripleTrail) |
-| Less old code and faster checks | #391, #395, #393, #392, #394 |
+| Less old code and faster checks | #395, #393, #392, #394 |
 
 **Exit criteria**
 
