@@ -15,8 +15,8 @@ with the facet paths of the published shapes (`defs`).
 
 The rules are evaluated per distinct combination of values (most tracks share theirs), so a
 check of a whole environment costs a few thousand evaluations, not one per track. The
-semantics are compile_profile's, case for case; the explanation, the combination of a
-train and the notes are 1.x's own functions.
+semantics are in compile_profile's docstring; the explanation, the combination of a
+train and the notes are functions of app/compat.py.
 """
 from __future__ import annotations
 
@@ -594,7 +594,7 @@ def warm() -> None:
     threading.Thread(target=loop, name="compat-index-warm", daemon=True).start()
 
 
-# ---------- evaluating a profile (compile_profile, in Python) ----------
+# ---------- evaluating a profile ----------
 @dataclass
 class Feat:
     """What a check reads of one track (or section): its facets, its section's (fallback) and
@@ -649,7 +649,34 @@ def _within(own: list, allowed: list) -> bool:
 
 
 def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[PyCheck], list[str]]:
-    """app/compat.py compile_profile, as Python functions of a Feat (see its docstring)."""
+    """The checks of the filled characteristics, as Python functions of a Feat, and the ignored keys.
+
+    A track without a value is unknown, unless the rule says otherwise: with
+    when_missing "incompatible" it fails, and when the vehicle accepts the absence of
+    the system (none_value, e.g. not electrified, for this rule or its none_from rule)
+    it is compatible. For a rule with none_from the system counts as absent only when
+    the none_from rule's facets have no value either (an electrified track without a
+    contact wire height is unknown, a track without a contact line is not).
+
+    A vehicle that accepts the absence of the system (e.g. a bi-mode vehicle with "not
+    electrified") can run on any track without using it, so for those rules every track
+    is compatible (PyCheck.bypass); the comparison is kept to tell why in the detail.
+
+    A vehicle that has the rule's without_value (e.g. no ETCS installed) is compared with
+    the without_matches values instead (e.g. no ETCS, level 0, NTC): a track with only
+    other values requires the system and is not compatible.
+
+    A numeric rule with term_values compares the number each concept on the track stands
+    for (e.g. the axle load limit of a line category): the track is compatible when one
+    of its concepts satisfies every filled rule with term_values on the same facets (one
+    category must allow both the axle load and the mass per metre), not compatible when
+    it only has listed concepts that do not, unknown when none of its concepts is listed.
+
+    The other constraints: requires (a track whose value is true requires what the
+    vehicle may lack), options (the vehicle's choice stands for the track values it suits),
+    record (the row of a record facet that applies at the vehicle's speed), brakingDistance
+    (computed from a deceleration) and linked features (e.g. the track's tunnels). Input
+    characteristics (e.g. the maximum speed) are only read by other rules."""
     by_key = {r["key"]: r for r in rules}
 
     def terms_allowed(but: str | None = None) -> dict[tuple, set[str]]:
@@ -802,7 +829,7 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
         return sel_speed, False
 
     def own(x: Feat, s: float | None = None) -> tuple[list, bool]:
-        """The compared values, and whether they are not simply the rule's facets (values_sql);
+        """The compared values, and whether they are not simply the rule's facets;
         with a speed s the rows of the selected record facet that apply at s."""
         if lc:
             vals = []
@@ -991,7 +1018,7 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             dist = cx.braking_distance(speed, d, resp)
             return FAIL if any(_is_num(y) and y < dist for y in vals) else OK
         return check(braking)
-    if c in cx._VIOLATION and r.get("term_values"):
+    if c in cx._VIOLATES and r.get("term_values"):
         ok = allowed[tuple(sorted(r["facets"]))]
         listed = set(r["term_values"])
 
@@ -999,7 +1026,7 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             s = _strs(vals)
             return OK if s & ok else FAIL if s & listed else UNKNOWN
         return check(terms)
-    if c in cx._VIOLATION:
+    if c in cx._VIOLATES:
         num = cx._number(v, key)
         bad = _CMP[c]
 

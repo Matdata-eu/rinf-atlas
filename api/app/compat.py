@@ -1,6 +1,6 @@
-"""Vehicle compatibility: compile the rules of shapes/compatibility.ttl and a vehicle profile
-into checks, which app2.compat2 evaluates over TripleTrail's values. The checks still carry
-1.x's SQL of each comparison (`Check.sql`), unused since 2.0.
+"""Vehicle compatibility: what the rules of shapes/compatibility.ttl mean for a vehicle profile
+or a train, how its vehicles combine, and the rules and results in words. app2.compat2 compiles
+the rules and evaluates them over TripleTrail's values.
 
 Every rule plugs the vehicle's value(s) into a SHACL constraint component that is
 applied to the infrastructure values of one or more facets. Per track (or section)
@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import math
 import re
-from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -23,9 +22,7 @@ OK, UNKNOWN, FAIL = 0, 1, 2
 STATUS = {OK: "green", UNKNOWN: "yellow", FAIL: "red"}
 RESULT = {OK: "ok", UNKNOWN: "unknown", FAIL: "fail"}
 
-# jsonpath filter that finds an infrastructure value violating the constraint
-_VIOLATION = {"minInclusive": "<", "maxInclusive": ">", "minExclusive": "<=", "maxExclusive": ">="}
-# the same, as a test on (infrastructure value, vehicle value)
+# whether an infrastructure value violates the constraint: a test on (infrastructure value, vehicle value)
 _VIOLATES = {"minInclusive": lambda i, v: i < v, "maxInclusive": lambda i, v: i > v,
              "minExclusive": lambda i, v: i <= v, "maxExclusive": lambda i, v: i >= v}
 
@@ -67,64 +64,6 @@ class ExplainRequest(CompatRequest):
 
 class ProfileError(ValueError):
     pass
-
-
-@dataclass
-class Check:
-    key: str
-    applies_to: str
-    sql: str
-    params: list = field(default_factory=list)
-    # The vehicle can do without the system this rule checks (it has the rule's "none"
-    # value, e.g. not electrified, here or in its none_from rule): every track is then
-    # compatible for this rule, whatever the comparison (sql, kept for the detail) gives.
-    bypass: bool = False
-    # SQL of the compared values when they are not simply the rule's facets (values of
-    # linked features, a record filter), for the detail; with its params.
-    values_sql: str | None = None
-    values_params: list = field(default_factory=list)
-
-    @property
-    def status(self) -> tuple[str, list]:
-        """The SQL and params of the result that counts (bypass: always compatible)."""
-        return (str(OK), []) if self.bypass else (self.sql, list(self.params))
-
-
-def effective(check: Check, raw: int) -> int:
-    return OK if check.bypass else raw
-
-
-def _values(fk: str, alias: str, fallback: bool) -> tuple[str, list]:
-    """The infrastructure values of facet fk as a jsonb array: the track's, or (fallback)
-    its section's when the track has none. The section is alias s in track queries."""
-    if fallback and alias == "f":
-        return "coalesce(f.facets -> %s, s.facets -> %s, '[]'::jsonb)", [fk, fk]
-    return f"coalesce({alias}.facets -> %s, '[]'::jsonb)", [fk]
-
-
-def _pooled(facets: list[str], alias: str, fallback: set[str] = frozenset()) -> tuple[str, list]:
-    parts, params = [], []
-    for fk in facets:
-        sql, p = _values(fk, alias, fk in fallback)
-        parts.append(sql)
-        params += p
-    return "(" + " || ".join(parts) + ")", params
-
-
-def _implied(rule: dict, alias: str) -> tuple[str, list]:
-    """rule.implied as SQL appended to the pooled values: the value a track counts as
-    having when another facet has a given value (e.g. ETCS not applicable -> level N)."""
-    parts, params = [], []
-    for x in rule.get("implied") or []:
-        parts.append(f" || CASE WHEN coalesce({alias}.facets -> %s, '[]'::jsonb) ? %s "
-                     f"THEN jsonb_build_array(%s::jsonb) ELSE '[]'::jsonb END")
-        params += [x["facet"], x["when"], json.dumps(x["value"])]
-    return "".join(parts), params
-
-
-def implied_values(rule: dict, facets: dict) -> list:
-    """The values rule.implied adds for a feature with these facets (as _implied)."""
-    return [x["value"] for x in rule.get("implied") or [] if x["when"] in (facets.get(x["facet"]) or [])]
 
 
 def none_accepted(rule: dict, by_key: dict[str, dict], profile: dict[str, Any]) -> bool:
@@ -204,42 +143,6 @@ def option_sets(rule: dict, picked: list) -> tuple[list[str], list[str]]:
     return sorted(ok), sorted(maybe - ok)
 
 
-def _linked(rule: dict, fk_sql: str, params: list) -> tuple[str, list]:
-    """The values of the features of rule.linked_class linked to track f ("part of", e.g. its
-    tunnels), with their implied values, as one jsonb array."""
-    imp, imp_p = _implied(rule, "t")
-    sql = (f"(SELECT coalesce(jsonb_agg(e.v), '[]'::jsonb) FROM feature_link lk "
-           f"JOIN feature t ON t.env = lk.env AND t.iri = lk.iri AND t.class = lk.class "
-           f"CROSS JOIN LATERAL jsonb_array_elements({fk_sql}{imp}) e(v) "
-           f"WHERE lk.env = f.env AND lk.rule = 'from' AND lk.class = %s AND lk.target = f.iri)")
-    return sql, params + imp_p + [rule["linked_class"]]
-
-
-def _has_linked(rule: dict) -> tuple[str, list]:
-    return ("EXISTS (SELECT 1 FROM feature_link lk WHERE lk.env = f.env AND lk.rule = 'from' "
-            "AND lk.class = %s AND lk.target = f.iri)", [rule["linked_class"]])
-
-
-def _num_sql(v: float) -> str:
-    """A number for a jsonpath or SQL literal (finite, from _number)."""
-    return repr(float(v))
-
-
-def _record_row_ok(rule: dict, by_key: dict[str, dict], profile: dict[str, Any], alias: str) -> tuple[str, list]:
-    """SQL condition on one record row (jsonb alias) that holds when the row's fields satisfy
-    the vehicle's values; a field the row or the vehicle lacks is not checked."""
-    conds, params = [], []
-    for fx in rule["record"]["fields"]:
-        v = profile.get(fx["characteristic"])
-        if is_empty(v):
-            continue
-        num = _number(v, fx["characteristic"])
-        op = {"minInclusive": ">=", "maxInclusive": "<=", "minExclusive": ">", "maxExclusive": "<"}[fx["constraint"]]
-        conds.append(f"({alias} -> %s IS NULL OR ({alias} ->> %s)::numeric {op} {_num_sql(num)})")
-        params += [fx["field"], fx["field"]]
-    return (" AND ".join(conds) or "true"), params
-
-
 def check_hits(rule: dict, facets: dict[str, list]) -> list:
     """The track's values on the facets of the rule's specific check (atlas:checkFacet), other
     than the atlas:checkIgnore values: any of them makes a compatible track unknown."""
@@ -267,217 +170,6 @@ def check_message(rule: dict, hits: list, labels: dict[str, str] | None = None) 
                    for v in dict.fromkeys(hits)])
     msg = (rule.get("check") or {}).get("message") or "Specific check needed ({check})"
     return msg.replace("{check}", shown)
-
-
-def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Check], list[str]]:
-    """SQL CASE expressions (0/1/2) for the filled characteristics, and the ignored keys.
-    Track checks read the track as alias f (and its section as s), section checks the
-    section as alias s.
-
-    A track without a value is unknown, unless the rule says otherwise: with
-    when_missing "incompatible" it fails, and when the vehicle accepts the absence of
-    the system (none_value, e.g. not electrified, for this rule or its none_from rule)
-    it is compatible. For a rule with none_from the system counts as absent only when
-    the none_from rule's facets have no value either (an electrified track without a
-    contact wire height is unknown, a track without a contact line is not).
-
-    A vehicle that accepts the absence of the system (e.g. a bi-mode vehicle with "not
-    electrified") can run on any track without using it, so for those rules every track
-    is compatible (Check.bypass); the comparison is kept to tell why in the detail.
-
-    A vehicle that has the rule's without_value (e.g. no ETCS installed) is compared with
-    the without_matches values instead (e.g. no ETCS, level 0, NTC): a track with only
-    other values requires the system and is not compatible.
-
-    A numeric rule with term_values compares the number each concept on the track stands
-    for (e.g. the axle load limit of a line category): the track is compatible when one
-    of its concepts satisfies every filled rule with term_values on the same facets (one
-    category must allow both the axle load and the mass per metre), not compatible when
-    it only has listed concepts that do not, unknown when none of its concepts is listed.
-
-    The other constraints: requires (a track whose value is true requires what the
-    vehicle may lack), options (the vehicle's choice stands for the track values it suits),
-    record (the row of a record facet that applies at the vehicle's speed), brakingDistance
-    (computed from a deceleration) and linked features (e.g. the track's tunnels). Input
-    characteristics (e.g. the maximum speed) are only read by other rules."""
-    by_key = {r["key"]: r for r in rules}
-    # concepts that satisfy every filled term_values rule, per set of compared facets
-    allowed: dict[tuple, set[str]] = {}
-    for r in rules:
-        if r.get("term_values") and not is_empty(profile.get(r["key"])) and r["constraint"] in _VIOLATES:
-            num, bad = _number(profile[r["key"]], r["key"]), _VIOLATES[r["constraint"]]
-            ok = {t for t, lim in r["term_values"].items() if not bad(lim, num)}
-            g = tuple(sorted(r["facets"]))
-            allowed[g] = allowed[g] & ok if g in allowed else ok
-    ignored = sorted(k for k in profile if k not in by_key)
-    checks: list[Check] = []
-    for r in rules:
-        v = profile.get(r["key"])
-        if r["constraint"] == "input":
-            if not is_empty(v):
-                _input_value(r, v)
-            continue
-        if is_empty(v):
-            continue
-        key, c = r["key"], r["constraint"]
-        alias = "f" if r["applies_to"] == "track" else "s"
-        fb = set(r.get("section_facets") or [])
-        values_sql, values_p = None, []
-        if r.get("linked_class"):
-            parts, own_p = [], []
-            for fk in r["facets"]:
-                parts.append("coalesce(t.facets -> %s, '[]'::jsonb)")
-                own_p.append(fk)
-            own, own_p = _linked(r, "(" + " || ".join(parts) + ")", own_p)
-            values_sql, values_p = own, own_p
-        else:
-            own, own_p = _pooled(r["facets"], alias, fb)
-            if r.get("implied"):
-                imp, imp_p = _implied(r, alias)
-                own, own_p = f"({own}{imp})", own_p + imp_p
-        rf = r.get("record_filter")
-        if rf and not is_empty(profile.get(rf["select"]["characteristic"])):
-            # e.g. only the line categories whose load capability speed is at least the
-            # vehicle's maximum speed (a row without a speed applies at any speed)
-            spd = _number(profile[rf["select"]["characteristic"]], rf["select"]["characteristic"])
-            sel = rf["select"]["field"]
-            jp = f"$[*] ? (!exists(@.{sel}) || @.{sel} >= {_num_sql(spd)}).{rf['field']}"
-            rec = f"coalesce({alias}.facets -> %s, '[]'::jsonb)"
-            own = (f"(CASE WHEN jsonb_array_length({rec}) = 0 THEN {own} "
-                   f"ELSE jsonb_path_query_array({rec}, %s::jsonpath) END)")
-            own_p = [rf["facet"]] + own_p + [rf["facet"], jp]
-            values_sql, values_p = own, own_p
-        # what a track without a value gives
-        nr = none_rule(r, by_key)
-        bypass = nr is not None and bool(nr.get("none_value")) and none_accepted(r, by_key, profile)
-        absent = (OK if none_accepted(r, by_key, profile) or r.get("when_missing") == "not_applicable"
-                  else FAIL if r.get("when_missing") == "incompatible" else UNKNOWN)
-        if r.get("linked_class"):
-            # no linked feature (no tunnel): nothing to comply with; linked ones without a value: unknown
-            has, has_p = _has_linked(r)
-            missing, missing_p = f"CASE WHEN {has} THEN {UNKNOWN} ELSE {OK} END", has_p
-        elif nr is None or absent == UNKNOWN:
-            missing, missing_p = str(UNKNOWN), []
-        elif nr is r:
-            missing, missing_p = str(absent), []
-        else:
-            sys_vals, sys_p = _pooled(nr["facets"], alias, set(nr.get("section_facets") or []))
-            missing, missing_p = f"CASE WHEN jsonb_array_length({sys_vals}) = 0 THEN {absent} ELSE {UNKNOWN} END", sys_p
-        head = f"CASE WHEN jsonb_array_length({own}) = 0 THEN {missing} "
-        head_p = own_p + missing_p
-
-        if not_applicable(r, profile):
-            checks.append(Check(key, r["applies_to"], str(OK), []))
-            continue
-
-        def add(sql: str, params: list) -> None:
-            chk = r.get("check")
-            if chk and not r.get("linked_class"):
-                # a specific check (atlas:checkFacet): a value there makes a compatible track unknown
-                cv, cp = _pooled(chk["facets"], alias, set())
-                hit = (f"EXISTS (SELECT 1 FROM jsonb_array_elements({cv}) e(v) "
-                       f"WHERE NOT %s::jsonb @> jsonb_build_array(e.v))")
-                sql = f"CASE WHEN ({sql}) = {OK} AND {hit} THEN {UNKNOWN} ELSE ({sql}) END"
-                params = params + cp + [json.dumps(chk.get("ignore") or [])] + params
-            checks.append(Check(key, r["applies_to"], sql, params, bypass, values_sql, values_p))
-
-        if c == "requires":
-            # the vehicle has the capability: every track is compatible; else a track that
-            # requires it (true) is not
-            has_it = any(x is True for x in (v if isinstance(v, list) else [v]))
-            if not all(isinstance(x, bool) for x in (v if isinstance(v, list) else [v])):
-                raise ProfileError(f"{key}: expected true or false")
-            if has_it:
-                add(str(OK), [])
-            else:
-                add(head + f"WHEN {own} @> 'true'::jsonb THEN {FAIL} ELSE {OK} END", head_p + own_p)
-            continue
-        if c == "record":
-            # the row that applies at the vehicle's speed (the lowest speed at least the
-            # vehicle's; any row without a select characteristic) must allow the vehicle
-            ok_sql, ok_p = _record_row_ok(r, by_key, profile, "e.r")
-            sel = r["record"].get("select")
-            spd = profile.get(sel["characteristic"]) if sel else None
-            if sel and not is_empty(spd):
-                n = _number(spd, sel["characteristic"])
-                f_ = sel["field"]
-                row = (f"(SELECT CASE WHEN {ok_sql} THEN {OK} ELSE {FAIL} END FROM jsonb_array_elements({own}) e(r) "
-                       f"WHERE e.r -> %s IS NULL OR (e.r ->> %s)::numeric >= {_num_sql(n)} "
-                       f"ORDER BY (e.r ->> %s)::numeric NULLS LAST LIMIT 1)")
-                add(head + f"ELSE coalesce({row}, {UNKNOWN}) END", head_p + ok_p + own_p + [f_, f_, f_])
-            else:
-                agg = (f"(SELECT CASE WHEN bool_and({ok_sql}) THEN {OK} WHEN bool_or({ok_sql}) THEN {UNKNOWN} "
-                       f"ELSE {FAIL} END FROM jsonb_array_elements({own}) e(r))")
-                add(head + f"ELSE {agg} END", head_p + ok_p + ok_p + own_p)
-            continue
-        if c == "brakingDistance":
-            # distance from min(vehicle speed, highest track speed) at the mean deceleration
-            dec = _number(v, key)
-            if dec <= 0:
-                raise ProfileError(f"{key}: the deceleration must be more than 0")
-            b = r["braking"]
-            spd_vals, spd_p = _pooled(b["speed_facets"], alias, fb | set(b["speed_facets"]) if alias == "f" else set())
-            vmax = (f"(SELECT max((e.x)::numeric) FROM jsonb_array_elements({spd_vals}) e(x) "
-                    f"WHERE jsonb_typeof(e.x) = 'number')")
-            sv = profile.get(b["speed_from"]) if b.get("speed_from") else None
-            speed = f"LEAST({_num_sql(_number(sv, b['speed_from']))}, coalesce({vmax}, 'Infinity'::numeric))" if not is_empty(sv) else vmax
-            speed_p = spd_p
-            resp = braking_response(r, profile)
-            dist = f"(({speed}) / 3.6 * {_num_sql(resp)} + power(({speed}) / 3.6, 2) / (2 * {_num_sql(dec)}))"
-            caveat, caveat_p = "false", []
-            if b.get("caveat_facets"):
-                cv, caveat_p = _pooled(b["caveat_facets"], alias, set())
-                caveat = f"{cv} @> 'true'::jsonb"
-            sql = (head + f"WHEN {caveat} THEN {UNKNOWN} "
-                   f"WHEN {speed} IS NULL OR {speed} = 'Infinity'::numeric THEN {UNKNOWN} "
-                   f"WHEN EXISTS (SELECT 1 FROM jsonb_array_elements({own}) e(x) WHERE jsonb_typeof(e.x) = 'number' "
-                   f"AND (e.x)::numeric < {dist}) THEN {FAIL} ELSE {OK} END")
-            add(sql, head_p + caveat_p + speed_p + speed_p + own_p + speed_p + speed_p)
-            continue
-        if c in _VIOLATION and r.get("term_values"):
-            ok = sorted(allowed[tuple(sorted(r["facets"]))])
-            sql = (head + f"WHEN {own} ?| %s::text[] THEN {OK} WHEN {own} ?| %s::text[] THEN {FAIL} ELSE {UNKNOWN} END")
-            add(sql, head_p + own_p + [ok] + own_p + [sorted(r["term_values"])])
-            continue
-        if c in _VIOLATION:
-            num = _number(v, key)
-            sql = (f"CASE WHEN NOT jsonb_path_exists({own}, '$[*] ? (@.type() == \"number\")') THEN {missing} "
-                   f"WHEN jsonb_path_exists({own}, %s::jsonpath) THEN {FAIL} ELSE {OK} END")
-            add(sql, own_p + missing_p + own_p + [f"$[*] ? (@ {_VIOLATION[c]} {num!r})"])
-            continue
-        vals = also_fits(r, _terms(v, key, r["kind"]))
-        if r.get("options"):
-            ok_vals, maybe_vals = option_sets(r, vals)
-            if all(o["any"] for o in r["options"] if o["value"] in vals):
-                add(str(OK), [])  # e.g. no magnetic brake: whatever the track allows
-                continue
-            if c == "in":  # every infrastructure value suits the vehicle
-                sql = head + (f"WHEN {own} <@ %s::jsonb THEN {OK} WHEN {own} <@ %s::jsonb THEN {UNKNOWN} "
-                              f"ELSE {FAIL} END")
-                add(sql, head_p + own_p + [json.dumps(ok_vals)] + own_p + [json.dumps(ok_vals + maybe_vals)])
-            else:
-                sql = head + (f"WHEN {own} ?| %s::text[] THEN {OK} WHEN {own} ?| %s::text[] THEN {UNKNOWN} "
-                              f"ELSE {FAIL} END")
-                add(sql, head_p + own_p + [ok_vals] + own_p + [maybe_vals])
-            continue
-        if r.get("none_value"):
-            vals = [x for x in vals if x != r["none_value"]] or [r["none_value"]]
-        wv = r.get("without_value")
-        if wv and wv in vals:  # "does not have the system": the track values it runs on
-            own_vals = [x for x in vals if x != wv]
-            vals = own_vals + [x for x in r.get("without_matches") or [] if x not in own_vals]
-        if c == "in":  # every infrastructure value is one of the vehicle's
-            sql = head + f"WHEN {own} <@ %s::jsonb THEN {OK} ELSE {FAIL} END"
-            params = head_p + own_p + [json.dumps(vals)]
-        elif all(isinstance(x, str) for x in vals):  # hasValue, string values
-            sql = head + f"WHEN {own} ?| %s::text[] THEN {OK} ELSE {FAIL} END"
-            params = head_p + own_p + [vals]
-        else:  # hasValue, booleans
-            sql = head + (f"WHEN EXISTS (SELECT 1 FROM jsonb_array_elements({own}) e(v) WHERE e.v = ANY(%s::jsonb[])) "
-                          f"THEN {OK} ELSE {FAIL} END")
-            params = head_p + own_p + [[json.dumps(x) for x in vals]]
-        add(sql, params)
-    return checks, ignored
 
 
 # --- explaining a rule in words, generated from its annotations ----------------
