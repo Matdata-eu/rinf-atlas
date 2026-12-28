@@ -75,10 +75,15 @@ jobs:
       - run: npm run build
 
   e2e:
-    name: End-to-end (docker compose + sample data)
+    name: End-to-end (docker compose + sample data, half ${{ matrix.half }})
     runs-on: ubuntu-latest
     needs: [python, web]
     timeout-minutes: 30
+    # The browser tests are most of this job, so two runners take half of them each.
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     env:
       ATLAS_ENVS: prod
       ATLAS_PORT: "8080"
@@ -108,12 +113,12 @@ jobs:
         timeout-minutes: 15
         env:
           PW_CHANNEL: chrome
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.half }}/2
       - name: Browser test report
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.half }}
           path: |
             web/playwright-report
             web/test-results

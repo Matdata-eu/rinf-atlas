@@ -10,8 +10,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: 0,
-  // Playwright takes half of the processors by itself; the runner has 4.
-  workers: process.env.CI ? 4 : undefined,
+  // Playwright takes half of the processors by itself. The runner has 4: with 4 tests at a time the
+  // browsers, which draw the map without a graphics card, wait for each other.
+  workers: process.env.CI ? 3 : undefined,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: process.env.ATLAS_URL || `http://localhost:${process.env.ATLAS_PORT || 8080}`,
