@@ -17,10 +17,9 @@ from pathlib import Path
 
 import tripletrail as ox
 
-from .resolve import INFRA_ELEMENT, Lit, Node, Ref
+from .resolve import ERA, INFRA_ELEMENT, NAMED, RDFS_LABEL, Lit, Node, Ref
 from .shapes import ATLAS, RDF, RDFS, SH, XSD, ShapeError, _iri, _Reader
 
-ERA = "http://data.europa.eu/949/"
 RINF_INDEX = ERA + "rinfIndex"
 SKOS_CONCEPT = "http://www.w3.org/2004/02/skos/core#Concept"
 PROFILE_CLASS = ATLAS + "ExportProfile"
@@ -36,10 +35,11 @@ class Column:
     rinf: str | None = None      # era:rinfIndex of the deepest property that has one
     datatype: str | None = None
     order: int = 100
-    children: list[Column] = field(default_factory=list)   # from sh:node; a parent column itself has no cell
+    children: list[Column] = field(default_factory=list)   # from sh:node; a parent has a cell only when `named`
+    named: bool = False          # the cell is the name of the value (resolve.NAMED), not the component as text
 
     def leaves(self):
-        if not self.children:
+        if self.named or not self.children:
             yield self
         for c in self.children:
             yield from c.leaves()
@@ -50,6 +50,8 @@ class Column:
             d["rinf"] = self.rinf
         if self.datatype:
             d["datatype"] = self.datatype
+        if self.named:
+            d["named"] = True
         if self.children:
             d["children"] = [c.as_dict() for c in self.children]
         return d
@@ -121,6 +123,8 @@ def _columns(r: _Reader, shape, prefix_key: str, prefix_label: str, prefix_path:
         if pnode is None:
             raise ShapeError("export profile property without sh:path")
         preds = _path_preds(r, pnode)
+        if depth == 0 and preds == [RDFS_LABEL]:
+            continue   # every table has a column Label already
         key = ".".join(local(p) for p in preds)
         label = r.label(prop, RDFS + "label", SH + "name") or words(preds[-1])
         col = Column(
@@ -130,6 +134,7 @@ def _columns(r: _Reader, shape, prefix_key: str, prefix_label: str, prefix_path:
             rinf=r.lit(prop, RINF_INDEX),
             datatype=_iri(r.one(prop, SH + "datatype")),
             order=int(r.lit(prop, SH + "order", "100")),
+            named=preds[-1] in NAMED,
         )
         nested = r.one(prop, SH + "node")
         if nested is not None and depth < MAX_NESTING and nested not in stack:
@@ -230,6 +235,8 @@ def cell_text(v, values: str = "label", depth: int = 0) -> str:
 def cell(node: Node, col: Column, values: str = "label", sep: str = "; ") -> str:
     texts = []
     for v in values_at(node, col.path):
+        if col.named and isinstance(v, Node) and not v.bnode:
+            v = Ref(v.id, "concept", v.label)
         t = cell_text(v, values)
         if t and t not in texts:
             texts.append(t)

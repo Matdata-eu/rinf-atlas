@@ -156,6 +156,26 @@ def test_generated_profile_loads_and_flattens(store, tmp_path):
     assert any(r[3].startswith("validity.") for r in rows), "long rows carry nested paths"
 
 
+def test_a_manager_is_named_and_the_label_is_not_repeated(tmp_path):
+    (tmp_path / "p.ttl").write_text("""PREFIX atlas: <https://rinf-atlas.matdata.eu/ns#> PREFIX xp: <http://ex/>
+PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX era: <http://data.europa.eu/949/> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+xp:p a atlas:ExportProfile ; atlas:key "p" .
+xp:Tunnel a sh:NodeShape ; atlas:profile xp:p ; sh:targetClass era:Tunnel ; sh:property
+  [ sh:path rdfs:label ; rdfs:label "Label" ],
+  [ sh:path era:infrastructureManager ; rdfs:label "Infrastructure manager" ; sh:node xp:Role ] .
+xp:Role a sh:NodeShape ; sh:property [ sh:path era:roleOf ; rdfs:label "Role of" ], [ sh:path rdfs:label ; rdfs:label "Label" ] .
+""", encoding="utf-8")
+    cols = load_profiles(tmp_path)[0].classes[ERA + "Tunnel"].leaves()
+    assert [c.label for c in cols] == ["Infrastructure manager", "Infrastructure manager / Label", "Infrastructure manager / Role of"]
+    role = Node(id="http://ex/role", props={ERA + "roleOf": [Lit("0082")]}, label="CFL")
+    n = Node(id="http://ex/t", props={ERA + "infrastructureManager": [role]})
+    assert [cell(n, c) for c in cols] == ["CFL", "", "0082"]
+    assert cell(n, cols[0], values="iri") == "http://ex/role"
+    assert cell(n, cols[0], values="both") == "CFL (http://ex/role)"
+    role.label = None  # no name known: its address, not the component as text
+    assert cell(n, cols[0]) == "http://ex/role"
+
+
 def test_column_helpers():
     assert words("maxPermittedTrainLength") == "Max permitted train length"
     c = Column(key="a.b", label="A / B", path=["http://ex/a", "http://ex/b"])

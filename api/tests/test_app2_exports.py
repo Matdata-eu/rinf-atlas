@@ -32,6 +32,7 @@ ATLAS = "https://rinf-atlas.matdata.eu/ns#"
 ERA = "http://data.europa.eu/949/"
 GSP = "http://www.opengis.net/ont/geosparql#"
 G = f"{ERA}graph/0082"
+ROLE = f"{ERA}organisationRole/"
 S1_LINE = "LINESTRING(6.1 49.6,6.2 49.7)"
 
 DATA = f"""PREFIX era: <{ERA}> PREFIX gsp: <{GSP}> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -45,6 +46,13 @@ INSERT DATA {{ GRAPH <{G}> {{
   <http://ex/geo/S1> a gsp:Geometry ; gsp:asWKT "{S1_LINE}"^^gsp:wktLiteral .
   <http://ex/S2> a era:SectionOfLine ; rdfs:label "Nowhere" .
   <http://ex/X1> a era:Tunnel ; rdfs:label "Tunnel" ; era:isPartOf <http://ex/S1> ; era:lengthOfTunnel 413.0 .
+  # The dataset describes the manager's role of one of each class, and only names the other's.
+  <http://ex/OP1> era:infrastructureManager <{ROLE}0082_IM> . <http://ex/S1> era:infrastructureManager <{ROLE}0082_IM> .
+  <http://ex/OP2> era:infrastructureManager <{ROLE}0099_IM> . <http://ex/S2> era:infrastructureManager <{ROLE}0099_IM> .
+  <{ROLE}0082_IM> a era:OrganisationRole ; era:hasOrganisationRole <http://ex/roles/IM> ; era:roleOf <http://ex/body/0082> .
+  <http://ex/body/0082> a era:Body ; era:organisationCode "0082" .
+}} GRAPH <https://rinf-atlas.matdata.eu/graph/organisation-names> {{  # atlas.orgs
+  <{ROLE}0082_IM> rdfs:label "CFL Gestionnaire Infrastructure" . <{ROLE}0099_IM> rdfs:label "Some Manager" .
 }} }}"""
 
 
@@ -210,6 +218,67 @@ def test_gpkg_layers(env, tmp_path):
     layers = dict(con.execute("SELECT table_name, min_x FROM gpkg_contents").fetchall())
     assert layers == {"operational_point": 6.1, "section_of_line": 6.1}
     assert con.execute("SELECT count(*), count(geom) FROM operational_point").fetchone() == (2, 2)
+
+
+MANAGERS = {"http://ex/OP1": "0082_IM", "http://ex/OP2": "0099_IM", "http://ex/S1": "0082_IM", "http://ex/S2": "0099_IM"}
+NAMES = {"0082_IM": "CFL Gestionnaire Infrastructure", "0099_IM": "Some Manager"}
+
+
+@pytest.mark.parametrize("values", ["label", "iri"])
+def test_every_format_names_the_infrastructure_manager(env, tmp_path, values):
+    import sqlite3
+    want = {i: NAMES[r] if values == "label" else ROLE + r for i, r in MANAGERS.items()}
+
+    def export(fmt: str) -> bytes:
+        r = env[0].post("/api/exports", json={"state": {"env": "prod", "classes": ["operational-point", "section-of-line"]},
+                                              "format": fmt, "values": values})
+        return finished(env, r.json())[1]
+
+    head, *rows = csv.reader(export("csv").decode("utf-8-sig").splitlines())
+    table = {r[0]: dict(zip(head, r, strict=True)) for r in rows}
+    assert {i: r["Infrastructure manager"] for i, r in table.items()} == want
+    assert len({h.lower() for h in head}) == len(head)
+    code = "Infrastructure manager / Role of / Organisation code"  # the sub-columns are still there
+    assert table["http://ex/OP1"][code] == "0082" and table["http://ex/OP2"][code] == ""
+
+    with zipfile.ZipFile(io.BytesIO(export("xlsx"))) as z:
+        ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+        texts = ["".join(t.text or "" for t in si.iter(f"{ns}t")) for si in ET.fromstring(z.read("xl/sharedStrings.xml"))] \
+            if "xl/sharedStrings.xml" in z.namelist() else []
+        got = {}
+        for name in ("xl/worksheets/sheet2.xml", "xl/worksheets/sheet3.xml"):  # the first sheet is about the export
+            sheet = []
+            for row in ET.fromstring(z.read(name)).iter(f"{ns}row"):
+                cells = {}
+                for c in row.iter(f"{ns}c"):
+                    text = "".join(t.text or "" for t in c.iter() if t.tag in (f"{ns}t", f"{ns}v"))
+                    cells[re.sub(r"\d", "", c.get("r"))] = texts[int(text)] if c.get("t") == "s" else text
+                sheet.append(cells)
+            heads = list(sheet[0].values())
+            assert len({h.lower() for h in heads}) == len(heads)
+            col = next(k for k, h in sheet[0].items() if h == "Infrastructure manager")
+            got |= {r["A"]: r.get(col) for r in sheet[1:]}
+        assert got == want
+
+    assert {f["id"]: f["properties"]["infrastructureManager"] for f in json.loads(export("geojson"))["features"]} == want
+
+    (tmp_path / "x.gpkg").write_bytes(export("gpkg"))
+    con = sqlite3.connect(tmp_path / "x.gpkg")
+    got = {}
+    for layer in ("operational_point", "section_of_line"):
+        assert "label_" not in {r[1] for r in con.execute(f"PRAGMA table_info({layer})")}
+        got |= dict(con.execute(f"SELECT iri, infrastructureManager FROM {layer}").fetchall())
+    assert got == want
+
+
+def test_a_choice_of_columns_with_the_manager(env):
+    def heads(*include: str) -> list[str]:
+        r = env[0].post("/api/exports", json={"state": {"env": "prod", "classes": ["operational-point"]}, "format": "csv",
+                                              "include": list(include)})
+        return next(csv.reader(finished(env, r.json())[1].decode("utf-8-sig").splitlines()))[8:]
+
+    assert heads("infrastructureManager")[0] == "Infrastructure manager"
+    assert heads("infrastructureManager.roleOf.organisationCode") == ["Infrastructure manager / Role of / Organisation code"]
 
 
 def test_cancel_and_nothing_selected(env):

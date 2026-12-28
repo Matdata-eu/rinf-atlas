@@ -566,7 +566,7 @@ export interface MapLayer {
 }
 
 /** Export jobs (docs/export.md): profiles, formats and a job's state. */
-export interface ExportColumn { key: string; label: string; path: string[]; rinf?: string; datatype?: string; children?: ExportColumn[] }
+export interface ExportColumn { key: string; label: string; path: string[]; rinf?: string; datatype?: string; named?: boolean; children?: ExportColumn[] }
 export interface ExportFormat { key: string; label: string; kind: 'rdf' | 'table' | 'gis'; ext: string; description: string }
 export interface ExportProfiles {
   profiles: { key: string; label: string; comment: string | null; classes: Record<string, { label: string; columns: ExportColumn[] }> }[];
