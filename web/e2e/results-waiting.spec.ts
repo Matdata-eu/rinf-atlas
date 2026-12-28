@@ -91,7 +91,7 @@ test('a quick answer changes the list at once, without a sign of waiting', async
 
 test('a failed search leaves no old count and no next page', async ({ page, errors: _ }) => {
   await openApp(page, 'env=prod&side=results');
-  const { list, count, wait, more } = parts(page);
+  const { list, count, wait, said, more } = parts(page);
   await expect(more).toBeVisible();
   await page.route((u) => u.pathname.endsWith('/tiles/features') && u.searchParams.get('q') === SLOW,
     (route) => route.fulfill({ status: 503, body: 'no answer' }));
@@ -101,7 +101,30 @@ test('a failed search leaves no old count and no next page', async ({ page, erro
   await expect(count).toBeEmpty();
   await expect(more).toBeHidden();
   await expect(wait).toBeHidden();
+  await expect(said).toContainText('Search failed'); // also when the answer comes before "Searching…"
   await page.locator('#q').fill('Luxembourg');
   await expect(list.locator('.result').first()).toBeVisible();
   await expect(count).toHaveText(/\d/);
+});
+
+test('a next page that fails leaves the list, and can be asked for again', async ({ page, errors: _ }) => {
+  await openApp(page, 'env=prod&side=results');
+  const { list, count, said, more } = parts(page);
+  const failure = page.locator('#results-more-failed');
+  await expect(list.locator('.result')).toHaveCount(50);
+  const before = (await count.textContent())!;
+  let asked = 0;
+  await page.route((u) => u.pathname.endsWith('/tiles/features') && u.searchParams.get('offset') === '50',
+    (route) => (asked++ ? route.continue() : route.fulfill({ status: 503, body: 'no answer' })));
+  await more.click();
+  await expect(failure).toContainText('Loading more failed');
+  await expect(said).toContainText('Loading more failed');
+  await expect(list.locator('.result')).toHaveCount(50);
+  await expect(count).toHaveText(before);
+  await expect(more).toBeEnabled();
+  await more.click();
+  await expect.poll(() => list.locator('.result').count()).toBeGreaterThan(50);
+  await expect(failure).toBeHidden();
+  await expect(said).toBeEmpty();
+  await expect(count).toHaveText(before);
 });

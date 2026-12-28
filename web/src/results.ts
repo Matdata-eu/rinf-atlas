@@ -16,6 +16,7 @@ const unlocatedMsg = document.getElementById('results-unlocated') as HTMLParagra
 
 const waitMsg = document.getElementById('results-wait') as HTMLParagraphElement;
 const waitSaid = document.getElementById('results-wait-said') as HTMLParagraphElement;
+const moreFailed = document.getElementById('results-more-failed') as HTMLParagraphElement;
 
 let items: SearchItem[] = [];
 let total = 0;
@@ -58,7 +59,7 @@ function busy(on: boolean) {
   for (const el of [list, none, badge, unlocatedMsg]) el.setAttribute('aria-busy', String(on));
 }
 
-/** No answer: nothing of an earlier search stays. */
+/** No answer to a new search: nothing of an earlier one stays. */
 function failed(e: Error) {
   const wait = preparing();
   items = [];
@@ -70,6 +71,15 @@ function failed(e: Error) {
   const text = wait ? PREPARING_TEXT : `Search failed: ${e.message}`;
   list.replaceChildren(h('li', { class: wait ? 'muted empty' : 'error' }, text));
   stopWaiting(text);
+  waitSaid.textContent = text; // also when it failed before it said that it was searching
+}
+
+/** No answer for the next page: the list, its count and the button still belong to this search. */
+function moreDidFail(e: Error) {
+  const text = preparing() ? PREPARING_TEXT : `Loading more failed: ${e.message}`;
+  moreFailed.textContent = waitSaid.textContent = text;
+  moreFailed.hidden = false;
+  more.disabled = false;
 }
 
 async function load(reset: boolean) {
@@ -77,6 +87,8 @@ async function load(reset: boolean) {
   if (!s.env || !s.meta) return;
   ctl?.abort();
   ctl = new AbortController();
+  moreFailed.hidden = true;
+  if (!overdue) waitSaid.textContent = ''; // so that the same failure is said again
   if (reset) startWaiting();
   else more.disabled = true;
   try {
@@ -92,7 +104,7 @@ async function load(reset: boolean) {
     stopWaiting(said ? '' : countText());
     void loadPlaces(s.env, r.items, ctl.signal);
   } catch (e) {
-    if (!isAbort(e)) { console.error(e); failed(e as Error); } // stopped: a newer search has the list now
+    if (!isAbort(e)) { console.error(e); (reset ? failed : moreDidFail)(e as Error); } // stopped: a newer search has the list now
   }
 }
 
