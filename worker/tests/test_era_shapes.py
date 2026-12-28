@@ -4,7 +4,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 import tripletrail as ox
-from atlas import config, era_shapes, quality, shacl
+from atlas import config, era_shapes, quality, shacl, tt_shacl
+from test_quality import EXE, needs_tt
 
 SHAPES = """
 @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://ex/> .
@@ -67,6 +68,7 @@ def test_unknown_tag_and_non_turtle_are_errors(tmp_path, web):
     assert not list((tmp_path / "cache").rglob("shapes.ttl"))
 
 
+@needs_tt
 def test_resolve_tag_loads_its_own_graph_and_validates(tmp_path, web):
     web.routes["/-/raw/v9.9.9/era-shacl/ERA-RINF-shapes.ttl"] = (200, SHAPES.encode())
     st = ox.Store()
@@ -75,7 +77,7 @@ def test_resolve_tag_loads_its_own_graph_and_validates(tmp_path, web):
     assert src.kind == "tag" and src.graph == "urn:atlas:shapes:v9.9.9" and src.tag == "v9.9.9"
     assert src.version == "9.9.9" and src.modified == "2026-05-18"
     assert src.label == "era-ontology v9.9.9 (era-shacl/ERA-RINF-shapes.ttl)"
-    run = shacl.validate_graph(st, G, src.graph, [])
+    run = tt_shacl.validate_graph(st, G, src.graph, [], shacl.Limits(), str(tmp_path / "tt"), EXE)
     assert [r.focus for r in run.results] == ["<http://ex/a>"]
     # the report says which shapes it used, as triples
     ttl = shacl.report_turtle(run, report_iri="urn:r", created="2026-10-14T00:00:00Z", meta=quality.report_meta(src))
@@ -114,7 +116,7 @@ def test_per_environment_quality_settings(tmp_path, monkeypatch):
 environments:
   prod: {sparql: "http://p", quality: {shapes_tag: v3.3.4, max_triples: 20000000}}
   uat: {sparql: "http://u"}
-quality: {max_triples: 1000, exclude_shapes: []}
+quality: {max_triples: 1000, exclude_shapes: [], engine: builtin}  # a setting of 2.6 and older, ignored
 """)
     monkeypatch.setenv("ATLAS_CONFIG", str(y))
     for k in ("ATLAS_QUALITY_MAX_TRIPLES", "ATLAS_QUALITY_SHAPES_TAG", "ATLAS_ENVS", "ATLAS_QUALITY"):

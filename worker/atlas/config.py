@@ -60,10 +60,6 @@ class Quality:
     # graph (see config/environments.yaml and docs/DESIGN.md#data-quality).
     exclude_shapes: list[str] = field(default_factory=lambda: list(SLOW_SHAPES))
     shacl_report_bin: str = "shacl-report"
-    # Which SHACL validator checks the graphs: `tripletrail` (the `tripletrail validate` command,
-    # complete SHACL and many times faster), `builtin` (atlas.shacl, in Python on the mirror), or
-    # `auto`: tripletrail when the command is installed (the worker image ships it), else builtin.
-    engine: str = "auto"
     tripletrail_bin: str = "tripletrail"
     # Shapes versions the Datasets window can compare (issue #262): `auto` (the newest patch of
     # each of ERA's last three minor versions, from the repository's tags), tags (`v3.3.4`), or
@@ -274,7 +270,6 @@ def _quality(q: dict, env: str | None) -> Quality:
         html_max_results=int(q.get("html_max_results", d.html_max_results)),
         exclude_shapes=list(SLOW_SHAPES if "exclude_shapes" not in q else q["exclude_shapes"] or []),
         shacl_report_bin=os.environ.get("ATLAS_SHACL_REPORT_BIN", "shacl-report"),
-        engine=(os.environ.get("ATLAS_QUALITY_ENGINE", "").strip() or str(q.get("engine") or d.engine)).lower(),
         tripletrail_bin=os.environ.get("ATLAS_TRIPLETRAIL_BIN", "").strip() or d.tripletrail_bin,
         compare_tags=_compare_tags(_env_value("ATLAS_QUALITY_COMPARE_TAGS", env), q.get("compare_tags", d.compare_tags)),
         compare_count=int(q.get("compare_count", d.compare_count)),

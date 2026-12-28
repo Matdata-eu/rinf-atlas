@@ -50,7 +50,7 @@ from .quality import (
     summary,
     too_large_note,
 )
-from .quality2 import _engine, _load, _status, vocab_fingerprint
+from .quality2 import _load, _status, _validator, vocab_fingerprint
 from .state import State
 
 log = logging.getLogger(__name__)
@@ -136,7 +136,7 @@ def compare_pending(cfg: Settings, state: State, tt, env: Env, force: bool = Fal
         if base.exists():
             shutil.rmtree(base, ignore_errors=True)
         return 0
-    _, exe = _engine(q)
+    exe = _validator(q)
     budget = q.compare_minutes_per_pass if budget_minutes is None else budget_minutes
     deadline = time.time() + budget * 60 if budget and budget > 0 else None
     cfg.tmp_dir.mkdir(parents=True, exist_ok=True)

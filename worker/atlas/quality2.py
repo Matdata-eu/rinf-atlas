@@ -38,7 +38,7 @@ from pathlib import Path
 import tripletrail as ox
 
 from . import era_shapes, mirror, shacl, tt_shacl
-from .config import Env, Settings
+from .config import Env, Quality, Settings
 from .era_shapes import ShapesError
 from .quality import (
     REPORT_BASE,
@@ -112,7 +112,7 @@ def validate_pending(cfg: Settings, state: State, tt: TripleTrail, env: Env, for
     q = env.quality or cfg.quality
     if not q.enabled:
         return 0
-    _, exe = _engine(q)
+    exe = _validator(q)
     cfg.tmp_dir.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix=f"quality-{env.key}-", dir=cfg.tmp_dir))
     done, store = 0, None
@@ -152,11 +152,12 @@ def validate_pending(cfg: Settings, state: State, tt: TripleTrail, env: Env, for
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def _engine(q):
-    exe = tt_shacl.binary(getattr(q, "tripletrail_bin", "tripletrail"))
+def _validator(q: Quality) -> str:
+    """The command that validates."""
+    exe = tt_shacl.binary(q.tripletrail_bin)
     if not exe:
         raise ShapesError(f"{q.tripletrail_bin!r} is not installed: 2.0 validates with TripleTrail")
-    return "tripletrail", exe
+    return exe
 
 
 def validate_one(cfg: Settings, state: State, tt: TripleTrail, env: Env, store: ox.Store, rec: dict,

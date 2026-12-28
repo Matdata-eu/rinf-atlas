@@ -4,7 +4,7 @@ ERA's SHACL shapes.
 ERA publishes the shapes it validates RINF uploads with in the named graph
 `quality.shapes_graph` (config/environments.yaml); a deployer can pin a tag of
 ERA's ontology repository instead (`quality.shapes_tag`, see `era_shapes`). Here: the shapes as
-Turtle and their fingerprint, the validator engine, run fingerprints, report metadata and
+Turtle and their fingerprint, run fingerprints, report metadata and
 shacl-report's HTML viewer (https://github.com/Matdata-eu/shacl-report).
 """
 from __future__ import annotations
@@ -20,9 +20,9 @@ from pathlib import Path
 
 import tripletrail as ox
 
-from . import shacl, tt_shacl
+from . import shacl
 from .config import Env, Quality, Settings
-from .era_shapes import ShapesError, Source
+from .era_shapes import Source
 
 log = logging.getLogger(__name__)
 
@@ -92,20 +92,6 @@ def build_html(cfg: Settings, env: Env, turtle: bytes, shapes_ttl: bytes) -> byt
         return out.read_bytes() if out.exists() else None
 
 
-def engine(q: Quality) -> tuple[str, str | None]:
-    """The validator `q` asks for: ("tripletrail", its command) or ("builtin", None)."""
-    want = getattr(q, "engine", "auto")
-    if want == "builtin":
-        return "builtin", None
-    name = getattr(q, "tripletrail_bin", "tripletrail")
-    exe = tt_shacl.binary(name)
-    if exe:
-        return "tripletrail", exe
-    if want == "tripletrail":
-        raise ShapesError(f"quality.engine is tripletrail, but {name!r} is not installed")
-    return "builtin", None
-
-
 # Raised when the way TripleTrail's checks are run changes their results, so every graph is
 # validated again: 2 = ERA's shapes 4.0.2 had made `tripletrail validate` fail without a report,
 # which was read as "conforms" (atlas.tt_shacl); 3 = the results per rule are counted in full
@@ -116,16 +102,11 @@ TT_CHECK_VERSION = 3
 def run_fingerprint(q: Quality, shapes_fp: str | None, vocab_fp: str = "") -> str | None:
     """What a graph was validated with: the shapes, plus the rules left out by configuration
     (so changing `quality.exclude_shapes` validates every graph again), the vocabularies and
-    the validator (TripleTrail checks constraints atlas.shacl reports as unsupported)."""
-    excl = sorted(q.exclude_shapes)
-    try:
-        name = engine(q)[0]
-    except ShapesError:
-        name = "tripletrail"
-    tag = "" if name == "builtin" else f"\nengine:{name}" + (f"/{TT_CHECK_VERSION}" if name == "tripletrail" else "")
-    if shapes_fp is None or not (excl or vocab_fp or tag):
-        return shapes_fp
-    extra = "\n".join(excl) + (f"\nvocab:\n{vocab_fp}" if vocab_fp else "") + tag
+    the version of the validator's checks. A test keeps the value for the default settings."""
+    if shapes_fp is None:
+        return None
+    extra = ("\n".join(sorted(q.exclude_shapes)) + (f"\nvocab:\n{vocab_fp}" if vocab_fp else "")
+             + f"\nengine:tripletrail/{TT_CHECK_VERSION}")
     return hashlib.sha256((shapes_fp + "\n" + extra).encode()).hexdigest()
 
 

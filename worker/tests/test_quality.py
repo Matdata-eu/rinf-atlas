@@ -1,14 +1,19 @@
-"""Data quality layer: the SHACL validator on the mirror (no database, no network)."""
-import time
+"""Data quality: what `tripletrail validate` finds with every kind of constraint, the run's
+fingerprint and the report (no database, no network)."""
+import os
+import shutil
+from dataclasses import replace
 
 import pytest
 import tripletrail as ox
-from atlas import mirror, quality, shacl
+from atlas import config, mirror, quality, shacl, tt_shacl
 
 SH = shacl.SH
 G = "http://ex/graph/data"
 ONTO = "http://ex/graph/ontology"
 SHAPES = "http://ex/graph/shapes"
+EXE = shutil.which(os.environ.get("ATLAS_TRIPLETRAIL_BIN", "tripletrail"))
+needs_tt = pytest.mark.skipif(EXE is None, reason="the tripletrail command is not installed")
 
 ONTOLOGY = """
 @prefix ex: <http://ex/> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
@@ -89,13 +94,14 @@ def _results(run):
              r.value) for r in run.results}
 
 
-def _validate(st, **kw):
-    return shacl.validate_graph(st, G, SHAPES, [ONTO], **kw)
+def _validate(st, tmp_path, limits=None):
+    return tt_shacl.validate_graph(st, G, SHAPES, [ONTO], limits or shacl.Limits(), str(tmp_path / "tt"), EXE)
 
 
+@needs_tt
 @pytest.mark.parametrize("skolem", [False, True])
 def test_core_and_sparql_constraints(tmp_path, skolem):
-    run = _validate(_store(tmp_path, skolem))
+    run = _validate(_store(tmp_path, skolem), tmp_path)
     res = _results(run)
     bad, good = "<http://ex/bad>", "<http://ex/good>"
     expected = {
@@ -113,75 +119,39 @@ def test_core_and_sparql_constraints(tmp_path, skolem):
         (bad, "Prev", "Disjoint", good),
         (good, "Next", "MaxCount", None),  # ex:bad and ex:other both point to it (inverse path)
         (bad, "Parts", "QualifiedMaxCount", None),
-        (bad, "PointShape", "SPARQL", bad),  # $this bound by a triple pattern: runs unbound
-        (bad, "PointShape", "SPARQL", None),  # $this only inside NOT EXISTS: pre-bound with VALUES
-        ("<http://ex/noname>", "PointShape", "SPARQL", None),
+        # the focus node is the value of a constraint that binds no ?value
+        (bad, "PointShape", "SPARQL", bad),
+        ("<http://ex/noname>", "PointShape", "SPARQL", "<http://ex/noname>"),
         ("<http://ex/other>", "UntypedShape", "NodeKind", "<http://ex/other>"),  # SPARQL target
         ("<http://ex/c1>", "ClosedShape", "Closed", '"1"^^<http://www.w3.org/2001/XMLSchema#integer>'),
     }
-    assert expected <= res, expected - res
-    # nothing on the conforming station, and the subclass target reached it
-    assert not [r for r in res if r[0] == good and r[1] not in ("Next",)]
-    assert {r[0] for r in res} <= {bad, good, "<http://ex/noname>", "<http://ex/other>", "<http://ex/c1>"}
-    assert not run.unsupported and not run.partial
-    msgs = {r.message for r in run.results if r.value == bad and r.component.endswith("SPARQLConstraintComponent")}
-    assert msgs == {"http://ex/bad links to itself"}
+    assert res == expected
+    assert not run.unsupported
+    msgs = {r.message for r in run.results if r.focus == bad and r.component.endswith("SPARQLConstraintComponent")}
+    assert msgs == {"http://ex/bad links to itself", "No comment"}  # {$this} filled in
     assert run.totals[shacl.WARNING] == 3 and run.totals[shacl.INFO] == 1
     nxt = next(r for r in run.results if r.shape.endswith("/Next"))
     assert nxt.path == "^<http://ex/prev>" and nxt.path_ttl == "[ sh:inversePath <http://ex/prev> ]"
 
 
-def test_scratch_store_gives_the_same_results(tmp_path):
-    base = _results(_validate(_store(tmp_path)))
-    assert _results(_validate(_store(tmp_path), scratch="")) == base
-    # on disk: SPARQL runs in a child process on a copy (killable on timeout)
-    st = ox.Store(str(tmp_path / "mirror"))
-    for g, ttl in ((ONTO, ONTOLOGY), (G, DATA), (SHAPES, SHAPES_TTL)):
-        st.load(ttl.encode(), format=ox.RdfFormat.TURTLE, to_graph=ox.NamedNode(g))
-    scratch = tmp_path / "scratch"
-    assert _results(_validate(st, scratch=str(scratch))) == base
-    assert not scratch.exists()
+def test_run_fingerprint_of_the_default_settings_stays_the_same():
+    """A server validates every dataset again when this value changes (46 minutes for all of PROD):
+    change it only together with TT_CHECK_VERSION, when the results change."""
+    q = config.Quality()
+    assert quality.run_fingerprint(q, "abc", "g1 1") == "318f1e6982f1bd6d91c05e6ffdaa7bc49f5db1785954bb2c4b82bd5f6a647d0a"
+    assert quality.run_fingerprint(replace(q, exclude_shapes=[]), "abc") == "83e2cc523c64e54422a45413de6d057fdaedb51c42d474bd6dc8a0fa854ffc33"
 
 
-def test_limits_cap_results_and_deadline(tmp_path):
-    st = _store(tmp_path)
-    run = _validate(st, limits=shacl.Limits(max_per_constraint=1, max_total=3))
-    assert run.kept() == 3 and sum(run.totals.values()) > 3
-    assert "results kept" in run.note()
-    late = _validate(st, limits=shacl.Limits(deadline=time.time() - 1))
-    assert late.partial and late.node_shapes_checked == 0 and "time budget" in late.note()
+def test_run_fingerprint_follows_exclusions_and_vocabularies():
+    def fp(*excluded, shapes="abc", vocab=""):
+        return quality.run_fingerprint(config.Quality(exclude_shapes=list(excluded)), shapes, vocab)
+    assert fp("x", shapes=None) is None
+    assert fp("x", "y") == fp("y", "x")
+    assert len({fp(), fp("x"), fp("x", "y"), fp(shapes="abd"), fp(vocab="g1 1"), fp(vocab="g1 2")}) == 6
 
 
-def test_excluded_shapes(tmp_path):
-    run = _validate(_store(tmp_path), limits=shacl.Limits(exclude=["http://ex/PointShape", "Closed"]))
-    assert {r.shape for r in run.results} == {"http://ex/UntypedShape"}
-
-
-def test_excluded_sparql_constraint(tmp_path):
-    st = _store(tmp_path)
-    full = _validate(st)
-    run = _validate(st, limits=shacl.Limits(exclude=["http://ex/NeedsComment"]))
-    assert any("No comment" in (r.message or "") for r in full.results)
-    assert not any("No comment" in (r.message or "") for r in run.results)
-    # the other constraints of the same node shape still run
-    assert any("links to itself" in (r.message or "") for r in run.results)
-    assert run.excluded == {"http://ex/NeedsComment"} and "NeedsComment" in run.note()
-
-
-def test_run_fingerprint_follows_exclusions():
-    from types import SimpleNamespace as NS
-    cfg = lambda ex: NS(exclude_shapes=ex, engine="builtin")  # noqa: E731 - also with tripletrail installed
-    assert quality.run_fingerprint(cfg([]), "abc") == "abc"
-    assert quality.run_fingerprint(cfg(["x"]), None) is None
-    a, b = quality.run_fingerprint(cfg(["x", "y"]), "abc"), quality.run_fingerprint(cfg(["y", "x"]), "abc")
-    assert a == b and a != "abc" and a != quality.run_fingerprint(cfg(["x"]), "abc")
-    # the vocabularies the checks ran with count too
-    assert quality.run_fingerprint(cfg([]), "abc", "") == "abc"
-    v1, v2 = quality.run_fingerprint(cfg([]), "abc", "g1 |1"), quality.run_fingerprint(cfg([]), "abc", "g1 |2")
-    assert v1 != "abc" and v1 != v2
-
-
-def test_derived_datatypes_are_kept():
+@needs_tt
+def test_derived_datatypes_are_kept(tmp_path):
     """The TripleTrail store keeps xsd:unsignedInt and xsd:dateTimeStamp as loaded (Oxigraph
     stored them as xsd:integer and xsd:dateTime): sh:datatype checks the datatype as written."""
     ttl = """
@@ -201,13 +171,14 @@ ex:str a ex:T ; ex:u "5" ; ex:d "2026-08-02T22:00:00Z" .
     st.load(data.encode(), format=ox.RdfFormat.TURTLE, to_graph=ox.NamedNode(G))
     assert {q.object.datatype.value.rsplit("#")[1] for q in st.quads_for_pattern(ox.NamedNode("http://ex/ok"), None, None)
             if isinstance(q.object, ox.Literal)} == {"unsignedInt", "dateTimeStamp"}
-    res = {(r.focus, r.shape.rsplit("/", 1)[-1]) for r in shacl.validate_graph(st, G, SHAPES, []).results}
+    res = {(r.focus, r.shape.rsplit("/", 1)[-1]) for r in _validate(st, tmp_path).results}
     assert res == {("<http://ex/neg>", "U"), ("<http://ex/neg>", "D"), ("<http://ex/str>", "U"),
                    ("<http://ex/str>", "D")}
 
 
+@needs_tt
 def test_report_is_a_standard_validation_report(tmp_path):
-    run = _validate(_store(tmp_path))
+    run = _validate(_store(tmp_path), tmp_path)
     ttl = shacl.report_turtle(run, report_iri="urn:x:report", created="2026-10-14T00:00:00Z", about="test")
     st = ox.Store()
     st.load(ttl.encode(), format=ox.RdfFormat.TURTLE)
@@ -218,31 +189,6 @@ def test_report_is_a_standard_validation_report(tmp_path):
     assert bool(q("ASK { ?x sh:resultPath [ sh:inversePath <http://ex/prev> ] }"))
     clean = shacl.Run(graph=G)
     assert "sh:conforms true" in shacl.report_turtle(clean, report_iri="urn:x", created="2026-10-14T00:00:00Z")
-
-
-def test_remote_query_timeout(tmp_path):
-    st = ox.Store(str(tmp_path / "s"))
-    st.extend(ox.Quad(ox.NamedNode(f"http://ex/s{i}"), ox.NamedNode("http://ex/p"), ox.Literal(str(i)))
-              for i in range(3000))
-    del st
-    rq = shacl.RemoteQueries(str(tmp_path / "s"))
-    try:
-        names, rows = rq.query("SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }", 30)
-        assert names == ["n"] and shacl._unpack(rows[0][0]).value == "3000"
-        with pytest.raises(shacl.QueryTimeout):
-            # the FILTER keeps TripleTrail from counting the cross product without evaluating it
-            rq.query("SELECT (COUNT(*) AS ?n) WHERE { ?a ?b ?c . ?d ?e ?f . ?g ?h ?i FILTER(?c != ?i) }", 0.5)
-        with pytest.raises(SyntaxError):
-            rq.query("SELECT nonsense", 30)
-        assert len(rq.query('SELECT ?s WHERE { ?s ?p "7" }', 30)[1]) == 1  # restarted after the kill
-    finally:
-        rq.close()
-
-
-def test_binds_this_heuristic():
-    assert shacl._binds_this("SELECT $this WHERE { $this a <x> . FILTER NOT EXISTS { $this <p> ?v } }")
-    assert not shacl._binds_this("SELECT $this WHERE { FILTER NOT EXISTS { $this <p> ?v } }")
-    assert not shacl._binds_this("SELECT $this WHERE { MINUS { $this <http://x#p> ?v } } # $this here")
 
 
 def test_shapes_turtle_restores_blank_nodes(tmp_path):

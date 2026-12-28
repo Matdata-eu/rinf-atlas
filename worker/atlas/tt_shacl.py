@@ -1,14 +1,11 @@
 """Data quality with TripleTrail's SHACL validator (https://github.com/Matdata-eu/tripletrail).
 
-`atlas.shacl` checks SHACL Core in Python and runs ERA's SHACL-SPARQL constraints one by one
-on the mirror. TripleTrail's `tripletrail validate` implements SHACL Core and SHACL-SPARQL
-completely and natively: on Infrabel's graph (0088, 676k triples, ERA shapes v3.3.4) it takes
-17 s where `atlas.shacl` takes 6 minutes, with the same results, and the two rules
-`quality.exclude_shapes` leaves out for their cost add 2 s instead of minutes.
+TripleTrail's `tripletrail validate` implements SHACL Core and SHACL-SPARQL completely and
+natively: Infrabel's graph (0088, 676k triples, ERA shapes v3.3.4) takes 17 s.
 
 The provider graph and the vocabulary graphs are written to one N-Triples file, the shapes to
 Turtle (the mirror's skolem IRIs turned back into blank nodes, except for the shapes
-themselves, so a result names a property shape as `atlas.shacl` does), and the report is read
+themselves, so a result names its property shape), and the report is read
 back into a `shacl.Run`: the same dedup, caps and counts, so `quality.store_run` and the rest
 of the data quality layer do not change.
 
@@ -175,10 +172,9 @@ def _is_result(objects) -> bool:
 
 
 def read_report(report: ShapesGraph, appears, limits: Limits, run: Run, state: _Seen | None = None) -> None:
-    """Results of a W3C validation report into `run`, as `atlas.shacl.Validator.add` keeps them:
-    one per (focus, shape, component, value, path), counted in full, kept up to the caps.
+    """Results of a W3C validation report into `run`, one per (focus, shape, component, value, path), counted in full, kept up to the caps.
     TripleTrail gives each row of a SPARQL constraint a result, also rows that repeat another
-    (on Infrabel's graph, 3,296 of 125,896): those are counted once, as atlas.shacl does.
+    (on Infrabel's graph, 3,296 of 125,896): those are counted once.
     `state` carries the dedup and the caps over when a report is read in parts."""
     state = state or _Seen()
     seen, kept, in_graph = state.keys, state.kept, state.in_graph
@@ -209,7 +205,7 @@ def read_report(report: ShapesGraph, appears, limits: Limits, run: Run, state: _
         message = _english(report, r)
         if message and "{" in message:
             # TripleTrail (0.1.0 on) fills in a SPARQL constraint's message template; for a
-            # placeholder that is left, fill in the focus node and the value, as atlas.shacl does.
+            # placeholder that is left, fill in the focus node and the value.
             message = _fill(message, {"this": focus, **({"value": value} if value is not None else {})})
         # Two SPARQL constraints of one node shape that bind no ?value both give the focus node
         # as the value: their messages tell them apart.
@@ -291,14 +287,9 @@ def validate_graph(store: ox.Store, graph: str, shapes_graph: str, vocab_graphs:
                      f, format=ox.RdfFormat.N_TRIPLES)
     shapes, run.excluded = shapes_triples(
         (q.triple for q in store.quads_for_pattern(None, None, None, ox.NamedNode(shapes_graph))), limits.exclude)
-    sg = ShapesGraph(shapes)
-    run.node_shapes = run.node_shapes_checked = sum(
-        1 for s, d in sg.spo.items() if _TARGETS & d.keys() and SH + "deactivated" not in d)
     shapes_file = work / "shapes.nt"
-    run.timings["(write data and shapes)"] += time.time() - t0
 
     report_file = work / "report.nt"
-    t1 = time.time()
     true = ox.Literal("true", datatype=ox.NamedNode("http://www.w3.org/2001/XMLSchema#boolean"))
     while True:
         with open(shapes_file, "wb") as f:
@@ -327,10 +318,8 @@ def validate_graph(store: ox.Store, graph: str, shapes_graph: str, vocab_graphs:
             shapes.append(ox.Triple(ox.NamedNode(iri), ox.NamedNode(SH + "deactivated"), true))
             continue
         raise TripleTrailError(f"tripletrail validate failed ({p.returncode}): {err[-1000:] or 'no report'}")
-    run.timings["(tripletrail validate)"] += time.time() - t1
     data.unlink(missing_ok=True)
 
-    t2 = time.time()
     def appears(t) -> bool:
         # A focus node can be a literal (a shape targeting the objects of a property): never a subject.
         if not isinstance(t, ox.Literal) and next(iter(data_store.quads_for_pattern(t, None, None, g)), None) is not None:
@@ -340,6 +329,5 @@ def validate_graph(store: ox.Store, graph: str, shapes_graph: str, vocab_graphs:
         return next(iter(data_store.quads_for_pattern(None, None, t, g)), None) is not None
 
     read_report_file(report_file, appears, limits, run)
-    run.timings["(read report)"] += time.time() - t2
     run.seconds = time.time() - t0
     return run
