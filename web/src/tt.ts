@@ -415,7 +415,10 @@ export function gisUrls(st: QueryState, queryables: Set<string> | null): TTGis {
   }
   if (one) {
     const items = `${base}/ogc/collections/${encodeURIComponent(one)}/items`;
-    out.items = parts.length ? `${items}?${new URLSearchParams({ filter: parts.join(' AND ') })}` : items;
+    const p = new URLSearchParams();
+    if (st.bbox) p.set('bbox', st.bbox.join(','));
+    if (parts.length) p.set('filter', parts.join(' AND '));
+    out.items = String(p) ? `${items}?${p}` : items;
   }
   return out;
 }

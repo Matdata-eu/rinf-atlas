@@ -244,13 +244,14 @@ classes TripleTrail finds in the data, such as `Geometry`, are left out),
 `collections/{id}/queryables`, and `collections/{id}/items` as paged GeoJSON
 with `next` links (`limit` at least 1). Items take a `bbox` and a CQL2 `filter`
 on the facets (`filter-lang=cql2-text`); the web app's **Open in GIS** builds one
-from the current filters for the selected class. Uncached item pages currently
+from the current filters for the selected class, and from the map view when
+"Limit to map view" is on. Uncached item pages currently
 take several seconds each (tripletrail#732), so for a whole country the vector
 tiles are faster.
 
 **Vector tiles**: the map API's tiles above, with `collection=` repeated for the
 classes you want, and `/tt/{env}/tiles/style.json` as the style. **Open in GIS**
-gives a tile URL that keeps the classes, filters, search and datasets.
+gives a tile URL that keeps the classes, filters, search and datasets, not the map view.
 
 **From a web page on another site**: GET on `/tt/{env}/tiles…` and `/tt/{env}/ogc…` answers with
 `Access-Control-Allow-Origin: *`, for example
