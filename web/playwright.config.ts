@@ -10,10 +10,13 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: 0,
+  // Playwright takes half of the processors by itself; the runner has 4.
+  workers: process.env.CI ? 4 : undefined,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: process.env.ATLAS_URL || `http://localhost:${process.env.ATLAS_PORT || 8080}`,
-    trace: 'retain-on-failure',
+    // Every test records its trace. Without the film of the page that costs half as much.
+    trace: { mode: 'retain-on-failure', screenshots: false, snapshots: true, sources: false },
     screenshot: 'only-on-failure',
     // PW_CHANNEL=chrome uses the installed Google Chrome (as CI does) instead of
     // Playwright's own Chromium download.
