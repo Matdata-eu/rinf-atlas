@@ -3,7 +3,7 @@
 // Layers with a key come through the API's tile proxy, so the key stays there.
 import type * as maplibregl from 'maplibre-gl';
 import { api, type MapLayer } from './api';
-import { onMapReady, OVERLAY_BEFORE } from './map';
+import { belowData, onMapReady, OVERLAY_BEFORE } from './map';
 import { changed, h, store } from './state';
 
 /** Map ids of a layer's MapLibre source and style layers. */
@@ -16,7 +16,7 @@ function addToMap(map: maplibregl.Map, l: MapLayer, on: boolean) {
   map.addSource(sourceId(l), l.type === 'vector'
     ? { type: 'vector', ...common }
     : { type: 'raster', tileSize: l.tile_size, ...common });
-  const before = l.position === 'above' ? OVERLAY_BEFORE : 'rinf-fill';
+  const before = l.position === 'above' ? OVERLAY_BEFORE : belowData();
   const visibility = on ? 'visible' : 'none';
   if (l.type === 'vector') {
     (l.style ?? []).forEach((st, i) => {
