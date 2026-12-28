@@ -13,11 +13,10 @@ import { isDark, onThemeChange } from './theme';
 import { isApplyingUrl } from './url';
 import { casingColor, describeValue, onThemeStyleChange, themeStyle } from './thematic';
 import { queuedTiles } from './tile-queue';
+import { bind, classLayers, classOf, DATA_LAYERS, geomIs, GEOM_FILTER, layerOf, QA_LAYERS } from './map-layers';
 
 
 const SRC = 'rinf';
-const SOURCE_LAYER = 'features';
-const DATA_LAYERS = ['rinf-fill', 'rinf-line', 'rinf-circle'];
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 const PROFILE_COLOR = '#d6336c';
 
@@ -41,73 +40,41 @@ export function setTipNote(fn: typeof tipNote) { tipNote = fn; }
 /** Layer id the overlays are inserted below (the selection highlight stays on top). */
 export const OVERLAY_BEFORE = 'sel-fill';
 
-const geomIs = (...types: string[]): ExpressionSpecification => ['in', ['geometry-type'], ['literal', types]];
-
-/** Data quality highlight: worst SHACL severity of the feature (tile property `qa`). */
-export const QA_COLORS = { 3: '#d92d20', 2: '#f79009', 1: '#2e90fa' } as const;
-const QA_COLOR = ['match', ['to-number', ['coalesce', ['get', 'qa'], 0]],
-  3, QA_COLORS[3], 2, QA_COLORS[2], 1, QA_COLORS[1], 'rgba(0,0,0,0)'] as unknown as ExpressionSpecification;
-const hasIssue = (...types: string[]): ExpressionSpecification =>
-  ['all', geomIs(...types), ['>=', ['to-number', ['coalesce', ['get', 'qa'], 0]], 1]] as unknown as ExpressionSpecification;
-const QA_LAYERS = ['qa-line', 'qa-circle'];
 const QA_LEVEL: Record<string, number> = { violation: 3, warning: 2, info: 1 };
-const QA_OF_TT = ['match', ['coalesce', ['get', 'quality'], ''],
-  'violation', 3, 'warning', 2, 'info', 1, 0] as unknown as ExpressionSpecification;
-
-// ---------- TripleTrail tiles (2.0): a source layer per class ----------
-// The layers above stay as they are (source layer `features`, empty in TripleTrail's tiles) and
-// keep their place in the stack; each gets a copy per class right below it, `{layer}@{class}`.
-// Expressions are written once for one layer holding every class: in a copy, ['get', 'class']
-// becomes the copy's class and the colour value `v` is TripleTrail's `value`.
-const CLONED = ['rinf-fill', 'rinf-line-casing', 'qa-line', 'rinf-line', 'rinf-circle', 'qa-circle'];
-let clones: Record<string, string[]> = {};
-const classOfLayer = (id: string): string | null => (id.includes('@') ? id.slice(id.indexOf('@') + 1) : null);
-const logicalOf = (id: string) => id.split('@')[0];
-/** The layer and its copies per class. */
-const ids = (logical: string) => [logical, ...(clones[logical] ?? [])];
-
-function bind(e: unknown, cls: string): unknown {
-  if (!Array.isArray(e)) return e;
-  if (e.length === 2 && e[0] === 'get' && e[1] === 'class') return cls;
-  if (e.length === 2 && (e[0] === 'get' || e[0] === 'has') && e[1] === 'v') return [e[0], 'value'];
-  // The data quality level `qa` (0 to 3) is TripleTrail's `quality` property (prop.{c}=quality).
-  if (e.length === 2 && e[0] === 'get' && e[1] === 'qa') return QA_OF_TT;
-  if (e[0] === 'literal') return e;
-  return e.map((x) => bind(x, cls));
+/** Ids of the layers on the map per layer of map-layers.ts: one for each class of the environment. */
+let layerIds: Record<string, string[]> = {};
+const ids = (layer: string) => layerIds[layer] ?? [];
+function setPaint(layer: string, prop: string, v: unknown) {
+  for (const id of ids(layer)) map.setPaintProperty(id, prop as never, bind(v, classOf(id)) as never);
 }
-const forLayer = (id: string, v: unknown) => { const c = classOfLayer(id); return c ? bind(v, c) : v; };
-function setPaint(logical: string, prop: string, v: unknown) {
-  for (const id of ids(logical)) map.setPaintProperty(id, prop as never, forLayer(id, v) as never);
+function setLayout(layer: string, prop: string, v: unknown) {
+  for (const id of ids(layer)) map.setLayoutProperty(id, prop as never, bind(v, classOf(id)) as never);
 }
-function setLayout(logical: string, prop: string, v: unknown) {
-  for (const id of ids(logical)) map.setLayoutProperty(id, prop as never, forLayer(id, v) as never);
-}
-function setFilterAll(logical: string, f: ExpressionSpecification) {
-  for (const id of ids(logical)) map.setFilter(id, forLayer(id, f) as ExpressionSpecification);
+function setFilterAll(layer: string, f: ExpressionSpecification) {
+  for (const id of ids(layer)) map.setFilter(id, bind(f, classOf(id)) as ExpressionSpecification);
 }
 
-/** (Re)makes the per-class copies for the environment's classes (none before its meta is in). */
-function rebuildClones(s: AppState = store.get()) {
+/** Where layers go that lie below the data: before the lowest data layer, or where that will be. */
+export const belowData = () => map.getStyle().layers.find((l) => 'source' in l && l.source === SRC)?.id ?? 'profile-casing';
+
+/** (Re)makes the data layers for the environment's classes (none before its meta is in). */
+function rebuildLayers(s: AppState = store.get()) {
   if (!map || !loaded) return;
-  for (const id of Object.values(clones).flat()) if (map.getLayer(id)) map.removeLayer(id);
-  clones = {};
+  for (const id of Object.values(layerIds).flat()) if (map.getLayer(id)) map.removeLayer(id);
+  layerIds = {};
   const cls = s.env ? s.meta?.classes ?? [] : [];
-  if (!cls.length) return;
   // Lowest draw order first: later layers are drawn on top.
   const order = cls.map((c, i) => ({ c: c.class, rank: drawOrder(c, i) })).sort((a, b) => a.rank - b.rank).map((x) => x.c);
-  const specs = map.getStyle().layers;
-  for (const logical of CLONED) {
-    const spec = specs.find((l) => l.id === logical) as maplibregl.LayerSpecification & { 'source-layer'?: string; filter?: unknown };
-    if (!spec) continue;
-    clones[logical] = order.map((c) => `${logical}@${c}`);
-    for (const c of order) {
-      // Paint and layout too: the data quality halo's colour reads `qa` (TripleTrail's `quality`).
-      const bound = (o: unknown) => (o ? Object.fromEntries(Object.entries(o as Record<string, unknown>).map(([k, v]) => [k, bind(v, c)])) : o);
-      map.addLayer({ ...spec, id: `${logical}@${c}`, 'source-layer': c, ...(spec.filter ? { filter: bind(spec.filter, c) } : {}),
-        ...('paint' in spec && spec.paint ? { paint: bound(spec.paint) } : {}),
-        ...('layout' in spec && spec.layout ? { layout: bound(spec.layout) } : {}) } as maplibregl.LayerSpecification, logical);
-    }
+  // The rings of points with an issue go over the line profile, but under the vehicle check and
+  // the deployer's own layers, which can be on the map already.
+  const all = map.getLayersOrder();
+  const overProfile = all[all.indexOf('profile-ops') + 1];
+  for (const l of classLayers(SRC, order)) {
+    const layer = layerOf(l.id);
+    (layerIds[layer] ??= []).push(l.id);
+    map.addLayer(l, layer === 'qa-circle' ? overProfile : 'profile-casing');
   }
+  for (const id of QA_LAYERS) setLayout(id, 'visibility', s.qa ? 'visible' : 'none');
   applyStyle(s);
 }
 const QA_SEVERITY: Record<number, 'violation' | 'warning' | 'info'> = { 3: 'violation', 2: 'warning', 1: 'info' };
@@ -143,16 +110,9 @@ function sized(stops: number[], mul?: ExpressionSpecification, add = 0): Express
   return out as ExpressionSpecification;
 }
 
-const GEOM_FILTER: Record<string, ExpressionSpecification> = {
-  'rinf-fill': geomIs('Polygon', 'MultiPolygon'),
-  'rinf-line': geomIs('LineString', 'MultiLineString'),
-  'rinf-line-casing': geomIs('LineString', 'MultiLineString'),
-  'rinf-circle': geomIs('Point', 'MultiPoint'),
-};
-
 /** Paint, layout and filters of the data layers: class colours, or the "Colour by" theme. */
 function applyStyle(s: AppState = store.get()) {
-  if (!map || !map.getLayer('rinf-line')) return;
+  if (!map) return;
   const cls = colorExpr(s);
   const t = themeStyle(cls);
   const sort = sortKeyExpr(s);
@@ -234,7 +194,6 @@ function basemapPaint(): Partial<Record<RasterPaintKey, number>> {
 
 export function initMap(container: HTMLElement) {
   const s = store.get();
-  const sl = { 'source-layer': SOURCE_LAYER };
   map = new maplibregl.Map({
     container,
     center: [s.view.lng, s.view.lat],
@@ -261,25 +220,7 @@ export function initMap(container: HTMLElement) {
       layers: [
         { id: 'osm', type: 'raster', source: 'osm', paint: basemapPaint() },
         { id: 'orm', type: 'raster', source: 'orm', layout: { visibility: s.orm ? 'visible' : 'none' } },
-        { id: 'rinf-fill', type: 'fill', source: SRC, ...sl, filter: geomIs('Polygon', 'MultiPolygon'),
-          layout: { 'fill-sort-key': sortKeyExpr(s) },
-          paint: { 'fill-color': colorExpr(s), 'fill-opacity': 0.35, 'fill-outline-color': colorExpr(s) } },
-        { id: 'rinf-line-casing', type: 'line', source: SRC, ...sl, filter: geomIs('LineString', 'MultiLineString'),
-          layout: { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' },
-          paint: { 'line-color': '#000', 'line-width': 4 } },
-        { id: 'qa-line', type: 'line', source: SRC, ...sl, filter: hasIssue('LineString', 'MultiLineString', 'Polygon', 'MultiPolygon'),
-          layout: { 'line-cap': 'round', 'line-join': 'round', visibility: s.qa ? 'visible' : 'none' },
-          paint: { 'line-color': QA_COLOR, 'line-opacity': 0.75, 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 4, 10, 7, 15, 12] } },
-        { id: 'rinf-line', type: 'line', source: SRC, ...sl, filter: geomIs('LineString', 'MultiLineString'),
-          layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': sortKeyExpr(s) },
-          paint: { 'line-color': colorExpr(s), 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 1.2, 10, 2.5, 15, 5] } },
-        { id: 'rinf-circle', type: 'circle', source: SRC, ...sl, filter: geomIs('Point', 'MultiPoint'),
-          layout: { 'circle-sort-key': sortKeyExpr(s) },
-          paint: {
-            'circle-color': colorExpr(s),
-            'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 2.5, 10, 4.5, 15, 7],
-            'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 4, 0.4, 10, 1.2],
-          } },
+        // the data layers go here, once the environment's classes are known (rebuildLayers)
         // Line profile: the sections in the strip, the hovered one, and their operational points.
         { id: 'profile-casing', type: 'line', source: 'profile', layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: { 'line-color': '#111', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 4, 12, 9], 'line-opacity': 0.45 } },
@@ -291,13 +232,6 @@ export function initMap(container: HTMLElement) {
         { id: 'profile-ops', type: 'circle', source: 'profile-ops',
           paint: { 'circle-color': '#fff', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 2.5, 12, 5],
             'circle-stroke-color': PROFILE_COLOR, 'circle-stroke-width': 2 } },
-        { id: 'qa-circle', type: 'circle', source: SRC, ...sl, filter: hasIssue('Point', 'MultiPoint'),
-          layout: { visibility: s.qa ? 'visible' : 'none' },
-          paint: {
-            'circle-opacity': 0, 'circle-stroke-color': QA_COLOR,
-            'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 5, 10, 8, 15, 11],
-            'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 4, 1.5, 10, 2.5, 15, 3],
-          } },
         { id: 'sel-fill', type: 'fill', source: 'selection', filter: geomIs('Polygon', 'MultiPolygon'),
           paint: { 'fill-color': '#ffd400', 'fill-opacity': 0.45 } },
         { id: 'sel-line-casing', type: 'line', source: 'selection', filter: geomIs('LineString', 'MultiLineString', 'Polygon', 'MultiPolygon'),
@@ -371,12 +305,12 @@ export function initMap(container: HTMLElement) {
   map.on('sourcedata', (e) => { if (e.sourceId === SRC) firstTiles(); });
   map.on('idle', firstTiles);
   map.on('load', () => {
-    loaded = true; applyStyle(); rebuildClones(); onMoveEnd(); refreshData();
+    loaded = true; rebuildLayers(); onMoveEnd(); refreshData();
     for (const fn of loadWaiters.splice(0)) fn(map);
   });
 
   store.subscribe((s, prev) => {
-    if (changed(s, prev, 'meta', 'env')) rebuildClones(s);
+    if (changed(s, prev, 'meta', 'env')) rebuildLayers(s);
     if (changed(s, prev, 'meta', 'colorBy')) applyStyle(s); // theme / hidden entries: onThemeStyleChange
     if (changed(s, prev, 'orm')) map.setLayoutProperty('orm', 'visibility', s.orm ? 'visible' : 'none');
     if (changed(s, prev, 'qa')) for (const id of QA_LAYERS) setLayout(id, 'visibility', s.qa ? 'visible' : 'none');
@@ -467,7 +401,7 @@ function wireInteraction(container: HTMLElement) {
     // (sections of line while picking sections) and the vehicle check can ask for one class first.
     const prefer = preferClass ?? softPrefer;
     const rank = (f: MapGeoJSONFeature) => (prefer && f.properties.class === prefer ? -100 : 0)
-      + DATA_LAYERS.length - DATA_LAYERS.indexOf(overlayLayers.includes(f.layer.id) ? 'rinf-line' : logicalOf(f.layer.id));
+      + DATA_LAYERS.length - DATA_LAYERS.indexOf(overlayLayers.includes(f.layer.id) ? 'rinf-line' : layerOf(f.layer.id));
     fs.sort((a, b) => rank(a) - rank(b) || drawRank(b.properties.class) - drawRank(a.properties.class));
     // A feature comes back once per tile (and per layer) it is drawn in.
     const seen = new Set<string>();
@@ -523,7 +457,7 @@ function wireInteraction(container: HTMLElement) {
    *  only the top one could ever be opened. A click first lists the points behind a low-zoom dot (unthin). */
   const clickChoices = (fs: MapGeoJSONFeature[]): MapGeoJSONFeature[] => {
     if (fs.length < 2 || clickHook || (softPrefer && fs[0].properties.class === softPrefer)) return fs.slice(0, 1);
-    const kind = (f: MapGeoJSONFeature) => overlayLayers.includes(f.layer.id) ? 'rinf-line' : logicalOf(f.layer.id);
+    const kind = (f: MapGeoJSONFeature) => overlayLayers.includes(f.layer.id) ? 'rinf-line' : layerOf(f.layer.id);
     const same = fs.filter((f) => kind(f) === kind(fs[0]));
     if (!same.every((f) => f.properties.label)) return fs.slice(0, 1);
     return same.sort((a, b) => classRank(a.properties.class) - classRank(b.properties.class)
