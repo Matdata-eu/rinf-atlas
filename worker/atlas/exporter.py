@@ -17,6 +17,7 @@ import csv
 import io
 import json
 import logging
+import re
 import sqlite3
 import struct
 from collections.abc import Iterator
@@ -254,6 +255,28 @@ def union_columns(job: Job, prof: Profile) -> list[Column]:
     return cols
 
 
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+# Digits, signs, points, commas, brackets and spaces hold no function and no cell reference: a
+# gradient profile, "+0.0(15.109),+0.8(16.174)", stays as RINF has it (#388).
+_HARMLESS = re.compile(r"[-+0-9.,()\[\] ]*")
+
+
+def _is_number(v: str) -> bool:
+    try:
+        float(v)
+    except ValueError:
+        return False
+    return True
+
+
+def csv_safe(v):
+    """Neutralise text a spreadsheet would run as a formula (CSV injection). The quick export has the
+    same rule: `_csv_safe` in api/app/export.py."""
+    if isinstance(v, str) and v.startswith(_FORMULA_START) and not _is_number(v) and not _HARMLESS.fullmatch(v):
+        return "'" + v
+    return v
+
+
 def _long_rows(root: Node, r: dict, values: str):
     """One row per value: (iri, class, dataset, path, value, value_iri, datatype, lang)."""
     seen: set[str] = set()
@@ -290,7 +313,7 @@ def write_csv(job: Job, out, total: int) -> None:
         for batch in job.rows():
             nodes = job.resolve(batch)
             for r in batch:
-                w.writerows(_long_rows(nodes[r["iri"]], r, job.req.values))
+                w.writerows([csv_safe(v) for v in row] for row in _long_rows(nodes[r["iri"]], r, job.req.values))
             job.done += len(batch)
             job.progress()
     else:
@@ -300,7 +323,7 @@ def write_csv(job: Job, out, total: int) -> None:
         for batch in job.rows():
             nodes = job.resolve(batch)
             for r in batch:
-                w.writerow(_row(job, r, nodes[r["iri"]], cols))
+                w.writerow([csv_safe(v) for v in _row(job, r, nodes[r["iri"]], cols)])
             job.done += len(batch)
             job.progress()
     text.flush()
