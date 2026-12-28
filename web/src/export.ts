@@ -17,7 +17,8 @@ let dlg: HTMLDialogElement | null = null;
 let body: HTMLDivElement | null = null;
 let profiles: ExportProfiles | null = null;
 let profilesEnv = '';
-let total = 0;
+/** null: not known, while a search is on its way or when it failed. */
+let total: number | null = null;
 let polling: ReturnType<typeof setTimeout> | null = null;
 /** Jobs shown in the dialog (the one just queued first), refreshed while open. */
 const jobs = new Map<string, ExportJob>();
@@ -35,7 +36,7 @@ let gzip = false;
 /** Column keys ticked per class in the custom tree (a parent key covers its children). */
 const custom = new Map<string, Set<string>>();
 
-export function setResultTotal(n: number) { total = n; }
+export function setResultTotal(n: number | null) { total = n; }
 /** Matching elements per class, from the counts beside the classes. */
 let perClass: Record<string, number> = {};
 export function setResultClasses(n: Record<string, number>) { perClass = n; }
@@ -113,7 +114,7 @@ function render() {
   const p = profiles;
   const prof = p.profiles[0];
   const max = p.limits.max_entities;
-  const over = max != null && total > max;
+  const over = max != null && total !== null && total > max;
   const n = classesWithMatches();
 
   const fmtSel = h('select', { class: 'export-select', 'aria-label': 'Format',
@@ -170,8 +171,8 @@ function render() {
 
   body.replaceChildren(
     h('p', { class: 'export-sum' },
-      h('b', {}, `${fmt.format(total)} ${total === 1 ? 'element' : 'elements'}`),
-      `${n ? ` in ${n} ${n === 1 ? 'class' : 'classes'}` : ''} ${total === 1 ? 'matches' : 'match'} the current filters${s.limitToView ? ' and map view' : ''}.`),
+      h('b', {}, total === null ? 'All elements' : `${fmt.format(total)} ${total === 1 ? 'element' : 'elements'}`),
+      `${n ? ` in ${n} ${n === 1 ? 'class' : 'classes'}` : ''} ${total === null ? 'that ' : ''}${total === 1 ? 'matches' : 'match'} the current filters${s.limitToView ? ' and map view' : ''}.`),
     h('section', { class: 'export-sec' },
       h('h3', {}, 'Quick export'),
       h('p', { class: 'muted small' }, 'The columns you see as facets, straight from the index. Downloads at once. Geometries come with the full export.'),
@@ -187,7 +188,7 @@ function render() {
       h('div', { class: 'export-row' }, h('span', { class: 'export-k' }, 'Format'), fmtSel,
         h('span', { class: 'muted small export-fmt-desc' }, fmtInfo()?.description ?? '')),
       ...opts,
-      over ? h('p', { class: 'error small' }, `This instance limits exports to ${fmt.format(max!)} elements; narrow the selection (${fmt.format(total)} now).`) : null,
+      over ? h('p', { class: 'error small' }, `This instance limits exports to ${fmt.format(max!)} elements; narrow the selection (${fmt.format(total!)} now).`) : null,
       h('div', { class: 'export-btns' }, btn, h('span', { id: 'export-queue-msg', class: 'muted small' }))),
     h('section', { class: 'export-sec', id: 'export-jobs' }, h('h3', {}, 'Your exports'), h('p', { class: 'muted small' }, 'Nothing yet.')),
   );

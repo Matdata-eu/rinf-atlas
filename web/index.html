@@ -75,6 +75,7 @@
           </div>
         </div>
         <p id="results-said" class="sr-only" role="status"></p>
+        <p id="results-wait-said" class="sr-only" role="status"></p>
         <div class="side-body">
           <section id="pane-filters" class="pane" role="tabpanel" aria-labelledby="tab-filters">
             <div id="view-bar" class="view-bar" hidden></div>
@@ -105,6 +106,7 @@
               <button id="export-open" class="btn btn-small" type="button" title="Download every matching element: quick CSV/Excel of the facet columns, or a full export with every RINF property as RDF, table or GIS file">Export…</button>
               <button id="export-gis" class="btn btn-small" type="button" title="Copy the OGC API URL of these results, to load them as layers in QGIS or ArcGIS">Open in GIS</button>
             </div>
+            <p id="results-wait" class="results-wait" hidden></p>
             <p id="results-unlocated" class="export-msg" hidden></p>
             <div id="results-none" class="results-none"></div>
             <ol id="results" class="results"></ol>

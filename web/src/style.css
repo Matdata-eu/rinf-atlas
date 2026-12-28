@@ -382,6 +382,9 @@ a.btn { color: inherit; text-decoration: none; } /* links that act as buttons lo
 .result-row .zoom-btn { margin-top: 3px; opacity: 0.55; }
 .result-row:hover .zoom-btn, .result-row .zoom-btn:focus-visible { opacity: 1; }
 .results .empty { padding: 16px 4px; }
+/* A new search is on its way: what is shown is the answer to the one before. */
+.results-wait { position: sticky; top: -12px; z-index: 1; margin: 0; padding: 8px 4px; background: var(--surface); color: var(--muted); }
+:is(.results, .results-none, .badge, #results-unlocated)[aria-busy="true"] { opacity: 0.45; transition: opacity 0.2s; }
 .results-none:not(:empty) { padding: 8px 4px; color: var(--muted); }
 .results-none p { margin: 0 0 8px; }
 .export-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; margin: 2px 0 8px; }

@@ -14,6 +14,9 @@ const more = document.getElementById('results-more') as HTMLButtonElement;
 const badge = document.getElementById('result-count') as HTMLSpanElement;
 const unlocatedMsg = document.getElementById('results-unlocated') as HTMLParagraphElement;
 
+const waitMsg = document.getElementById('results-wait') as HTMLParagraphElement;
+const waitSaid = document.getElementById('results-wait-said') as HTMLParagraphElement;
+
 let items: SearchItem[] = [];
 let total = 0;
 let unlocated = 0;
@@ -21,12 +24,61 @@ let ctl: AbortController | null = null;
 /** The country and infrastructure manager by IRI, for the second line of a result. */
 let places = new Map<string, string>();
 
+/** A new search shows after this many ms that it is on its way, so a quick answer doesn't flicker. */
+const PATIENCE = 300;
+let waiting: ReturnType<typeof setTimeout> | undefined;
+let overdue = false;
+
+/** The list and its count belong to an earlier search from now on. A search that takes the place of
+ *  another one keeps its time: the list is out of date since the first. */
+function startWaiting() {
+  if (overdue || waiting !== undefined) return;
+  waiting = setTimeout(() => {
+    overdue = true;
+    waitMsg.textContent = waitSaid.textContent = preparing() ? PREPARING_TEXT : 'Searching…';
+    waitMsg.hidden = false;
+    more.disabled = true;
+    setResultTotal(null);
+    busy(true);
+  }, PATIENCE);
+}
+
+/** `outcome`: for a screen reader that heard that it was searching, when `announce` has not said it. */
+function stopWaiting(outcome: string) {
+  clearTimeout(waiting);
+  waiting = undefined;
+  if (!overdue) return;
+  overdue = false;
+  waitMsg.hidden = true;
+  waitSaid.textContent = outcome;
+  busy(false);
+}
+
+function busy(on: boolean) {
+  for (const el of [list, none, badge, unlocatedMsg]) el.setAttribute('aria-busy', String(on));
+}
+
+/** No answer: nothing of an earlier search stays. */
+function failed(e: Error) {
+  const wait = preparing();
+  items = [];
+  total = unlocated = 0;
+  setResultTotal(null);
+  badge.textContent = '';
+  more.hidden = unlocatedMsg.hidden = true;
+  none.replaceChildren();
+  const text = wait ? PREPARING_TEXT : `Search failed: ${e.message}`;
+  list.replaceChildren(h('li', { class: wait ? 'muted empty' : 'error' }, text));
+  stopWaiting(text);
+}
+
 async function load(reset: boolean) {
   const s = store.get();
   if (!s.env || !s.meta) return;
   ctl?.abort();
   ctl = new AbortController();
-  more.disabled = true;
+  if (reset) startWaiting();
+  else more.disabled = true;
   try {
     const r = await api.search(queryState(s), PAGE, reset ? 0 : items.length, ctl.signal);
     items = reset ? r.items : items.concat(r.items);
@@ -35,12 +87,12 @@ async function load(reset: boolean) {
     unlocated = r.unlocated ?? 0;
     if (reset) places = new Map();
     render(reset);
-    if (reset) announce(s.q.trim());
+    more.disabled = false;
+    const said = reset && announce(s.q.trim());
+    stopWaiting(said ? '' : countText());
     void loadPlaces(s.env, r.items, ctl.signal);
   } catch (e) {
-    if (!isAbort(e)) { console.error(e); none.replaceChildren(); list.replaceChildren(preparing() ? h('li', { class: 'muted empty' }, PREPARING_TEXT) : h('li', { class: 'error' }, `Search failed: ${(e as Error).message}`)); }
-  } finally {
-    more.disabled = false;
+    if (!isAbort(e)) { console.error(e); failed(e as Error); } // stopped: a newer search has the list now
   }
 }
 
@@ -102,13 +154,15 @@ function render(reset: boolean) {
 /** Tells screen readers what a search found, once: the results can be in the tab that is not open. */
 let saidFor = '';
 let saidNone = false;
-function announce(q: string) {
+const countText = () => `${fmt.format(total)} result${total === 1 ? '' : 's'}`;
+function announce(q: string): boolean {
   const news = q !== saidFor || (!total && !saidNone); // not on every move of the map
   saidNone = !total;
-  if (!news) return;
+  if (!news) return false;
   saidFor = q;
-  said.textContent = total ? `${fmt.format(total)} result${total === 1 ? '' : 's'}${q ? ` for “${q}”` : ''}`
+  said.textContent = total ? `${countText()}${q ? ` for “${q}”` : ''}`
     : [...none.querySelectorAll('p')].map((p) => p.textContent).join(' ');
+  return true;
 }
 
 /** What to try next when nothing matches: the search as RINF has the names, and what narrows it. */
@@ -128,7 +182,7 @@ function nothingFound(s: AppState): Node[] {
 }
 
 export function initResults() {
-  more.addEventListener('click', () => load(false));
+  more.addEventListener('click', () => { if (!overdue && waiting === undefined) void load(false); }); // not the next page of an old list
   document.getElementById('export-open')!.addEventListener('click', () => void openExport());
   document.getElementById('export-gis')!.addEventListener('click', openGis);
   store.subscribe((s, prev) => {
