@@ -143,8 +143,10 @@ cancelled or removed from the dialog.
 On all of PROD: sections of line as GeoPackage in 281 s (222 MB), operational
 points as CSV in 182 s (716 MB, most of it `era:digitalSchematicOverview`
 literals of up to 24 MB) and running tracks as GeoJSON in 67 minutes (1.5 GB).
-Exports page whole classes for their geometry (tripletrail#592), so a small
-selection of a large class still reads all of it.
+For the geometry of a selection, an export pages the elements in the box around it
+when that is a small part of the class, else the whole class. An element that has a
+position but gets no geometry is in the file without one, and the job says how many
+there are.
 
 API: `POST /api/exports`, `GET /api/exports/{id}`, `/download`, `/recipe`,
 `DELETE /api/exports/{id}`, `GET /api/exports/profiles` in [api.md](api.md#exports).

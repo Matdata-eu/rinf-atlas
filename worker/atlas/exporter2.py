@@ -5,9 +5,10 @@ map API parameters (the query state, as web/src/tt.ts sends it). This worker cla
 
 1. pages `/{env}/tiles/features` (TripleTrail's selection, with every filter the map knows) into
    a small SQLite file next to the export: IRI, collection, class, label and point, per class;
-2. for tables and GIS files, pages the OGC API items of each class (geometry only) and keeps
-   the selected ones: TripleTrail's own geometry, derived
-   geometry included. Selected features without geometry follow without it;
+2. for tables and GIS files, pages the OGC API items of each class (geometry only), in the box of
+   the selection when that is a small part of the class, and keeps the selected ones:
+   TripleTrail's own geometry, derived geometry included. Selected features without geometry
+   follow without it;
 3. resolves every element from the dataset's SPARQL endpoint (atlas.resolve over `TTStore`, a
    Store-like front for SPARQL over HTTP: each provider graph as the default graph);
 4. writes the format with atlas.exporter's writers, keeping the record's progress current; a
@@ -56,6 +57,8 @@ log = logging.getLogger(__name__)
 
 PAGE = 500          # /tiles/features page (TripleTrail's maximum)
 OGC_PAGE = 1000     # OGC API items page
+BOX_PAGE_COST = 10  # what a page of items in a box costs, in pages of the whole class
+BOX_ROOM = 0.0001   # degrees around the box of a selection
 RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
 SKOS_PREF = "http://www.w3.org/2004/02/skos/core#prefLabel"
 PROFILES_KEY = "export-profiles"
@@ -205,6 +208,7 @@ class Job2(Job):
         self.started = time.time()
         self.done = 0
         self.total = 0
+        self.without_geometry = 0  # features with a position of which no page gave the geometry
         self.graphs: set[str] = set()
         self._last_progress = 0.0
         self._class_defs: dict[str, dict] = {}
@@ -316,18 +320,52 @@ class Job2(Job):
             self._graphs(batch)
             yield batch
 
+    def _box(self, coll: str, selected: int) -> str | None:
+        """The box to page the geometry of a small selection in, else None: the whole class.
+
+        A page of a box costs TripleTrail about ten times a page of the class (measured on PROD),
+        so the box has to hold less than a tenth of the class. Its edges get some room, as
+        TripleTrail rounds them."""
+        def total(*where: tuple[str, str]) -> int:
+            return int(self._get("tiles/features", [("collection", coll), *where, ("limit", "0")]).get("total") or 0)
+
+        def pages(n: int) -> int:
+            return -(-n // OGC_PAGE)
+        whole = pages(total())
+        if pages(selected) * BOX_PAGE_COST > whole:
+            return None
+        w, s, e, n = self._bbox[coll]
+        box = ",".join(f"{x:.6f}" for x in (w - BOX_ROOM, s - BOX_ROOM, e + BOX_ROOM, n + BOX_ROOM))
+        return box if pages(total(("bbox", box))) * BOX_PAGE_COST <= whole else None
+
     def _located(self, coll: str) -> Iterator[dict]:
-        """The selected features of one class with TripleTrail's geometry, in OGC API order. The
-        whole collection is paged: with `bbox`, TripleTrail 0.3.0's pages have no stable order
-        (tripletrail#592)."""
+        """The selected features of one class with TripleTrail's geometry, in OGC API order: from
+        the box of a small selection, else from the whole class. The box can be wrong, for example
+        when a feature has a second position elsewhere, so what it leaves out is looked for in the
+        whole class."""
         db = self._select()
         if not self._bbox.get(coll):
             return  # nothing selected has a geometry
+        # TripleTrail gives every feature that has a geometry a point
+        located = "SELECT count(*) FROM sel WHERE coll=? AND done=0 AND lon IS NOT NULL"
+        box = self._box(coll, db.execute(located, [coll]).fetchone()[0])
+        if box:
+            yield from self._paged(coll, [("bbox", box)])
+            left = db.execute(located, [coll]).fetchone()[0]
+            if not left:
+                return
+            log.info("export %s: %d of %s are not in the selection's box %s; paging the whole class", self.id, left, coll, box)
+        yield from self._paged(coll, [])
+        self.without_geometry += db.execute(located, [coll]).fetchone()[0]
+
+    def _paged(self, coll: str, where: list[tuple[str, str]]) -> Iterator[dict]:
+        """The selected features that the pages of a collection's items give, once each."""
+        db = self._select()
         left = db.execute("SELECT count(*) FROM sel WHERE coll=? AND done=0", [coll]).fetchone()[0]
         offset = 0
         while left:
             j = self._get(f"ogc/collections/{coll}/items",
-                          [("limit", str(OGC_PAGE)), ("offset", str(offset)), ("properties", "")])
+                          [*where, ("limit", str(OGC_PAGE)), ("offset", str(offset)), ("properties", "")])
             feats = j.get("features") or []
             geo = {f["id"]: f.get("geometry") for f in feats if isinstance(f.get("id"), str)}
             if geo:
@@ -354,6 +392,7 @@ class Job2(Job):
         """Matching features in batches, class by class (tables and GIS: with geometry first)."""
         db = self._select()
         db.execute("UPDATE sel SET done=0")
+        self.without_geometry = 0
         geo = self.req.format not in RDF_FORMATS
         for coll in self._classes_in_order():
             if geo:
@@ -437,14 +476,19 @@ def run_export(cfg: Settings, state: State, rec: dict, profiles: list[Profile], 
         os.replace(tmp, final)
         datasets = job.datasets()
         changed = [x["graph"] for x in datasets if before.get(x["graph"]) != x["fingerprint"] or x["status"] != "loaded"]
-        warning = (f"{len(changed)} dataset(s) were updated while this export ran; their elements may mix old and new "
-                   f"data: {', '.join(changed)}" if changed else None)
+        warnings = []
+        if changed:
+            warnings.append(f"{len(changed)} dataset(s) were updated while this export ran; their elements may mix old "
+                            f"and new data: {', '.join(changed)}")
+        if job.without_geometry:
+            warnings.append(f"{job.without_geometry} element(s) have a position in RINF, but TripleTrail gave no geometry "
+                            "for them; they are in the file without one")
         stamp = datetime.now(UTC)
         name = f"rinf-atlas-{req.env}-{req.profile or req.format}-{stamp:%Y%m%d-%H%M}.{ext}{'.gz' if gz else ''}"
         if (state.export(job.id) or {}).get("status") == "cancelled":
             raise Cancelled()
         state.set_export(job.id, status="done", done=job.total, total=job.total, bytes=final.stat().st_size,
-                         filename=name, path=final.name, warning=warning, datasets=json.dumps(datasets),
+                         filename=name, path=final.name, warning=". ".join(warnings) or None, datasets=json.dumps(datasets),
                          finished_at=now(), expires_at=now() + timedelta(hours=cfg.export_retention_hours))
         log.info("export %s: %s %s, %d entities, %d bytes in %.0fs", job.id, req.env, req.format, job.total,
                  final.stat().st_size, time.time() - job.started)
