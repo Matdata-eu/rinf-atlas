@@ -34,6 +34,8 @@ RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
 SKOS_CONCEPT = "http://www.w3.org/2004/02/skos/core#Concept"
 ERA = "http://data.europa.eu/949/"
 INFRA_ELEMENT = ERA + "InfrastructureElement"
+# Components that a table shows by their name too: the role of a manager has one from atlas.orgs.
+NAMED = {ERA + "infrastructureManager"}
 _SKOLEM = re.compile(r"^urn:atlas:bnode:([0-9a-f]+):(.+)$")
 BATCH = 400
 MAX_DEPTH = 8
@@ -60,6 +62,7 @@ class Node:
     id: str                   # IRI, or the mirror's skolem IRI of a blank node
     types: list[str] = field(default_factory=list)
     props: dict[str, list] = field(default_factory=dict)   # predicate -> [Lit | Ref | Node]
+    label: str | None = None  # of the components that `NAMED` predicates point to
 
     @property
     def bnode(self) -> str | None:
@@ -244,21 +247,31 @@ class Resolver:
                                 vals[i] = r
                 del nodes[node.id]
         self._label(refs)
+        named = {v.id: v for node in nodes.values() for p in NAMED for v in node.values(p) if isinstance(v, Node)}
+        found = self._labels(named)
+        for i, node in named.items():
+            node.label = found.get(i)
         return {r: nodes.get(r, Node(id=r)) for r in roots}
+
+    def _labels(self, iris: Iterable[str]) -> dict[str, str | None]:
+        """Labels from anywhere in the store, each asked for once."""
+        iris = set(iris)
+        todo = [i for i in iris if i not in self._label_cache]
+        if todo:
+            found = vocab_labels(self.store, todo)
+            for i in todo:
+                self._label_cache[i] = found.get(i)
+        return {i: self._label_cache[i] for i in iris}
 
     def _label(self, refs: dict[str, Ref]) -> None:
         elems = {i for i, r in refs.items() if r.kind == "element"}
         others = {i for i, r in refs.items() if r.kind != "element"}
         labels = dict(self.element_labels(elems)) if elems else {}
-        todo = [i for i in others if i not in self._label_cache]
-        if todo:
-            found = vocab_labels(self.store, todo)
-            for i in todo:
-                self._label_cache[i] = found.get(i)
+        found = self._labels(others)
         for i, r in refs.items():
             if r.kind == "element":
                 r.label = labels.get(i)
             else:
-                r.label = self._label_cache.get(i)
+                r.label = found.get(i)
                 if r.label is not None and r.kind == "external":
                     r.kind = "concept"

@@ -64,7 +64,11 @@ If a dataset changed while the export ran, the job carries a warning.
 - **CSV / Excel**, *one row per element* ("wide"): the base columns (IRI,
   label, class, dataset, provider, longitude/latitude of a point on the
   feature, WKT geometry) followed by the columns of an **export profile** (see
-  below). Several values in a cell are joined with `; `. Excel gets one sheet
+  below). Several values in a cell are joined with `; `. Every class with an
+  infrastructure manager has a column **Infrastructure manager** with its name
+  (its address with *Values: IRIs*); the parts of the manager's role that RINF
+  describes, such as the organisation code, are in columns of their own beside
+  it for the classes whose profile has them. Excel gets one sheet
   per class plus an `Export` sheet describing the query.
 - **CSV / Excel**, *one row per value* ("long"): `IRI, Class, Dataset,
   Property path, Value, Value IRI, Datatype, Language`; every property in the

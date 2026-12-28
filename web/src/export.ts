@@ -222,7 +222,7 @@ function tree(classes: ExportProfiles['profiles'][number]['classes']): HTMLEleme
   return box;
 }
 
-const leaves = (cols: ExportColumn[]): ExportColumn[] => cols.flatMap((c) => c.children?.length ? leaves(c.children) : [c]);
+const leaves = (cols: ExportColumn[]): ExportColumn[] => cols.flatMap((c) => c.children?.length ? [...(c.named ? [c] : []), ...leaves(c.children)] : [c]);
 function covered(key: string, sel: Set<string>) {
   const parts = key.split('.');
   return parts.some((_, i) => sel.has(parts.slice(0, i + 1).join('.')));
