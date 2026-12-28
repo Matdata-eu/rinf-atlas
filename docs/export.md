@@ -24,7 +24,8 @@ name whatever classes or view are exported.
 starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets an apostrophe in
 front, so that a spreadsheet does not run it. Numbers and texts of only digits,
 signs, points, commas, brackets and spaces, such as a gradient profile
-(`+0.0(15.109),+0.8(16.174)`), are written as RINF has them.
+(`+0.0(15.109),+0.8(16.174)`), are written as RINF has them, also several of
+them in one cell, joined with `; `.
 
 The full export answers the request for "more advanced exporting": the former
 Turtle export fetched one hop live from ERA and stopped at 20,000 elements,
