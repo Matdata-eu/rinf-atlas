@@ -65,6 +65,25 @@ test('a list says how many of the results it has, and when the worst is not amon
   await expect(quality(page).locator('.qa-results li')).toHaveCount(1);
 });
 
+test('an element in two datasets shows the results of both', async ({ page, errors: _ }) => {
+  await page.route((u) => u.pathname === '/api/feature', async (route) => {
+    const r = await route.fetch();
+    const j = await r.json();
+    const q = { ...j.quality, results: [], worst: null, left_out: 0, incomplete: false };
+    const other = { ...q, graph_iri: 'http://data.europa.eu/949/graph/3109', provider: 'Another manager', dataset: 'x.ttl', results: j.quality.results.slice(0, 1), worst: 'violation', left_out: 2 };
+    const unchecked = { ...q, graph_iri: 'http://data.europa.eu/949/graph/0010', provider: 'A third manager', dataset: 'y.ttl', status: null, report: false };
+    await route.fulfill({ response: r, json: { ...j, provider: 'First manager', quality: { ...q, others: [other, unchecked] } } });
+  });
+  await openApp(page, OP);
+  await expect(quality(page)).toContainText('3 datasets have data about this feature. Worst severity: violation');
+  await expect(quality(page).getByRole('heading', { level: 4 })).toHaveText(['First manager 0082', 'Another manager 3109', 'A third manager 0010']);
+  const groups = quality(page).locator('.qa-dataset');
+  await expect(groups.nth(0)).toContainText('No issues found on this feature.');
+  await expect(groups.nth(1)).toContainText('1 of 3 results is in the report.');
+  await expect(groups.nth(2)).toContainText('This dataset has not been validated yet.');
+  await expect(quality(page).getByRole('button', { name: 'Show issues on map' })).toHaveCount(1);
+});
+
 test('says "may" while the api does not know whether results were left out', async ({ page, errors: _ }) => {
   await answers(page, { incomplete: null });
   await openApp(page, `${OP}&col=quality`);

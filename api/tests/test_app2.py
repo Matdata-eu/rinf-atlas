@@ -229,6 +229,41 @@ def test_the_worst_severity_of_results_that_the_report_leaves_out(client):
         m._cache.clear()
 
 
+def test_the_data_quality_of_every_dataset_with_the_element(client):
+    """rinf-atlas#425: the quality facet counts the results of all of them, so the details show them too."""
+    import app2.main as m
+    base = os.environ["ATLAS_TRIPLETRAIL_URL"]
+    g2, g3, d2, d3 = "http://ex/graph/2", "http://ex/graph/3", "<urn:atlas:prod:dataset:2>", "<urn:atlas:prod:dataset:3>"
+    op = "a <http://data.europa.eu/949/OperationalPoint>"
+    data = f"""GRAPH <{g2}> {{ <http://ex/op1> {op} . <http://ex/op8> {op} }} GRAPH <{g3}> {{ <http://ex/op8> {op} }}
+  GRAPH <urn:atlas:quality:{g2}> {{ <urn:r:21> <{m.SH}focusNode> <http://ex/op1> ; <{m.SH}resultSeverity> <{m.SH}Warning> .
+    <urn:r:22> <{m.SH}focusNode> <http://ex/op8> ; <{m.SH}resultSeverity> <{m.SH}Violation> }}
+  GRAPH <urn:atlas:quality> {{ <urn:e:21> <{m.SH}focusNode> <http://ex/op1> ; <{m.SH}resultSeverity> <{m.SH}Violation> ;
+    <{ATLAS}resultsLeftOut> 4 ; <{ATLAS}dataset> <{g2}> }}"""
+
+    def record(d, g, name, status):
+        return f"""{d} a <http://www.w3.org/ns/dcat#Dataset> ; atlas:env "prod" ; atlas:graph <{g}> ; atlas:kind "provider" ;
+    atlas:provider "{name}" ; atlas:status "loaded" {status} ."""
+    records = record(d2, g2, "Two", '; atlas:qaStatus "violations" ; atlas:qaWarnings 1 ; atlas:qaViolations 1') + record(d3, g3, "Three", "")
+    _update(base, "prod", f"INSERT DATA {{ {data} }}")
+    _update(base, "atlas", f"PREFIX atlas: <{ATLAS}> INSERT DATA {{ {records} }}")
+    m._cache.clear()
+
+    def quality(x):
+        q = client.get("/api/feature", params={"env": "prod", "iri": f"http://ex/{x}"}).json()
+        main = {**q["quality"], "graph_iri": q["graph_iri"], "provider": q["provider"]}
+        return {o["graph_iri"]: (o["provider"], o["status"], len(o["results"]), o["worst"], o["left_out"]) for o in [main, *main["others"]]}
+    try:
+        both = quality("op1")
+        assert both[g2] == ("Two", "ok", 1, "violation", 4) and both[G][1:] == ("ok", 1, "violation", 0) and len(both) == 2
+        assert quality("op8") == {g2: ("Two", "ok", 1, "violation", 0), g3: ("Three", None, 0, None, 0)}  # not checked: said so
+    finally:
+        _update(base, "prod", f"DELETE DATA {{ {data} }}")
+        _update(base, "atlas", f"DELETE WHERE {{ {d2} ?p ?o }} ; DELETE WHERE {{ {d3} ?p ?o }}")
+        m._cache.clear()
+    assert client.get("/api/feature", params={"env": "prod", "iri": "http://ex/op1"}).json()["quality"]["others"] == []
+
+
 def test_reports_are_counted_one_at_a_time(monkeypatch):
     """What was counted stays when TripleTrail stops answering or the time is up: the next call asks for the rest."""
     import app2.main as m

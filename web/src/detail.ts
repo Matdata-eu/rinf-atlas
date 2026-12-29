@@ -1,5 +1,5 @@
 // Detail panel: feature properties, live Describe (out/in) with navigation, and graph view.
-import { api, ApiError, fullDescribeUrl, isAbort, type DescribeResponse, type Feature, type FeatureQuality, type RdfTerm, type Triple } from './api';
+import { api, ApiError, fullDescribeUrl, isAbort, type DescribeResponse, type Feature, type DatasetFeatureQuality, type FeatureQuality, type RdfTerm, type Triple } from './api';
 import { checkColour, checkLabel, viewKeys, viewMeta } from './checks';
 import { openDatasets } from './datasets';
 import { openShapes } from './shapes';
@@ -288,21 +288,41 @@ function positionSection(f: Feature): HTMLElement {
 
 const SEV_TEXT = { violation: 'Violation', warning: 'Warning', info: 'Info' } as const;
 
-/** Results of the validation against ERA's SHACL shapes whose focus node is this feature. */
+/** Results of the validation against ERA's SHACL shapes whose focus node is this feature, of every dataset with it. */
 function qualitySection(f: Feature, q: FeatureQuality): HTMLElement {
-  const env = store.get().env;
   const sec = h('section', { class: 'qa-section', 'aria-label': 'Data quality' },
     h('h3', {}, 'Data quality ', h('small', { class: 'muted', title: q.shapes ? `${q.shapes.label}\n${q.shapes.url ?? q.shapes.graph}` : '' },
       q.shapes?.kind === 'tag' ? `ERA SHACL shapes ${q.shapes.tag}` : `ERA SHACL shapes${q.shapes?.version ? ` v${q.shapes.version}` : ''}`)));
+  const others = q.others ?? [];
+  if (others.length) {
+    const all = [{ ...q, graph_iri: f.graph_iri, provider: f.provider, dataset: f.dataset }, ...others];
+    const worst = (['violation', 'warning', 'info'] as const).find((s) => all.some((x) => x.worst === s));
+    sec.append(h('p', { class: 'small' }, `${all.length} datasets have data about this ${f.label ? 'feature' : 'resource'}.`,
+      ...(worst ? [' Worst severity: ', h('span', { class: `pill sev-${worst}` }, SEV_TEXT[worst].toLowerCase())] : [])));
+    for (const x of all) {
+      sec.append(h('section', { class: 'qa-dataset' }, h('h4', {}, x.provider ?? x.dataset ?? x.graph_iri, ' ',
+        h('small', { class: 'muted mono', title: x.graph_iri }, x.graph_iri.replace(/^.*\//, ''))), ...datasetQuality(f, x.graph_iri, x)));
+    }
+    sec.append(h('div', { class: 'row-actions' }));
+  } else sec.append(...datasetQuality(f, f.graph_iri, q));
+  sec.querySelector(':scope > .row-actions')?.append(
+    h('button', { class: 'btn btn-small', onclick: () => store.set({ qa: true }), title: 'Ring features with issues on the map' }, 'Show issues on map'));
+  return sec;
+}
+
+/** What the check of one dataset says about this feature. */
+function datasetQuality(f: Feature, graph: string, q: DatasetFeatureQuality): HTMLElement[] {
+  const env = store.get().env;
+  const sec: HTMLElement[] = [];
   if (q.status === null || q.status === 'skipped' || q.status === 'failed') {
-    sec.append(h('p', { class: 'muted small' }, q.status === null ? 'This dataset has not been validated yet.'
+    sec.push(h('p', { class: 'muted small' }, q.status === null ? 'This dataset has not been validated yet.'
       : q.reason === 'too_large' ? `Its dataset was not validated: it is too large${q.note ? ` ${q.note.replace(/^not validated: too large /, '')}` : ''}.`
         : `This dataset was not validated${q.note ? `: ${q.note}` : '.'}`));
     return sec;
   }
   // null: the api could not count the results in the report just now.
   const thing = f.label ? 'feature' : 'resource';
-  const problems = () => (f.graph_iri ? h('button', { type: 'button', class: 'link', onclick: () => void openDatasets(f.graph_iri!) }, 'Problems of the dataset') : null);
+  const problems = () => h('button', { type: 'button', class: 'link', onclick: () => void openDatasets(graph) }, 'Problems of the dataset');
   const found = `The check of this dataset ${q.incomplete ? 'found' : 'may have found'} more results than its report keeps`;
   const more = q.incomplete === false ? null : h('p', { class: 'small qa-more' },
     q.results.length ? `This list may be incomplete. ${found}. `
@@ -317,27 +337,26 @@ function qualitySection(f: Feature, q: FeatureQuality): HTMLElement {
         : `${fmt.format(q.results.length)} of ${fmt.format(q.results.length + q.left_out)} results ${q.results.length === 1 ? 'is' : 'are'} in the report. `,
     q.results.length && q.worst && rank.indexOf(q.worst) > listed ? `The worst of the others is a ${q.worst}. ` : null,
     problems());
-  if (!q.results.length && more) sec.append(more);
-  else if (missing && !q.results.length) sec.append(...(q.worst ? [h('p', { class: 'small' }, 'Worst severity: ', pill(q.worst, SEV_TEXT[q.worst].toLowerCase()))] : []), missing);
+  if (!q.results.length && more) sec.push(more);
+  else if (missing && !q.results.length) sec.push(...(q.worst ? [h('p', { class: 'small' }, 'Worst severity: ', pill(q.worst, SEV_TEXT[q.worst].toLowerCase()))] : []), missing);
   else if (!q.results.length) {
-    sec.append(h('p', { class: 'qa-ok small' }, `No issues found on this ${thing}.`));
+    sec.push(h('p', { class: 'qa-ok small' }, `No issues found on this ${thing}.`));
   } else {
     const counts = (['violation', 'warning', 'info'] as const).map((s) => [s, q.results.filter((r) => r.severity === s).length] as const).filter(([, n]) => n);
-    sec.append(h('p', { class: 'small' }, ...counts.flatMap(([s, n]) => [pill(s, `${n} ${SEV_TEXT[s].toLowerCase()}${n === 1 ? '' : 's'}`), ' '])));
-    if (more ?? missing) sec.append((more ?? missing)!);
-    sec.append(h('ul', { class: 'qa-results' }, ...q.results.map((r) => h('li', { class: `sev-${r.severity}` },
+    sec.push(h('p', { class: 'small' }, ...counts.flatMap(([s, n]) => [pill(s, `${n} ${SEV_TEXT[s].toLowerCase()}${n === 1 ? '' : 's'}`), ' '])));
+    if (more ?? missing) sec.push((more ?? missing)!);
+    sec.push(h('ul', { class: 'qa-results' }, ...q.results.map((r) => h('li', { class: `sev-${r.severity}` },
       h('div', { class: 'qa-msg' }, h('span', { class: `pill sev-${r.severity}` }, SEV_TEXT[r.severity]), ' ', r.message ?? shortIri(r.component)),
       h('div', { class: 'qa-meta muted small' },
         r.path ? h('span', {}, 'Path ', h('code', { title: r.path }, pathText(r.path))) : null,
         r.value ? h('span', {}, 'Value ', h('code', { title: r.value }, r.value_label ?? ntText(r.value))) : null,
         h('span', {}, 'Rule ', h('a', { href: r.shape.startsWith('http') ? r.shape : undefined, target: '_blank', rel: 'noopener', title: `${r.shape}\n${r.component}` }, shortIri(r.shape))))))));
-    if (q.truncated) sec.append(h('p', { class: 'muted small' }, `Showing the first ${q.results.length} results; the dataset report has ${more || missing ? 'more' : 'them all'}.`));
+    if (q.truncated) sec.push(h('p', { class: 'muted small' }, `Showing the first ${q.results.length} results; the dataset report has ${more || missing ? 'more' : 'them all'}.`));
   }
   const links = h('div', { class: 'row-actions' });
-  if (q.html) links.append(h('a', { class: 'btn btn-small', href: api.qualityReportUrl(env, f.graph_iri, 'html'), target: '_blank', rel: 'noopener', title: 'The whole dataset report in shacl-report' }, 'Dataset report'));
-  if (q.report) links.append(h('a', { class: 'btn btn-small', href: api.qualityReportUrl(env, f.graph_iri, 'ttl'), download: '', title: 'sh:ValidationReport (Turtle) of the whole dataset' }, 'Report .ttl'));
-  links.append(h('button', { class: 'btn btn-small', onclick: () => store.set({ qa: true }), title: 'Ring features with issues on the map' }, 'Show issues on map'));
-  sec.append(links);
+  if (q.html) links.append(h('a', { class: 'btn btn-small', href: api.qualityReportUrl(env, graph, 'html'), target: '_blank', rel: 'noopener', title: 'The whole dataset report in shacl-report' }, 'Dataset report'));
+  if (q.report) links.append(h('a', { class: 'btn btn-small', href: api.qualityReportUrl(env, graph, 'ttl'), download: '', title: 'sh:ValidationReport (Turtle) of the whole dataset' }, 'Report .ttl'));
+  sec.push(links);
   return sec;
 }
 

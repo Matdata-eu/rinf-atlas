@@ -205,7 +205,12 @@ export interface QualityResult {
   component: string;
 }
 
-export interface FeatureQuality {
+export interface FeatureQuality extends DatasetFeatureQuality {
+  /** The same for the other datasets that have the element, or a result on it. */
+  others: (DatasetFeatureQuality & { graph_iri: string; provider: string | null; dataset: string | null })[];
+}
+
+export interface DatasetFeatureQuality {
   /** Whether its dataset was validated (`ok`), whatever was found; null = not yet. */
   status: 'ok' | 'skipped' | 'failed' | null;
   /** The dataset's report leaves results out, so this element can have more than `results`; null = not known now. */
@@ -339,6 +344,9 @@ export interface Feature {
   label: string;
   classes: string[];
   graph_iri: string;
+  /** The infrastructure manager and the title of that dataset. */
+  provider: string | null;
+  dataset: string | null;
   /** The codes that identify it in RINF (UOPID, track ID), in the order of the shapes; absent from an API before 2.6. */
   identifiers?: { key: string; label: string; values: TermValue[] }[];
   facets: Record<string, { value: TermValue; label?: string }[]>;
