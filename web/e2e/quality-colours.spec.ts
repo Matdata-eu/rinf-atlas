@@ -16,8 +16,9 @@ for (const [scheme, ok] of [['light', 'rgb(92, 127, 116)'], ['dark', 'rgb(159, 2
       }
       await route.fulfill({ response: r, json: j });
     });
+    // The row's own style: the computed one is empty when the legend is redrawn between finding and reading it.
     const colours = async () => Object.fromEntries(await page.locator('#legend .lg-row').evaluateAll((rows) => rows
-      .map((r) => [r.getAttribute('data-key'), getComputedStyle(r.querySelector('.lg-swatch')!, null).getPropertyValue('--sw')])));
+      .map((r) => [r.getAttribute('data-key'), r.querySelector<HTMLElement>('.lg-swatch')!.style.getPropertyValue('--sw')])));
     const rgb = (o: Record<string, string>) => page.evaluate((c) => Object.fromEntries(Object.entries(c).map(([k, v]) => {
       const e = document.createElement('i');
       e.style.color = v;
