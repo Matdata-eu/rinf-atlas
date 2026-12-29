@@ -346,8 +346,6 @@ class Ingest:
             try:
                 validated = quality2.validate_pending(self.cfg, self.state, tt, env, force=False,
                                                       should_stop=should_stop)
-                if removed and not validated:
-                    quality2.refresh_combined(tt)
             except Exception:
                 log.exception("%s data quality pass failed", env.key)
 

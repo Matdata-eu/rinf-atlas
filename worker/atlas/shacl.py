@@ -46,7 +46,8 @@ class Run:
     # (shape, component, severity) -> results found (all of them, also those not kept)
     counts: dict[tuple[str, str, int], int] = field(default_factory=lambda: defaultdict(int))
     totals: dict[int, int] = field(default_factory=lambda: defaultdict(int))
-    focus_with_results: set[str] = field(default_factory=set)
+    worst: dict[str, int] = field(default_factory=dict)  # focus -> its worst severity, of all results found
+    left_out: dict[str, int] = field(default_factory=lambda: defaultdict(int))  # focus -> results not kept
     unsupported: dict[str, str] = field(default_factory=dict)  # shape -> why
     excluded: set[str] = field(default_factory=set)  # shapes / SPARQL constraints skipped by configuration
     seconds: float = 0.0

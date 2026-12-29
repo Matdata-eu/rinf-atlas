@@ -69,7 +69,9 @@ flowchart LR
 - **One validator.** Data quality comes from `tripletrail validate`
   ([0007](../planning/decisions/0007-one-shacl-validator.md)). Results against
   other versions of ERA's shapes are files, so that comparing versions writes
-  nothing to TripleTrail.
+  nothing to TripleTrail. The filter and the map read one worst severity per
+  element, not the report, because a report leaves results out above its limits
+  ([0009](../planning/decisions/0009-worst-severity-per-element.md)).
 - **State as RDF.** Dataset status, ingest runs, the job queue, export
   records and ERATV lookups live in TripleTrail's `atlas` dataset, whose
   shapes give them a REST API. There is no other database.

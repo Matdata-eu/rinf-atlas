@@ -8,10 +8,12 @@ rules left out and report). What changes is where things are:
   time;
 - each report is written back to the environment's dataset as the named graph
   `urn:atlas:quality:{graph}` (Turtle, a standard `sh:ValidationReport`), for download;
-- the results about features (`sh:focusNode`, `sh:resultSeverity`) of every report are copied
-  into one graph, `urn:atlas:quality`, which the facet shapes name with `tts:qualityReport`:
-  TripleTrail's map then has a `quality` facet on every class (violation, warning, info, ok).
-  (TripleTrail reads one report graph only, tripletrail#562);
+- one graph, `urn:atlas:quality`, has the worst severity of every element with a result, also of
+  results that a report leaves out (planning/decisions/0009), and how many those are. The facet
+  shapes name it with `tts:qualityReport`: TripleTrail's map then has a `quality` facet on every
+  class (violation, warning, info, ok). Each dataset's part is a file, `elements_path`, beside the
+  viewer; the graph is all files together, written when every checked dataset has its file and
+  something in them changed;
 - shacl-report's HTML viewer of a report (when the report has at most `html_max_results` results
   and the `shacl-report` command is installed, as in the worker image) is a gzipped file in
   `report_dir` (a volume the api reads), named after the graph;
@@ -21,7 +23,8 @@ rules left out and report). What changes is where things are:
   violations, warnings, info, skipped, failed), counts, note, the run fingerprint and when.
 
 A graph is validated again when its data changed (its `fingerprint` differs from the one it was
-validated at) or when the run fingerprint (shapes, rules left out, vocabularies, validator) did.
+validated at), when the run fingerprint (shapes, rules left out, vocabularies, validator) did, or
+when its elements file is missing.
 """
 from __future__ import annotations
 
@@ -32,6 +35,8 @@ import logging
 import shutil
 import tempfile
 import time
+import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -58,7 +63,15 @@ log = logging.getLogger(__name__)
 REPORT_PREFIX = "urn:atlas:quality:"
 COMBINED = "urn:atlas:quality"
 SH = "http://www.w3.org/ns/shacl#"
+RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
+ATLAS = "https://rinf-atlas.matdata.eu/ns#"
 SEVERITY = {3: "violations", 2: "warnings", 1: "info"}
+CHECKED = {"conforms", *SEVERITY.values()}
+ELEMENTS_KEY = "quality-elements"  # setting of the environment: {"digest", "at"} (JSON), see refresh_combined
+RESULTS_LEFT_OUT = ATLAS + "resultsLeftOut"
+DATASET = ATLAS + "dataset"
+# "Full describe" shows this graph too (planning/decisions/0008)
+LABELS = {RESULTS_LEFT_OUT: "data quality results left out of the report", DATASET: "dataset"}
 
 
 def report_graph(graph: str) -> str:
@@ -87,21 +100,53 @@ def _load(tt: TripleTrail, store: ox.Store, graph: str, scratch: Path) -> None:
         f.unlink(missing_ok=True)
 
 
-def refresh_combined(tt: TripleTrail) -> None:
-    """`urn:atlas:quality`: the results about features of every report graph, for the map's facet."""
-    tt.update(f"""DROP SILENT GRAPH <{COMBINED}> ;
-INSERT {{ GRAPH <{COMBINED}> {{ ?r <{SH}focusNode> ?f ; <{SH}resultSeverity> ?s }} }}
-WHERE {{ GRAPH ?g {{ ?r <{SH}focusNode> ?f ; <{SH}resultSeverity> ?s }}
-        FILTER(STRSTARTS(STR(?g), "{REPORT_PREFIX}")) }}""")
+def refresh_combined(cfg: Settings, state: State, tt: TripleTrail, env: str) -> bool:
+    """Write `urn:atlas:quality` again from the elements files of all datasets, when they changed.
+    Nothing happens while a checked dataset has no file: the graph would call its elements ok.
+    The setting `quality-elements` says when the graph last had every file (`at`): the elements of a
+    dataset checked after that can still have an older severity. Returns whether it was written."""
+    at = now().isoformat()  # before the files are read
+    files = []
+    for g, r in sorted(state.datasets(env).items()):
+        if r["kind"] != "provider" or r["status"] == "removed":
+            continue
+        f = elements_path(cfg.report_dir, env, g)
+        if f.exists():  # also when the last load or check failed: its data and report stay as well
+            files.append(f)
+        elif r["status"] == "loaded" and r["qa_status"] in CHECKED:
+            log.info("%s %s has no elements file: %s stays as it is", env, g, COMBINED)
+            return False
+    digest = hashlib.sha256()
+    for f in files:
+        digest.update(f.name.encode() + hashlib.sha256(f.read_bytes()).digest())
+    last = json.loads(state.setting(env, ELEMENTS_KEY) or "{}")
+    changed = last.get("digest") != digest.hexdigest()
+    if changed:
+        cfg.tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp = cfg.tmp_dir / f"quality-elements-{uuid.uuid4().hex}.nt"
+        try:
+            with tmp.open("wb") as out:
+                out.writelines(f'<{p}> <{RDFS_LABEL}> "{text}"@en .\n'.encode() for p, text in LABELS.items())
+                for f in files:
+                    with gzip.open(f) as part:
+                        shutil.copyfileobj(part, out)
+            tt.put_graph(COMBINED, tmp)
+        finally:
+            tmp.unlink(missing_ok=True)
+        log.info("%s %s written from %d datasets", env, COMBINED, len(files))
+    state.set_setting(env, ELEMENTS_KEY, json.dumps({"digest": digest.hexdigest(), "at": at}))
+    return changed
 
 
-def pending(state: State, env: Env, fp: str, force: bool = False) -> list[dict]:
-    """The loaded provider graphs whose last check is not of their current data with `fp`."""
+def pending(cfg: Settings, state: State, env: Env, fp: str, force: bool = False) -> list[dict]:
+    """The loaded provider graphs whose last check is not of their current data with `fp`, or did
+    not leave the elements file."""
     out = []
     for r in state.datasets(env.key).values():
         if r["kind"] != "provider" or r["status"] != "loaded":
             continue
-        if force or r["qa_fingerprint"] != fp or r["qa_data"] != r["fingerprint"]:
+        if (force or r["qa_fingerprint"] != fp or r["qa_data"] != r["fingerprint"]
+                or r["qa_status"] in CHECKED and not elements_path(cfg.report_dir, env.key, r["graph"]).exists()):
             out.append(r)
     return sorted(out, key=lambda r: r["graph"])
 
@@ -133,8 +178,9 @@ def validate_pending(cfg: Settings, state: State, tt: TripleTrail, env: Env, for
             return 0
         shapes_fp = era_shapes.tag_fingerprint(cfg, q, q.shapes_tag) if q.shapes_tag else shapes_fingerprint(store, src.graph)
         fp = run_fingerprint(q, shapes_fp, vocab_fingerprint(state, env, src.graph))
-        todo = pending(state, env, fp, force)
+        todo = pending(cfg, state, env, fp, force)
         if not todo:
+            refresh_combined(cfg, state, tt, env.key)  # a dataset is gone, or the last pass stopped halfway
             return 0
         for v in env.vocab_graphs:
             if v != src.graph and loaded.get(v, {}).get("status") == "loaded":
@@ -144,8 +190,7 @@ def validate_pending(cfg: Settings, state: State, tt: TripleTrail, env: Env, for
                 break
             validate_one(cfg, state, tt, env, store, rec, src, fp, exe, scratch)
             done += 1
-        if done:
-            refresh_combined(tt)
+        refresh_combined(cfg, state, tt, env.key)
         return done
     finally:
         store = None  # closes the scratch store before its folder goes
@@ -170,6 +215,7 @@ def validate_one(cfg: Settings, state: State, tt: TripleTrail, env: Env, store: 
     if triples > q.max_triples:
         tt.delete_graph(report_graph(graph))
         write_html(cfg, env.key, graph, None)
+        write_elements(cfg, env.key, graph, None)
         state.set_dataset(env.key, graph, qa_status="skipped", qa_note=too_large_note(triples, q.max_triples),
                           qa_violations=None, qa_warnings=None, qa_infos=None, **outcome)
         return "skipped"
@@ -199,6 +245,7 @@ def validate_one(cfg: Settings, state: State, tt: TripleTrail, env: Env, store: 
         report.write_text(turtle, encoding="utf-8")
         tt.put_graph(report_graph(graph), report, content_type="text/turtle")
         report.unlink(missing_ok=True)
+        write_elements(cfg, env.key, graph, run)
         html = None
         if q.html_max_results and run.kept() <= q.html_max_results:
             html = build_html(cfg, env, turtle.encode(), shapes_turtle(store, src.graph, src))
@@ -244,6 +291,43 @@ def write_summary(cfg: Settings, env: str, graph: str, rows: list[dict] | None) 
     tmp.replace(path)
 
 
+def elements_path(report_dir: Path, env: str, graph: str) -> Path:
+    """Where the worst severity of each element of a graph goes: its part of `urn:atlas:quality`."""
+    return report_dir / env / f"{hashlib.sha256(graph.encode()).hexdigest()[:32]}.elements.nt.gz"
+
+
+def elements_lines(run: shacl.Run) -> Iterator[str]:
+    """N-Triples: a node for each element with a result, in the form of `sh:ValidationResult` that
+    TripleTrail makes its facet from. The same results give the same lines."""
+    node = hashlib.sha256(run.graph.encode()).hexdigest()[:12]  # apart from the other datasets' nodes
+    n = 0
+    for focus in sorted(run.worst):
+        if not focus.startswith("<") or focus.startswith(f"<{shacl.SKOLEM}"):
+            continue  # a literal or a blank node: nothing that Atlas shows
+        n += 1
+        b = f"_:q{node}n{n}"
+        yield f"{b} <{SH}focusNode> {focus} .\n"
+        yield f"{b} <{SH}resultSeverity> <{shacl.SEVERITY_IRI[run.worst[focus]]}> .\n"
+        if left_out := run.left_out.get(focus):
+            yield f'{b} <{RESULTS_LEFT_OUT}> "{left_out}"^^<{shacl.XSD}integer> .\n'
+            yield f"{b} <{DATASET}> <{run.graph}> .\n"
+
+
+def write_elements(cfg: Settings, env: str, graph: str, run: shacl.Run | None) -> None:
+    """Keep (or, with None, remove) the worst severity of each element of a graph. A failed check
+    keeps the file of the one before, as it keeps the report."""
+    path = elements_path(cfg.report_dir, env, graph)
+    if run is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".part")
+    # no name and time in the header: the same results give the same file
+    with tmp.open("wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as f:
+        f.writelines(line.encode() for line in elements_lines(run))
+    tmp.replace(path)
+
+
 def write_html(cfg: Settings, env: str, graph: str, html: bytes | None) -> None:
     """Keep (or, with None, remove) the HTML viewer of a graph's report, and with None its
     results per rule as well (the graph is skipped, failed or gone)."""
@@ -259,7 +343,8 @@ def write_html(cfg: Settings, env: str, graph: str, html: bytes | None) -> None:
 
 
 def remove(tt: TripleTrail, graph: str, cfg: Settings | None = None, env: str | None = None) -> None:
-    """A provider graph is gone: so is its report (the combined graph follows on the next refresh)."""
+    """A provider graph is gone: so are its report and files (the combined graph follows on the next refresh)."""
     tt.delete_graph(report_graph(graph))
     if cfg is not None and env:
         write_html(cfg, env, graph, None)
+        write_elements(cfg, env, graph, None)

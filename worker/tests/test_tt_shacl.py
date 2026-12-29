@@ -54,8 +54,8 @@ _:r4 a sh:ValidationResult ; sh:focusNode ex:good ; sh:sourceShape ex:Name ; sh:
     # r2 repeats r1 (TripleTrail gives a SPARQL constraint's duplicate rows each a result),
     # r3's focus node is in the vocabularies only
     assert dict(run.totals) == {shacl.WARNING: 1, shacl.VIOLATION: 1}
-    assert run.focus_with_results == {"<http://ex/bad>", "<http://ex/good>"}
-    assert run.kept() == 1
+    assert run.worst == {"<http://ex/bad>": shacl.WARNING, "<http://ex/good>": shacl.VIOLATION}
+    assert run.kept() == 1 and dict(run.left_out) == {"<http://ex/good>": 1}
     r = run.results[0]
     assert (r.message, r.path, r.path_ttl) == ("Too many", "^<http://ex/prev>", "[ sh:inversePath <http://ex/prev> ]")
 
@@ -95,18 +95,37 @@ def test_report_file_is_read_in_parts_with_the_same_outcome(tmp_path):
         run = shacl.Run(graph=G)
         tt_shacl.read_report_file(report, lambda t: not t.value.endswith("n4"), shacl.Limits(max_per_constraint=3),
                                   run, **kw)
-        return (dict(run.totals), run.focus_with_results,
+        return (dict(run.totals), run.worst, sum(run.left_out.values()),
                 sorted((r.focus, r.path, r.path_ttl) for r in run.results))
 
     whole = shacl.Run(graph=G)
     tt_shacl.read_report(shacl.ShapesGraph(ox.parse(path=str(report), format=ox.RdfFormat.N_TRIPLES)),
                          lambda t: not t.value.endswith("n4"), shacl.Limits(max_per_constraint=3), whole)
-    totals, focus, kept = read(chunk=2)
+    totals, worst, left_out, kept = read(chunk=2)
     assert totals == dict(whole.totals) == {shacl.VIOLATION: 4}
-    assert focus == whole.focus_with_results == {f"<http://ex/n{i}>" for i in range(4)}
-    assert len(kept) == 3 and {k[1:] for k in kept} == {("^<http://ex/prev>", "[ sh:inversePath <http://ex/prev> ]")}
+    assert worst == whole.worst == {f"<http://ex/n{i}>": shacl.VIOLATION for i in range(4)}
+    assert left_out == 1 and len(kept) == 3 and {k[1:] for k in kept} == {("^<http://ex/prev>", "[ sh:inversePath <http://ex/prev> ]")}
     assert read() == read(chunk=1)
     assert list(tmp_path.iterdir()) == [report]
+
+
+def test_the_worst_severity_counts_results_above_the_limits(tmp_path):
+    """#424: an element's worst result can be one that the report leaves out, also in a later part of it."""
+    sh, rdf = shacl.SH, shacl.RDF
+    lines = []
+    # In the order that the results are read: n has a warning (kept) and then a violation, m only a warning.
+    for i, (focus, shape, sev) in enumerate([("n", "A", "Warning"), ("n", "B", "Violation"), ("m", "A", "Warning")]):
+        lines += [f"_:r{i} <{rdf}type> <{sh}ValidationResult> .", f"_:r{i} <{sh}focusNode> <http://ex/{focus}> .",
+                  f"_:r{i} <{sh}sourceShape> <http://ex/{shape}> .", f"_:r{i} <{sh}resultSeverity> <{sh}{sev}> .",
+                  f"_:r{i} <{sh}sourceConstraintComponent> <{sh}MinCountConstraintComponent> ."]
+    report = tmp_path / "report.nt"
+    report.write_text("\n".join(lines) + "\n")
+    for limit, left_out in ((1, {"<http://ex/n>": 1, "<http://ex/m>": 1}), (2, {"<http://ex/m>": 1})):
+        for chunk in (1, 100):
+            run = shacl.Run(graph=G)
+            tt_shacl.read_report_file(report, lambda t: True, shacl.Limits(max_total=limit), run, chunk=chunk)
+            assert run.kept() == limit and dict(run.left_out) == left_out
+            assert run.worst == {"<http://ex/n>": shacl.VIOLATION, "<http://ex/m>": shacl.WARNING}
 
 
 @needs_tt

@@ -186,9 +186,18 @@ go back to TripleTrail: per dataset the number of violations, warnings and info
 results (the **Data quality** column of the Datasets dialog, which unfolds into
 the most frequent problems), per feature its results (the feature's detail
 panel), each report as the named graph `urn:atlas:quality:{graph}`, and the
-results about features in `urn:atlas:quality`, from which TripleTrail gives
-every class a `quality` facet and the map its "Data issues" halo. The facet
-holds each feature's worst severity (violation, warning, info, ok).
+worst severity of every element with a result in `urn:atlas:quality`, from
+which TripleTrail gives every class a `quality` facet and the map its "Data
+issues" halo (violation, warning, info, ok).
+
+That severity counts every result, also those that a report leaves out because
+of its limits ([0009](../planning/decisions/0009-worst-severity-per-element.md)).
+An element with results left out also has their number there
+(`atlas:resultsLeftOut`) and its dataset (`atlas:dataset`). Each dataset's part
+is a file beside its report's viewer (`{hash}.elements.nt.gz` in the report
+volume); at the end of a pass the worker joins them, and writes the graph only
+when something in them changed. While a checked dataset has no file, the graph
+stays as it is.
 
 Each dataset's report can be downloaded as a standard `sh:ValidationReport`
 (Turtle) and opened, together with the shapes, in
@@ -284,7 +293,9 @@ turns datasets above it back into "too large".
 
 ### When it runs
 
-A graph is validated again when its data or the shapes change. Settings
+A graph is validated again when its data or the shapes change, or when its file
+with the worst severities is missing: once for every dataset after the upgrade
+to 2.6. Settings
 live in the `quality:` block of `config/environments.yaml`: the shapes
 graph, the per-graph time budget (60 minutes; a check that hits it is shown as
 failed), result caps, the maximum graph size (15M triples) and
