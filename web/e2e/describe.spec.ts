@@ -36,3 +36,55 @@ test('Describe follows a link, goes back and forward, and its link opens at the 
   await expect(page.getByRole('button', { name: 'Incoming' })).toHaveAttribute('aria-pressed', 'true');
   await expect(table(page).locator(`.iri-btn[title="${section}"]`).first()).toBeVisible();
 });
+
+test('Describe says when its list is cut, and choosing a direction with the keyboard keeps the focus', async ({ page, errors: _ }) => {
+  const section = (await (await page.request.get('/tt/prod/tiles/features?collection=section-of-line&limit=1')).json()).features[0].iri as string;
+  // The sample has no element with this many triples: outgoing is cut, then incoming, each time the other is complete.
+  let cut = 'out';
+  await page.route((u) => u.pathname === '/api/describe', (route) => {
+    const direction = new URL(route.request().url()).searchParams.get('direction') ?? 'out';
+    const triples = Array.from({ length: 1000 }, (_x, i) => ({ s: direction === 'in' ? `http://ex/${i}` : section, p: 'http://ex/p',
+      o: { type: 'uri', value: direction === 'in' ? section : `http://ex/${i}` } }));
+    return route.fulfill({ json: { iri: section, direction, triples, labels: {}, truncated: direction === cut } });
+  });
+  const list = page.locator('.describe-table table');
+  for (cut of ['out', 'in']) {
+    await openApp(page, `sel=${section}&tab=describe`);
+    await expect(list).toHaveAccessibleDescription(cut === 'out' ? 'First 1,000 triples; there are more' : '1,000 triples');
+    const incoming = page.getByRole('button', { name: 'Incoming' });
+    await incoming.focus();
+    await page.keyboard.press('Enter');
+    await expect(incoming).toHaveAttribute('aria-pressed', 'true');
+    await expect(incoming).toBeFocused();
+    await expect(list).toHaveAccessibleDescription(cut === 'in' ? 'First 1,000 triples; there are more' : '1,000 triples');
+    await expect(incoming).toBeFocused();
+    await page.goto('about:blank');
+  }
+});
+
+test('Alt+arrows work right after choosing a direction with the keyboard', async ({ page, errors: _ }) => {
+  const section = (await (await page.request.get('/tt/prod/tiles/features?collection=section-of-line&limit=1')).json()).features[0].iri as string;
+  await openApp(page, `sel=${section}&tab=describe`);
+  const link = table(page).locator('td:last-child .iri-btn').first();
+  const next = await link.getAttribute('title');
+  await link.click();
+  await expect(here(page)).toHaveAttribute('title', next!);
+  await page.getByRole('button', { name: 'Incoming' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Incoming' })).toBeFocused();
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(here(page)).toHaveAttribute('title', section);
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect(here(page)).toHaveAttribute('title', next!);
+});
+
+test('Describe says Loading while it waits', async ({ page, errors: _ }) => {
+  const section = (await (await page.request.get('/tt/prod/tiles/features?collection=section-of-line&limit=1')).json()).features[0].iri as string;
+  let answer = () => {};
+  const held = new Promise<void>((go) => { answer = go; });
+  await page.route((u) => u.pathname === '/api/describe', async (route) => { await held; await route.continue(); });
+  await openApp(page, `sel=${section}&tab=describe`);
+  await expect(table(page)).toHaveText('Loading…');
+  answer();
+  await expect(table(page)).toContainText('triples');
+});

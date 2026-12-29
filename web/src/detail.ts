@@ -8,7 +8,7 @@ import { fitGeometry, flyTo, setSelectionGeometry } from './map';
 import { periodText } from './period';
 import { showLineProfile } from './profile';
 import { literalText, ntText, pathText, prefixed, shortIri } from './rdf';
-import { changed, h, store, unitLabel, type DetailTab } from './state';
+import { changed, fmt, h, store, unitLabel, type DetailTab } from './state';
 import { markTab, tabKeys } from './tabs';
 import { describeOf } from './url';
 
@@ -134,7 +134,7 @@ function render() {
   if (!s.selected) return;
   const title = feature?.label || (s.selected ? shortIri(s.selected) : '');
   const tabs: [DetailTab, string][] = [['properties', 'Properties'], ['describe', 'Describe'], ['graph', 'Graph']];
-  // The panel is made again when a tab opens: the tab keeps the focus.
+  // The panel is made again when a tab opens or Describe changes direction: that button keeps the focus.
   const focused = panel.contains(document.activeElement) ? document.activeElement!.id : '';
   const body = h('div', { class: 'detail-body', id: 'detail-pane', role: 'tabpanel', 'aria-labelledby': `dtab-${s.detailTab}`, tabindex: '0' });
   const tablist = h('div', { class: 'tabs detail-tabs', role: 'tablist', 'aria-label': 'Feature details' }, ...tabs.map(([k, label]) => {
@@ -160,11 +160,11 @@ function render() {
     tablist,
     body,
   );
-  if (focused) document.getElementById(focused)?.focus();
   graph?.destroy(); graph = null;
   if (s.detailTab === 'properties') renderProperties(body);
   else if (s.detailTab === 'describe') renderDescribe(body);
   else renderGraph(body);
+  if (focused) document.getElementById(focused)?.focus();
 }
 
 const COPY_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.25" y="5.25" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.75 3.5V3.25a1.5 1.5 0 0 0-1.5-1.5h-5a1.5 1.5 0 0 0-1.5 1.5v5a1.5 1.5 0 0 0 1.5 1.5h.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -346,10 +346,10 @@ function renderDescribe(body: HTMLElement) {
       ? h('span', { class: 'crumb current', title: x }, shortIri(x))
       : h('button', { class: 'link crumb', title: x, onclick: () => describeTo(i) }, shortIri(x))));
   const dirToggle = h('div', { class: 'seg', role: 'group', 'aria-label': 'Direction' },
-    ...(['out', 'in'] as const).map((d) => h('button', { class: 'seg-btn', 'aria-pressed': String(direction === d),
+    ...(['out', 'in'] as const).map((d) => h('button', { class: 'seg-btn', id: `describe-${d}`, 'aria-pressed': String(direction === d),
       onclick: () => setNav(nav().path, d) }, d === 'out' ? 'Outgoing' : 'Incoming')));
   const tools = h('div', { class: 'describe-tools' }, dirToggle, h('span', { class: 'spacer' }), fullDescribeLink(iri, 'btn btn-small'));
-  const table = h('div', { class: 'describe-table' }, h('p', { class: 'muted loading-text' }, 'Querying ERA…'));
+  const table = h('div', { class: 'describe-table' }, h('p', { class: 'muted loading-text' }, 'Loading…'));
   body.append(crumbs, tools, table);
 
   if (stack.length > 1) {
@@ -370,8 +370,10 @@ function renderDescribe(body: HTMLElement) {
     const sorted = [...r.triples].sort((a, b) => rank(a) - rank(b) || prefixed(a.p).localeCompare(prefixed(b.p)));
     const head = dir === 'out' ? ['Predicate', 'Object'] : ['Subject', 'Predicate'];
     table.replaceChildren(
-      h('p', { class: 'muted small' }, `${r.triples.length} triple${r.triples.length === 1 ? '' : 's'}`),
-      h('table', { class: 'triples' },
+      h('p', { class: 'muted small', id: 'describe-count' }, r.truncated
+        ? `First ${fmt.format(r.triples.length)} triples; there are more`
+        : `${fmt.format(r.triples.length)} triple${r.triples.length === 1 ? '' : 's'}`),
+      h('table', { class: 'triples', 'aria-describedby': 'describe-count' },
         h('thead', {}, h('tr', {}, ...head.map((x) => h('th', {}, x)))),
         h('tbody', {}, ...sorted.map((t) => {
           const pred = h('td', { class: 'pred' }, h('code', { title: t.p }, prefixed(t.p)));
