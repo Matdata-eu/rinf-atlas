@@ -69,7 +69,9 @@ def client(tmp_path_factory):
   GRAPH <{G}> {{ <http://ex/op1> a <http://data.europa.eu/949/OperationalPoint> ;
                    <http://www.w3.org/2000/01/rdf-schema#label> "Luxembourg" ; <http://data.europa.eu/949/uopid> "LU00001", "LU00002" ;
                    <http://ex/next> <http://ex/op2> .
-                 <http://ex/op2> <http://www.w3.org/2000/01/rdf-schema#label> "Bettembourg" . }}
+                 <http://ex/op2> <http://www.w3.org/2000/01/rdf-schema#label> "Bettembourg" ;
+                   <http://ex/near> <http://ex/op3> .
+                 <http://ex/op1> <http://ex/near> <http://ex/op3> . }}
   GRAPH <urn:atlas:quality:{G}> {{
     _:r1 a <{SH}ValidationResult> ; <{SH}focusNode> <http://ex/op1> ; <{SH}resultSeverity> <{SH}Violation> ;
          <{SH}sourceShape> <http://ex/S> ; <{SH}sourceConstraintComponent> <{SH}MinCountConstraintComponent> ;
@@ -358,6 +360,22 @@ def test_describe_from_tripletrail(client):
     assert out["labels"]["http://ex/op2"] == "Bettembourg"
     back = client.get("/api/describe", params={"env": "prod", "iri": "http://ex/op2", "direction": "in"}).json()
     assert [t["s"] for t in back["triples"]] == ["http://ex/op1"]
+
+
+def test_describe_says_that_its_list_is_cut_only_when_there_is_more(client):
+    def ask(iri, direction, limit):
+        q = {"env": "prod", "iri": iri, "direction": direction, "limit": limit}
+        r = client.get("/api/describe", params=q).json()
+        return len(r["triples"]), r["truncated"]
+
+    n = ask("http://ex/op1", "out", 1000)[0]
+    assert n > 1
+    assert ask("http://ex/op1", "out", n) == (n, False)
+    assert ask("http://ex/op1", "out", n - 1) == (n - 1, True)
+    n = ask("http://ex/op3", "in", 1000)[0]
+    assert n > 1
+    assert ask("http://ex/op3", "in", n) == (n, False)
+    assert ask("http://ex/op3", "in", n - 1) == (n - 1, True)
 
 
 def test_shape_files_stay_in_the_shapes_folder(client):

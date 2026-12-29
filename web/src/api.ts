@@ -396,7 +396,8 @@ export interface ProfileResponse {
 
 export interface RdfTerm { type: 'uri' | 'literal' | 'bnode'; value: string; datatype?: string; lang?: string }
 export interface Triple { s: string; p: string; o: RdfTerm }
-export interface DescribeResponse { iri: string; triples: Triple[]; labels: Record<string, string> }
+/** `truncated`: there are more triples than the api returns. */
+export interface DescribeResponse { iri: string; triples: Triple[]; labels: Record<string, string>; truncated: boolean }
 
 export type DatasetStatus = 'pending' | 'loading' | 'loaded' | 'failed' | 'removed';
 export interface Dataset {

@@ -819,12 +819,14 @@ def describe(env: str, iri: str, direction: str = Query("out", pattern="^(out|in
 
     def run():
         if direction == "out":
-            rows = select(env, f"SELECT DISTINCT ?p ?o WHERE {{ GRAPH ?g {{ <{iri}> ?p ?o }} {NOT_REPORTS} }} LIMIT {limit}")
+            rows = select(env, f"SELECT DISTINCT ?p ?o WHERE {{ GRAPH ?g {{ <{iri}> ?p ?o }} {NOT_REPORTS} }} LIMIT {limit + 1}")
             triples = [{"s": iri, "p": b["p"]["value"], "o": _term(b["o"])} for b in rows]
         else:
-            rows = select(env, f"SELECT DISTINCT ?s ?p WHERE {{ GRAPH ?g {{ ?s ?p <{iri}> }} {NOT_REPORTS} }} LIMIT {limit}")
+            rows = select(env, f"SELECT DISTINCT ?s ?p WHERE {{ GRAPH ?g {{ ?s ?p <{iri}> }} {NOT_REPORTS} }} LIMIT {limit + 1}")
             triples = [{"s": b["s"]["value"], "p": b["p"]["value"], "o": {"type": "uri", "value": iri},
                         "s_type": b["s"]["type"]} for b in rows]
+        truncated = len(triples) > limit  # one more than asked tells a cut list from one that just fits
+        triples = triples[:limit]
         iris = {iri} | {t["p"] for t in triples} | {t["s"] for t in triples}
         iris |= {t["o"]["value"] for t in triples if t["o"]["type"] == "uri"}
         vals = " ".join(f"<{i}>" for i in sorted(iris) if i.startswith(("http", "urn:")) and ">" not in i)
@@ -834,7 +836,7 @@ def describe(env: str, iri: str, direction: str = Query("out", pattern="^(out|in
                 ?x <{RDFS_LABEL}>|<{SKOS_PREF}> ?l FILTER(lang(?l) = 'en' || lang(?l) = '') }}"""):
                 labels.setdefault(b["x"]["value"], b["l"]["value"])
         return {"iri": iri, "direction": direction, "triples": triples, "labels": labels,
-                "truncated": len(triples) >= limit}
+                "truncated": truncated}
     return cached(("describe", env, iri, direction, limit), 600, run)
 
 
