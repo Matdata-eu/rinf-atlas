@@ -7,7 +7,8 @@ import type { ExpressionSpecification, LayerSpecification } from 'maplibre-gl';
 export const geomIs = (...types: string[]): ExpressionSpecification => ['in', ['geometry-type'], ['literal', types]];
 
 /** Data quality highlight: worst SHACL severity of the feature (`qa`, see bind). */
-const QA_COLORS = { 3: '#d92d20', 2: '#f79009', 1: '#2e90fa' } as const;
+/** The severities' colours: also --sev-… in style.css, and the map coloured by data quality. */
+export const QA_COLORS = { 3: '#d92d20', 2: '#f79009', 1: '#2e90fa' } as const;
 const QA_COLOR = ['match', ['to-number', ['coalesce', ['get', 'qa'], 0]],
   3, QA_COLORS[3], 2, QA_COLORS[2], 1, QA_COLORS[1], 'rgba(0,0,0,0)'] as unknown as ExpressionSpecification;
 const hasIssue = (...types: string[]): ExpressionSpecification =>
