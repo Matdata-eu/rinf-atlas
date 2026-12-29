@@ -18,6 +18,10 @@ export interface GraphHandle {
   destroy(): void;
 }
 
+/** What to tell the user under the graph's buttons: an element without outgoing triples, or a request
+ *  that failed, which `retry` repeats. */
+export interface GraphNote { text: string; retry?: () => void }
+
 /** What one expansion added, so it can be taken out (back) and put back (forward). */
 interface Step { iri: string; nodes: GNode[]; edges: Edge[] }
 type GNode = Node & { kind: 'uri' | 'literal' | 'bnode'; expanded?: boolean };
@@ -38,6 +42,7 @@ export function mountGraph(
   describe: (iri: string, dir?: 'out' | 'in') => Promise<DescribeResponse>,
   literalText: (t: RdfTerm) => string,
   onHistory: (canBack: boolean, canForward: boolean) => void = () => {},
+  onNote: (note: GraphNote | null) => void = () => {},
 ): GraphHandle {
   const nodes = new DataSet<GNode>();
   const edges = new DataSet<Edge>();
@@ -116,23 +121,42 @@ export function mountGraph(
   const zoom = (by: number) => network.moveTo({ scale: Math.min(4, Math.max(0.1, network.getScale() * by)), animation: animation() });
   const showAll = () => network.fit({ animation: animation() });
 
-  const expand = async (iri: string, record = true) => {
+  /** The first layout: worked out unseen, then shown whole, or at a readable size around the element. */
+  const open = () => {
+    network.once('stabilizationIterationsDone', () => {
+      if (reducedMotion()) network.setOptions({ physics: { enabled: false } });
+      network.fit({ animation: false });
+      if (network.getScale() < READABLE) network.focus(rootIri, { scale: READABLE, animation: false });
+    });
+    network.stabilize(150);
+  };
+
+  /** Adds what an element links to. The element that the graph opens with is no step of the history. */
+  const expand = async (iri: string) => {
     const n = nodes.get(iri);
     if (busy || !n || n.kind !== 'uri' || n.expanded) return;
-    busy = true; notify();
+    const record = iri !== rootIri;
+    const name = String(n.label).split('\n')[0];
+    busy = true; notify(); onNote(null);
     nodes.update({ id: iri, color: { ...URI_COLOR, border: LOADING_BORDER }, borderWidth: 3 });
     try {
       const found = await describe(iri, 'out');
       if (gone) return;
+      if (!found.triples.length) {
+        onNote({ text: record ? `${name} has no outgoing triples.` : 'No outgoing triples.' });
+        return;
+      }
       merge(found);
-      if (record) settle(); // the first layout: below
+      if (record) settle(); else open();
       nodes.update({ id: iri, expanded: true });
       if (record) {
         past.push({ iri, nodes: nodes.get(addedNodes), edges: edges.get(addedEdges) });
         future = []; // a new branch drops the old forward steps, as in a browser
       }
     } catch (e) {
-      console.warn('describe failed', e);
+      if (gone) return;
+      const text = `${record ? `Expanding ${name}` : 'Graph'} failed: ${(e as Error).message}`;
+      onNote({ text, retry: () => { void expand(iri); } });
     } finally {
       if (!gone) {
         if (nodes.get(iri)) nodes.update({ id: iri, color: URI_COLOR, borderWidth: 1 });
@@ -145,6 +169,7 @@ export function mountGraph(
     if (busy) return;
     const step = past.pop();
     if (!step) return;
+    onNote(null);
     edges.remove(step.edges.map((e) => e.id!));
     nodes.remove(step.nodes.map((n) => n.id!));
     nodes.update({ id: step.iri, expanded: false });
@@ -159,6 +184,7 @@ export function mountGraph(
     if (busy) return;
     const step = future.pop();
     if (!step) return;
+    onNote(null);
     nodes.add(step.nodes);
     edges.add(step.edges);
     nodes.update({ id: step.iri, expanded: true });
@@ -178,15 +204,7 @@ export function mountGraph(
   container.addEventListener('keydown', onKey);
 
   uriNode(rootIri, {});
-  expand(rootIri, false).then(() => {
-    if (gone) return; // the panel was drawn again, or closed, before the answer came
-    network.once('stabilizationIterationsDone', () => {
-      if (reducedMotion()) network.setOptions({ physics: { enabled: false } });
-      network.fit({ animation: false });
-      if (network.getScale() < READABLE) network.focus(rootIri, { scale: READABLE, animation: false });
-    });
-    network.stabilize(150);
-  });
+  void expand(rootIri);
 
   // Edge labels and lines follow the theme switch.
   const recolor = () => {

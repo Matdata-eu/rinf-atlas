@@ -3,7 +3,7 @@ import { api, ApiError, fullDescribeUrl, isAbort, type DescribeResponse, type Fe
 import { checkColour, checkLabel, viewKeys, viewMeta } from './checks';
 import { openShapes } from './shapes';
 import { compatBlock } from './compat';
-import type { GraphHandle } from './graph';
+import type { GraphHandle, GraphNote } from './graph';
 import { fitGeometry, flyTo, setSelectionGeometry } from './map';
 import { periodText } from './period';
 import { showLineProfile } from './profile';
@@ -395,6 +395,15 @@ function renderGraph(body: HTMLElement) {
   body.classList.add('graph-body');
   const toolBtn = (label: string, title: string, go: (g: GraphHandle) => void, disabled = false) =>
     h('button', { class: 'btn btn-small', type: 'button', title, 'aria-label': title, disabled, onclick: () => graph && go(graph) }, label);
+  const note = h('p', { class: 'small', role: 'status' });
+  const retryBtn = h('button', { class: 'btn btn-small', type: 'button', hidden: true }, 'Try again');
+  const onNote = (n: GraphNote | null) => {
+    note.textContent = n?.text ?? '';
+    note.classList.toggle('error', Boolean(n?.retry));
+    retryBtn.hidden = !n?.retry;
+    // The button goes away as soon as it is used: the graph gets the focus.
+    retryBtn.onclick = () => { holder.focus({ preventScroll: true }); n?.retry?.(); };
+  };
   const backBtn = toolBtn('← Back', 'Undo the last expansion (Alt+←)', (g) => g.back(), true);
   const fwdBtn = toolBtn('Forward →', 'Redo the expansion (Alt+→)', (g) => g.forward(), true);
   body.append(
@@ -407,6 +416,7 @@ function renderGraph(body: HTMLElement) {
         ? 'Double-tap a blue node to expand it. Drag to rearrange, pinch to zoom.'
         : 'Double-click a blue node to expand it. Drag to rearrange, scroll to zoom.'),
       h('p', { class: 'sr-only', id: 'graph-same' }, 'The same links are listed under Describe.')),
+    h('div', { class: 'graph-note' }, note, retryBtn),
     holder);
   const onHistory = (canBack: boolean, canForward: boolean) => {
     backBtn.disabled = !canBack;
@@ -414,7 +424,7 @@ function renderGraph(body: HTMLElement) {
   };
   // vis-network is large: load it only when the Graph tab is opened.
   import('./graph').then(({ mountGraph }) => {
-    if (holder.isConnected) graph = mountGraph(holder, iri, describe, literalText, onHistory);
+    if (holder.isConnected) graph = mountGraph(holder, iri, describe, literalText, onHistory, onNote);
   }).catch((e) => holder.replaceChildren(h('p', { class: 'error' }, `Graph failed to load: ${(e as Error).message}`)));
 }
 

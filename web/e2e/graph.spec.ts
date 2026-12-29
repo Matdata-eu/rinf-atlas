@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { expect, openApp, test } from './fixtures';
 
 // The Graph tab of an element with many links (rinf-atlas#296). The graph is a canvas, so the tests look
@@ -50,6 +50,49 @@ test.describe('with a mouse', () => {
     await page.waitForTimeout(500);
     await page.getByRole('button', { name: 'Zoom out of the graph' }).press('Enter');
     await expect.poll(async () => (await look(page)).half).toBeLessThan(all * 1.15);
+  });
+
+  const fail = (r: Route) => r.fulfill({ status: 503, json: { detail: 'TripleTrail is busy' } });
+  const describes = (u: URL) => u.pathname === '/api/describe';
+  const note = (page: Page) => page.locator('.graph-note').getByRole('status');
+  const again = (page: Page) => page.getByRole('button', { name: 'Try again' });
+
+  test('says that its data could not be loaded, and tries again', async ({ page, errors: _ }) => {
+    await page.route(describes, fail);
+    await openApp(page, OP);
+    await expect(note(page)).toHaveText('Graph failed: TripleTrail is busy');
+    await again(page).press('Enter');
+    await expect(note(page)).toHaveText('Graph failed: TripleTrail is busy'); // still down
+    await page.unroute(describes);
+    await again(page).press('Enter');
+    await expect(note(page)).toHaveText('');
+    await expect(again(page)).toBeHidden();
+    await expect(page.locator('.graph')).toBeFocused();
+    await expect.poll(async () => (await look(page)).other, { timeout: 15_000 }).not.toBeNull(); // the links are there
+    await expect(back(page)).toBeDisabled(); // opening is no expansion
+  });
+
+  test('says that a node could not be expanded, and keeps the graph', async ({ page, errors: _ }) => {
+    await openGraph(page);
+    await page.route(describes, fail);
+    await page.getByRole('button', { name: 'Show all of the graph' }).click();
+    await page.waitForTimeout(500);
+    const { other } = await look(page);
+    await page.locator('.graph canvas').dblclick({ position: other! });
+    await expect(note(page)).toHaveText(/^Expanding .+ failed: TripleTrail is busy$/);
+    await expect(back(page)).toBeDisabled();
+    await expect.poll(async () => (await look(page)).other).not.toBeNull();
+    await page.unroute(describes);
+    await again(page).click();
+    await expect(back(page)).toBeEnabled();
+    await expect(note(page)).toHaveText('');
+  });
+
+  test('says that an element has no outgoing triples', async ({ page, errors: _ }) => {
+    await page.route(describes, (r) => r.fulfill({ json: { iri: 'http://data.europa.eu/949/operationalPoint/1612530560', triples: [], labels: {}, truncated: false } }));
+    await openApp(page, OP);
+    await expect(note(page)).toHaveText('No outgoing triples.');
+    await expect(again(page)).toBeHidden();
   });
 
   test('a graph that is closed before its data came gives no error', async ({ page, errors: _ }) => {
