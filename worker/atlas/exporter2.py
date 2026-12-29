@@ -367,7 +367,8 @@ class Job2(Job):
             j = self._get(f"ogc/collections/{coll}/items",
                           [*where, ("limit", str(OGC_PAGE)), ("offset", str(offset)), ("properties", "")])
             feats = j.get("features") or []
-            geo = {f["id"]: f.get("geometry") for f in feats if isinstance(f.get("id"), str)}
+            # TripleTrail writes the %, # and ? of an IRI percent-encoded in the id (tripletrail#2615)
+            geo = {unquote(f["id"]): f.get("geometry") for f in feats if isinstance(f.get("id"), str)}
             if geo:
                 marks = ",".join("?" * len(geo))
                 hits = db.execute(f"SELECT iri, coll, class_iri, label, lon, lat FROM sel WHERE coll=? AND done=0 "
