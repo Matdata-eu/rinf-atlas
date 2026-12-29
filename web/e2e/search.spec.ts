@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { classBox, classes, expect, openApp, resultCount, test } from './fixtures';
 
 test('ticking a class filters the results and goes in the link', async ({ page, errors: _ }) => {
@@ -244,6 +245,47 @@ test('a search zooms the map to the extent of what it found', async ({ page, err
   const [, lat, lng] = mapView(page.url());
   expect(lat).toBeCloseTo(49.5, 0);
   expect(lng).toBeCloseTo(6.1, 0);
+});
+
+/** Answers the extent of a search as if `elsewhere`, and nothing or something of the other classes, had matched. */
+async function extents(page: Page, others: number[] | null, elsewhere: number[]) {
+  await page.route((u) => u.pathname.endsWith('/tiles/features') && u.searchParams.get('limit') === '0' && u.searchParams.has('q'), (route) => {
+    const p = new URL(route.request().url()).searchParams.getAll('collection');
+    const [w, s, e, n] = elsewhere;
+    const both = others && [Math.min(w, others[0]), Math.min(s, others[1]), Math.max(e, others[2]), Math.max(n, others[3])];
+    const bbox = !p.includes('primary-location') ? others : p.length === 1 || !others ? elsewhere : both;
+    return route.fulfill({ json: { total: bbox ? 1 : 0, bbox, limit: 0, offset: 0, features: [] } });
+  });
+}
+const PARIS = [2.35, 48.87, 2.37, 48.89], SOMALIA = [48.87, 2.35, 48.89, 2.37];
+
+test('a search goes to the station, not to its primary location written the wrong way round', async ({ page, errors: _ }) => {
+  await extents(page, PARIS, SOMALIA);
+  await openApp(page, 'map=6/49.7/6.1');
+  await page.locator('#q').fill('Paris');
+  await expect.poll(() => mapView(page.url())[1]).toBeCloseTo(48.88, 1);
+  expect(mapView(page.url())[2]).toBeCloseTo(2.36, 1);
+  // the button goes to the same place
+  const there = mapView(page.url());
+  await page.evaluate(() => { location.hash = location.hash.replace(/map=[^&]+/, 'map=6/49.7/6.1'); });
+  await expect.poll(() => mapView(page.url())[0]).toBe(6);
+  await page.getByRole('button', { name: 'Zoom to results' }).click();
+  await expect.poll(() => mapView(page.url())).toEqual(there);
+});
+
+test('a search that only primary locations match goes to where RINF puts them', async ({ page, errors: _ }) => {
+  await extents(page, null, SOMALIA);
+  await openApp(page, 'map=6/49.7/6.1');
+  await page.locator('#q').fill('FR00056');
+  await expect.poll(() => mapView(page.url())[1]).toBeCloseTo(2.36, 1);
+  expect(mapView(page.url())[2]).toBeCloseTo(48.88, 1);
+});
+
+test('a search in the class Primary Location goes to its matches', async ({ page, errors: _ }) => {
+  await extents(page, PARIS, SOMALIA);
+  await openApp(page, 'c=primary-location&map=6/49.7/6.1');
+  await page.locator('#q').fill('Paris');
+  await expect.poll(() => mapView(page.url())[1]).toBeCloseTo(2.36, 1);
 });
 
 test('a search without located matches leaves the map where it is', async ({ page, errors: _ }) => {
