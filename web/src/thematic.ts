@@ -11,6 +11,7 @@ import { api, isAbort, MIXED, type FacetMeta, type RangeBin, type RangeTheme, ty
 import { changed, debounce, fmt, h, isQualityKey, leftOutNote, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
 import { askAgain, stopAsking } from './ask-again';
 import { checkColour, checkLabel, viewFacets } from './checks';
+import { QA_COLORS } from './map-layers';
 import { isDark, onThemeChange } from './theme';
 import { NODATA, NotComputed } from './tt';
 
@@ -37,6 +38,16 @@ const SEQ_PICK: Record<number, number[]> = { 1: [2], 2: [1, 3], 3: [0, 2, 4], 4:
 const SEQ8_LIGHT = ['#86b6ef', '#65a2ea', '#438de6', '#2b79d7', '#2366ba', '#1a549e', '#114383', '#0c3366'];
 const SEQ8_DARK = ['#184f95', '#2062b4', '#2976d2', '#418ce6', '#66a2ea', '#89b8f0', '#accdf5', '#cde2fb'];
 const SEQ8_PICK: Record<number, number[]> = { 6: [0, 2, 3, 5, 6, 7], 7: [0, 2, 3, 4, 5, 6, 7], 8: [0, 1, 2, 3, 4, 5, 6, 7] };
+
+// "No issues found": a calm green on each map theme. Checked with simulated protanopia, deuteranopia and
+// tritanopia against the severities and "no data" (rinf-atlas#429); most greens look like "info" or "violation" there.
+const QA_OK = { light: '#5c7f74', dark: '#9fdcc6' };
+
+/** The colour of a value that means the same everywhere (a severity, a check's result), or null: it gets a palette slot. */
+function fixedColour(t: TermsTheme, value: string): string | null {
+  if (!isQualityKey(t.key)) return checkColour(value);
+  return { violation: QA_COLORS[3], warning: QA_COLORS[2], info: QA_COLORS[1], ok: isDark() ? QA_OK.dark : QA_OK.light }[value] ?? null;
+}
 
 export function slotColor(slot: number): string { return (isDark() ? CAT_DARK : CAT_LIGHT)[slot % 8]; }
 export function binColors(n: number): string[] {
@@ -87,7 +98,7 @@ function binIndex(t: RangeTheme): Expr {
   return ['step', vNum, 0, ...t.breaks.flatMap((b, i) => [b, i + 1])] as unknown as Expr;
 }
 
-function slots(t: TermsTheme): string[] { return t.values.filter((v) => v.slot != null || checkColour(v.value)).map((v) => v.value); }
+function slots(t: TermsTheme): string[] { return t.values.filter((v) => v.slot != null || fixedColour(t, v.value)).map((v) => v.value); }
 
 function valueColor(t: Theme): Expr | string {
   const n = neutral();
@@ -97,8 +108,8 @@ function valueColor(t: Theme): Expr | string {
     if (t.upper) return ['case', ...t.breaks.flatMap((b, i) => [['<=', vNum, b], cs[i]]), cs[t.breaks.length]] as unknown as Expr;
     return ['step', vNum, cs[0], ...t.breaks.flatMap((b, i) => [b, cs[Math.min(i + 1, cs.length - 1)]])] as unknown as Expr;
   }
-  // a requirement check's results keep their own colours (green / amber / red)
-  const pairs = t.values.filter((v) => v.slot != null || checkColour(v.value)).flatMap((v) => [v.value, checkColour(v.value) ?? slotColor(v.slot!)]);
+  // a severity and a requirement check's results keep their own colours
+  const pairs = t.values.filter((v) => v.slot != null || fixedColour(t, v.value)).flatMap((v) => [v.value, fixedColour(t, v.value) ?? slotColor(v.slot!)]);
   return ['match', vStr, ...pairs, MIXED, n.mixed, n.other] as unknown as Expr;
 }
 
@@ -189,7 +200,7 @@ export function describeValue(props: Record<string, unknown>): [string, string] 
   if (v === MIXED) return [neutral().mixed, `${t.label}: mixed (several values)`];
   const tv = t.values.find((x) => x.value === String(v));
   const label = checkLabel(String(v)) ?? tv?.label ?? String(v).replace(/^.*[/#]/, '');
-  return [checkColour(String(v)) ?? (tv?.slot != null ? slotColor(tv.slot) : neutral().other), `${t.label}: ${label}`];
+  return [fixedColour(t, String(v)) ?? (tv?.slot != null ? slotColor(tv.slot) : neutral().other), `${t.label}: ${label}`];
 }
 
 // ---------- loading ----------
@@ -274,7 +285,7 @@ function entries(t: Theme): { main: Entry[]; others: Entry[]; extra: Entry[] } {
     }));
   } else {
     for (const v of t.values) {
-      const fixed = checkColour(v.value);
+      const fixed = fixedColour(t, v.value);
       const e: Entry = { key: v.value, label: checkLabel(v.value) ?? v.label, color: fixed ?? (v.slot != null ? slotColor(v.slot) : n.other), count: v.count, line: 'strong', title: v.value };
       (v.slot != null || fixed ? main : others).push(e);
     }
