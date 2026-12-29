@@ -3,6 +3,7 @@ in api/tests/test_app2_exports.py, with the api that queues them."""
 import json
 import struct
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -59,10 +60,12 @@ def test_tt_store_reads_a_value_over_16_mb():
 
 class Server:
     """TripleTrail with one class of 400 tracks, one per 0.1 degree from 0 to 40. The selection is
-    `picked`; `box` is the bbox that the server gives for it, `lost` have no item at all."""
+    `picked`; `box` is the bbox that the server gives for it, `lost` have no item at all, and every
+    IRI has `part` in it."""
 
-    def __init__(self, picked, box=None, lost=()):
+    def __init__(self, picked, box=None, lost=(), part="track"):
         self.picked, self.lost, self.asked = list(picked), set(lost), []
+        self.iri = f"http://ex/{part}/{{}}".format
         self.box = box or [min(self.picked) / 10, 50, max(self.picked) / 10, 50]
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
@@ -73,9 +76,9 @@ class Server:
         if req.url.path.endswith("/items"):
             self.asked.append("box" if "bbox" in q else "class")
             there = [i for i in there if i not in self.lost]
-            feats = [{"id": f"http://ex/{i}", "geometry": {"type": "Point", "coordinates": [i / 10, 50]}} for i in there]
+            feats = [{"id": quote(self.iri(i), safe=":/"), "geometry": {"type": "Point", "coordinates": [i / 10, 50]}} for i in there]
             return httpx.Response(200, json={"features": feats[offset:offset + limit]})
-        feats = [{"iri": f"http://ex/{i}", "collection": "track", "lon": i / 10, "lat": 50} for i in there]
+        feats = [{"iri": self.iri(i), "collection": "track", "lon": i / 10, "lat": 50} for i in there]
         return httpx.Response(200, json={"total": len(there), "features": feats[offset:offset + limit], "bbox": self.box})
 
 
@@ -114,6 +117,15 @@ def test_a_wrong_box_loses_no_geometry(box, tmp_path, monkeypatch):
     job, got = _geometry(server, tmp_path, monkeypatch)
     assert got == {i: f"POINT({wkt_num(i)} 50)" for i in server.picked} and not job.without_geometry
     assert server.asked[0] == "box" and "class" in server.asked
+
+
+@pytest.mark.parametrize("part", ["plain", "a%2Cb", "a%252Cb", "a%23b"])
+@pytest.mark.parametrize("picked", [range(100, 112), range(0, 400)], ids=["box", "class"])
+def test_an_iri_with_a_percent_keeps_its_geometry(picked, part, tmp_path, monkeypatch):
+    server = Server(picked, part=part)
+    job, got = _geometry(server, tmp_path, monkeypatch)
+    assert got == {i: f"POINT({wkt_num(i)} 50)" for i in server.picked} and not job.without_geometry
+    assert set(server.asked) == {"box" if len(picked) == 12 else "class"}
 
 
 def test_a_geometry_that_no_page_gives_is_counted(tmp_path, monkeypatch):
