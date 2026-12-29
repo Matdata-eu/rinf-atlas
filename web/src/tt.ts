@@ -196,11 +196,21 @@ export async function search(st: QueryState, limit: number, offset: number, sign
   };
 }
 
+/** RINF's record of where an operational point is. An infrastructure manager can have written many of
+ *  them latitude first, which puts French stations off Somalia (#285). */
+const PRIMARY_LOCATION = 'primary-location';
+
+/** Where the map goes for the query state. Primary locations count only when nothing else has a
+ *  position: the operational point that they belong to is among the matches by itself. */
 export async function extent(st: QueryState, signal?: AbortSignal): Promise<{ bbox: [number, number, number, number] | null }> {
-  const p = params(st);
-  p.set('limit', '0');
-  const r = await get<TTFeatures>(st.env, '/tiles/features', p, signal);
-  return { bbox: r.bbox };
+  const box = async (classes: string[]) => {
+    const p = params({ ...st, classes });
+    p.set('limit', '0');
+    return (await get<TTFeatures>(st.env, '/tiles/features', p, signal)).bbox;
+  };
+  const all = classesOf(st);
+  const others = all.filter((c) => c !== PRIMARY_LOCATION);
+  return { bbox: (others.length && others.length < all.length ? await box(others) : null) ?? await box(all) };
 }
 
 /** How many elements of the query state, without its own filter on `key`, RINF gives no value of it for. */
