@@ -1,6 +1,7 @@
 // Detail panel: feature properties, live Describe (out/in) with navigation, and graph view.
 import { api, ApiError, fullDescribeUrl, isAbort, type DescribeResponse, type Feature, type FeatureQuality, type RdfTerm, type Triple } from './api';
 import { checkColour, checkLabel, viewKeys, viewMeta } from './checks';
+import { openDatasets } from './datasets';
 import { openShapes } from './shapes';
 import { compatBlock } from './compat';
 import type { GraphHandle, GraphNote } from './graph';
@@ -299,13 +300,19 @@ function qualitySection(f: Feature, q: FeatureQuality): HTMLElement {
         : `This dataset was not validated${q.note ? `: ${q.note}` : '.'}`));
     return sec;
   }
-  const partial = q.status === 'partial' ? ' (the check of this dataset stopped early, so this list may be incomplete)' : '';
-  if (!q.results.length) {
-    sec.append(h('p', { class: 'qa-ok small' }, `No issues found on this ${f.label ? 'feature' : 'resource'}${partial}.`));
+  // null: the api could not count the results in the report just now.
+  const found = `The check of this dataset ${q.incomplete ? 'found' : 'may have found'} more results than its report keeps`;
+  const more = q.incomplete === false ? null : h('p', { class: 'small qa-more' },
+    q.results.length ? `This list may be incomplete. ${found}. `
+      : `Not known. ${found}, so this ${f.label ? 'feature' : 'resource'} may have issues that are not listed here. `,
+    f.graph_iri ? h('button', { type: 'button', class: 'link', onclick: () => void openDatasets(f.graph_iri!) }, 'Problems of the dataset') : null);
+  if (!q.results.length && more) sec.append(more);
+  else if (!q.results.length) {
+    sec.append(h('p', { class: 'qa-ok small' }, `No issues found on this ${f.label ? 'feature' : 'resource'}.`));
   } else {
     const counts = (['violation', 'warning', 'info'] as const).map((s) => [s, q.results.filter((r) => r.severity === s).length] as const).filter(([, n]) => n);
-    sec.append(h('p', { class: 'small' }, ...counts.flatMap(([s, n]) => [h('span', { class: `pill sev-${s}` }, `${n} ${SEV_TEXT[s].toLowerCase()}${n === 1 ? '' : 's'}`), ' ']),
-      partial ? h('span', { class: 'muted' }, partial) : null));
+    sec.append(h('p', { class: 'small' }, ...counts.flatMap(([s, n]) => [h('span', { class: `pill sev-${s}` }, `${n} ${SEV_TEXT[s].toLowerCase()}${n === 1 ? '' : 's'}`), ' '])));
+    if (more) sec.append(more);
     sec.append(h('ul', { class: 'qa-results' }, ...q.results.map((r) => h('li', { class: `sev-${r.severity}` },
       h('div', { class: 'qa-msg' }, h('span', { class: `pill sev-${r.severity}` }, SEV_TEXT[r.severity]), ' ', r.message ?? shortIri(r.component)),
       h('div', { class: 'qa-meta muted small' },

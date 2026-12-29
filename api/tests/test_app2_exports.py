@@ -385,6 +385,36 @@ def test_computed_quality_asks_only_the_filtered_values(env, monkeypatch):
     assert out[("tunnel", "http://ex/1")] == {"quality": [quick2.QA_IN["violation"]]}
 
 
+def test_the_quick_export_says_when_results_were_left_out(env, monkeypatch):
+    """rinf-atlas#423: not "No issues found" when the dataset's report keeps fewer results than its check found."""
+    from app2 import main as m
+    from app2 import quick2
+    client, state, cfg = env
+    d = m.defs("prod")
+    facet = {"key": "quality", "class": "*", "label": "Data quality", "kind": "terms", "datatype": "iri", "unit": None,
+             "position": 900}
+    monkeypatch.setattr(m, "defs", lambda env: {**d, "facets": [*d["facets"], facet]})
+    monkeypatch.setattr(quick2, "_computed", lambda *a: ({
+        ("section-of-line", "http://ex/S1"): {"quality": [quick2.QA_IN["ok"]]},
+        ("section-of-line", "http://ex/S2"): {"quality": [quick2.QA_IN["warning"]]}}, dict(quick2.FIXED_LABELS)))
+    report = f"GRAPH <urn:atlas:quality:{G}> {{ <urn:r1> <{m.SH}focusNode> <http://ex/S2> }}"
+    _update(cfg.tripletrail_url, "prod", f"INSERT DATA {{ {report} }}")
+
+    def quality(warnings, at, values="label"):
+        state.set_dataset("prod", G, qa_status="warnings", qa_violations=0, qa_warnings=warnings, qa_infos=0, qa_at=at)
+        r = client.get("/api/export", params={"state": _state(classes=["section-of-line"]), "format": "csv", "values": values})
+        rows = list(csv.DictReader(r.content.decode("utf-8-sig").splitlines()))
+        return {x["IRI"].rsplit("/", 1)[1]: x["Data quality"] for x in rows}
+
+    try:
+        assert quality(1, "2026-12-29T01:00:00Z") == {"S1": "No issues found", "S2": "Warning"}
+        assert quality(4, "2026-12-29T02:00:00Z") == {"S1": "Not known: the report leaves results out", "S2": "Warning"}
+        assert quality(4, "2026-12-29T02:00:00Z", "iri")["S1"] == quick2.LEFT_OUT
+    finally:
+        _update(cfg.tripletrail_url, "prod", f"DELETE DATA {{ {report} }}")
+        state.set_dataset("prod", G, qa_status=None, qa_violations=None, qa_warnings=None, qa_infos=None, qa_at=None)
+
+
 def read_xlsx(body: bytes) -> dict[str, list[list[str]]]:
     """The rows of each data sheet, without empty cells (the writer keeps its text inline)."""
     ns = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}

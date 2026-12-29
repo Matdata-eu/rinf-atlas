@@ -78,6 +78,8 @@ export interface QualityMeta {
   max_triples?: number | null;
   /** Datasets skipped because they are above max_triples. */
   too_large?: number;
+  /** Datasets whose report leaves results out; null = not known now. */
+  incomplete?: string[] | null;
   /** A shacl-report instance to explore downloaded reports with (null = no link). */
   shacl_report_url: string | null;
   /** Versions of ERA's shapes the datasets are also checked against (rinf-atlas#262). */
@@ -204,8 +206,10 @@ export interface QualityResult {
 }
 
 export interface FeatureQuality {
-  /** Dataset validation: null = not yet, ok, partial, skipped, failed. */
-  status: 'ok' | 'partial' | 'skipped' | 'failed' | null;
+  /** Whether its dataset was validated (`ok`), whatever was found; null = not yet. */
+  status: 'ok' | 'skipped' | 'failed' | null;
+  /** The dataset's report leaves results out, so this element can have more than `results`; null = not known now. */
+  incomplete: boolean | null;
   checked_at: string | null;
   note: string | null;
   reason?: QualityReason;
@@ -218,9 +222,12 @@ export interface FeatureQuality {
 }
 
 export interface DatasetQuality {
-  status: FeatureQuality['status'];
+  /** The worst that the validation found; null = not validated yet. */
+  status: 'conforms' | 'violations' | 'warnings' | 'info' | 'skipped' | 'failed' | null;
   violations: number | null; warnings: number | null; infos: number | null;
-  focus_nodes: number | null; kept: number | null;
+  focus_nodes: number | null;
+  /** Results in the report: fewer than the counts when the report leaves some out. null = not known. */
+  kept: number | null;
   checked_at: string | null; seconds: number | null; note: string | null;
   /** Why it was skipped; for too_large, `limit` is the size limit it exceeded. */
   reason?: QualityReason; limit?: number | null;

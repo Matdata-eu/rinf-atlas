@@ -2,7 +2,7 @@
 import { api, isAbort, type FacetMeta, type FacetResult, type FacetsResponse, type FilterValue, type RangeFilter, type TermCount, type TermValue, type Validity } from './api';
 import { datasetLabel } from './datasets';
 import { setResultClasses } from './export';
-import { changed, debounce, fmt, h, isFilterEmpty, preparing, PREPARING_TEXT, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
+import { changed, debounce, fmt, h, isFilterEmpty, isQualityKey, leftOutNote, preparing, PREPARING_TEXT, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
 import { NODATA, rollupOf } from './tt';
 import { onColoursBack, PALETTE_ICON, setColorBy } from './thematic';
 import { CHECK_COLOURS, checkLabel, checkResult, viewFacets } from './checks';
@@ -467,7 +467,12 @@ function renderBlock(s: AppState, f: FacetMeta): HTMLElement {
   return b.root;
 }
 
-const notesOn = (s: AppState, k: string) => [reachNote(s, k), gapNote(s, k)].filter((n) => n !== null);
+const notesOn = (s: AppState, k: string) => [reachNote(s, k), gapNote(s, k), okNote(s, k)].filter((n) => n !== null);
+
+function okNote(s: AppState, k: string): HTMLElement | null {
+  const text = isQualityKey(k) ? leftOutNote(s) : null;
+  return text ? h('p', { class: 'reach-note small' }, text) : null;
+}
 
 /** Draws one filter again, wherever it is shown. */
 function renderFacet(k: string) {

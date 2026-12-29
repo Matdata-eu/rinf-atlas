@@ -8,7 +8,7 @@
 // style changes: no tile is fetched again.
 import type { ExpressionSpecification } from 'maplibre-gl';
 import { api, isAbort, MIXED, type FacetMeta, type RangeBin, type RangeTheme, type TermsTheme, type Theme } from './api';
-import { changed, debounce, fmt, h, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
+import { changed, debounce, fmt, h, isQualityKey, leftOutNote, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
 import { askAgain, stopAsking } from './ask-again';
 import { checkColour, checkLabel, viewFacets } from './checks';
 import { isDark, onThemeChange } from './theme';
@@ -316,6 +316,8 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
         ? `${r}: the value its ${o} parts share; the first of their values when they differ.`
         : `${r}: the value its ${o} parts share; “Mixed” when they differ, or when one of them has several values.`));
   }
+  const okNote = isQualityKey(s.colorBy) ? leftOutNote(s) : null;
+  if (okNote) out.push(h('p', { class: 'lg-note' }, okNote));
   const meta = s.meta?.classes ?? [];
   const below = t.classes.map((c) => meta.find((m) => m.class === c)).filter((m) => m && m.min_zoom > s.view.zoom);
   const late = below.filter((m) => !s.allZoom.includes(m!.class));

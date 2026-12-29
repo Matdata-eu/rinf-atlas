@@ -97,6 +97,7 @@ def test_versions_are_compared_into_files_only(server, st, tmp_path, monkeypatch
     assert set(g1) == {"v2.0.0", "v1.0.0"}  # the current version is the main check's
     assert (g1["v1.0.0"]["status"], g1["v1.0.0"]["violations"]) == ("violations", 2)
     assert (g1["v2.0.0"]["status"], g1["v2.0.0"]["violations"]) == ("conforms", 0)
+    assert [g1[v]["kept"] for v in ("v1.0.0", "v2.0.0")] == [2, 0]
     k = quality_versions.graph_key(G2)
     d = quality_versions.tag_dir(base, "v1.0.0")
     assert b"sh:ValidationReport" in gzip.decompress((d / f"{k}.ttl.gz").read_bytes())

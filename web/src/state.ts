@@ -134,6 +134,17 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+/** Said with the values of the Data quality filter, when the selection can have elements whose results
+ *  were left out of their dataset's report: these count as "Ok" (rinf-atlas#423). */
+export function leftOutNote(s: AppState): string | null {
+  const q = s.meta?.quality;
+  if (!q?.enabled || !q.validated) return null;
+  const known = q.incomplete;
+  if (known && !(s.graphs.length ? s.graphs : known).some((g) => known.includes(g))) return null;
+  return `“Ok” can include elements with issues: some datasets ${known ? 'have' : 'may have'} more results than their report keeps.`;
+}
+export const isQualityKey = (key: string | null) => key?.split('/').pop() === 'quality';
+
 export const fmt = new Intl.NumberFormat('en');
 
 /** Short display form of the QUDT unit codes used by the ERA ontology. */

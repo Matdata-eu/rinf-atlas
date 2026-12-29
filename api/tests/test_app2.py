@@ -150,6 +150,50 @@ def test_meta_from_the_published_defs_and_tripletrail(client):
     assert (m["quality"]["violations"], m["quality"]["warnings"], m["quality"]["validated"]) == (2, 1, 1)
 
 
+def test_a_report_that_leaves_results_out_says_so(client):
+    """rinf-atlas#423: the check found more results than the report keeps, so an element without
+    results there can have issues all the same."""
+    base = os.environ["ATLAS_TRIPLETRAIL_URL"]
+    d = "<urn:atlas:prod:dataset:x>"
+    op9 = f"GRAPH <{G}> {{ <http://ex/op9> a <http://data.europa.eu/949/OperationalPoint> }}"
+
+    def answers():
+        q = {"env": "prod"}
+        features = [client.get("/api/feature", params={**q, "iri": f"http://ex/{x}"}).json()["quality"] for x in ("op1", "op9")]
+        return (client.get("/api/meta", params=q).json()["quality"]["incomplete"],
+                client.get("/api/datasets", params=q).json()[0]["quality"]["kept"],
+                [(len(x["results"]), x["incomplete"]) for x in features])
+
+    def found(n, at):
+        _update(base, "atlas", f"""PREFIX atlas: <{ATLAS}> DELETE {{ {d} atlas:qaWarnings ?n ; atlas:qaAt ?t }}
+  INSERT {{ {d} atlas:qaWarnings {n} ; atlas:qaAt "{at}" }}
+  WHERE {{ {d} atlas:qaWarnings ?n OPTIONAL {{ {d} atlas:qaAt ?t }} }}""")
+
+    _update(base, "prod", f"INSERT DATA {{ {op9} }}")
+    try:
+        assert answers() == ([], 3, [(1, False), (0, False)])  # 2 violations and 1 warning, all in the report
+        found(5, "2026-12-29T01:00:00Z")
+        assert answers() == ([G], 3, [(1, True), (0, True)])
+        found(1, "2026-12-29T02:00:00Z")
+        assert answers() == ([], 3, [(1, False), (0, False)])
+    finally:
+        _update(base, "prod", f"DELETE DATA {{ {op9} }}")
+        found(1, "2026-12-29T02:00:00Z")
+
+
+def test_whether_results_are_left_out_can_be_unknown(monkeypatch):
+    import app2.main as m
+    from fastapi import HTTPException
+
+    def down(*_, **__):
+        raise HTTPException(502, "TripleTrail: down")
+    monkeypatch.setattr(m, "select", down)
+    monkeypatch.setattr(m, "_cache", {})
+    r = {"graph": G, "status": "loaded", "qa_at": "x", "qa_violations": 2, "qa_warnings": None, "qa_infos": None}
+    assert m.kept_results("prod", [r]) is None
+    assert m.left_out(r, None) is None and m.left_out({**r, "qa_violations": 0}, None) is False
+
+
 def test_the_datasets_of_a_manager(monkeypatch):
     """rinf-atlas#352: those with a tenth of the elements naming the manager, of the loaded ones."""
     import app2.main as m
@@ -172,12 +216,12 @@ def test_meta_does_not_wait_for_the_datasets_of_the_managers(client, monkeypatch
     import app2.main as m
     real, asked = m.select, []
 
-    def slow(env, q):
+    def slow(env, q, **kw):
         if "infrastructureManager" in q:
             asked.append(q)
             time.sleep(2)
             raise m.HTTPException(502, "TripleTrail: timeout")
-        return real(env, q)
+        return real(env, q, **kw)
     m._cache.clear()
     monkeypatch.setattr(m, "select", slow)
     monkeypatch.setattr(m, "COUNTS_RETRY", 0.1)

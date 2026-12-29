@@ -37,6 +37,9 @@ QA_IN = {"violation": m.SH + "Violation", "warning": m.SH + "Warning", "info": m
          "ok": m.ATLAS + "NoIssues"}
 FIXED_LABELS = {**{m.CHECK_RESULTS[k]: v for k, v in m.CHECK_LABELS.items()}, QA_IN["violation"]: "Violation",
                 QA_IN["warning"]: "Warning", QA_IN["info"]: "Info", QA_IN["ok"]: "No issues found"}
+# In place of "No issues found" when the dataset's report leaves results out (rinf-atlas#423).
+LEFT_OUT = m.ATLAS + "ResultsLeftOut"
+FIXED_LABELS[LEFT_OUT] = "Not known: the report leaves results out"
 FACET_KINDS = ("terms", "range", "boolean", "link", "text", "record")
 
 
@@ -195,6 +198,8 @@ def export(state: str, format: str = Query("csv", pattern="^(csv|xlsx)$"),
     computed = {f["key"] for f in d["facets"] if f["key"] in keys and not f.get("path")}
     calc, calc_labels = _computed(st.env, params, computed)
     datasets = {x["graph"]: x for x in m.datasets_of(st.env)}
+    kept = m.kept_results(st.env, list(datasets.values())) if "quality" in computed else {}
+    unsure = {g for g, x in datasets.items() if "quality" in computed and m.left_out(x, kept) is not False}
 
     def lookup(iris: set[str]) -> dict[str, str]:
         return {**p2.labels(st.env, {i for i in iris if i not in calc_labels}), **calc_labels}
@@ -209,8 +214,11 @@ def export(state: str, format: str = Query("csv", pattern="^(csv|xlsx)$"),
             rows = []
             for x in feats:
                 ds = datasets.get(graphs.get(x["iri"]) or "", {})
+                found = calc.get((coll, x["iri"]), {})
+                if found.get("quality") == [QA_IN["ok"]] and graphs.get(x["iri"]) in unsure:
+                    found = {**found, "quality": [LEFT_OUT]}
                 rows.append({"iri": x["iri"], "label": x.get("label"), "class": coll,
-                             "facets": {**got.get(x["iri"], {}), **calc.get((coll, x["iri"]), {})},
+                             "facets": {**got.get(x["iri"], {}), **found},
                              "dataset": ds.get("title") or graphs.get(x["iri"]), "provider": ds.get("provider"),
                              "lon": x.get("lon"), "lat": x.get("lat")})
             yield rows
