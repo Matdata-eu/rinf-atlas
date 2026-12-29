@@ -691,8 +691,10 @@ def iri_of_id(env: str, cls: str, id_: int) -> str | None:
 
 
 def _geometry(env: str, cls: str, iri: str):
+    # TripleTrail writes the %, # and ? of an IRI percent-encoded in the id (tripletrail#2615)
+    id_ = re.sub("[%#?]", lambda m: quote(m[0]), iri)
     try:
-        r = _http.get(f"{tt(env)}/ogc/collections/{cls}/items/{quote(iri, safe='')}",
+        r = _http.get(f"{tt(env)}/ogc/collections/{cls}/items/{quote(id_, safe='')}",
                       headers={"Accept": "application/geo+json"})
     except httpx.HTTPError:
         return None

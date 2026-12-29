@@ -210,6 +210,25 @@ def test_geojson_derived_geometry(env):
     assert f["properties"]["label"] == "Tunnel"
 
 
+@pytest.mark.parametrize("part", ["a%2Cb", "a%252Cb", "a#b", "plain"])
+def test_an_iri_with_a_percent_has_its_geometry(env, part):
+    client, _, cfg = env
+    run(env)  # publishes the export profiles
+    iri = f"http://ex/{part}"
+    triples = f'''GRAPH <{G}> {{ <{iri}> a <{ERA}Tunnel> ; <http://www.w3.org/2000/01/rdf-schema#label> "Percent" ;
+        <{GSP}hasGeometry> <http://ex/geo/percent> .
+        <http://ex/geo/percent> a <{GSP}Geometry> ; <{GSP}asWKT> "POINT(6.12 49.62)"^^<{GSP}wktLiteral> . }}'''
+    _update(cfg.tripletrail_url, "prod", f"INSERT DATA {{ {triples} }}")
+    try:
+        point = {"type": "Point", "coordinates": [6.12, 49.62]}
+        assert client.get("/api/feature", params={"env": "prod", "iri": iri}).json()["geometry"] == point
+        j, body = finished(env, queue(client, "geojson", classes=["tunnel"], q="Percent"))
+        assert [(f["id"], f["geometry"]) for f in json.loads(body)["features"]] == [(iri, point)]
+        assert not j["warning"]
+    finally:
+        _update(cfg.tripletrail_url, "prod", f"DELETE DATA {{ {triples} }}")
+
+
 def test_the_box_of_a_selection_has_its_geometry(env, monkeypatch):
     """rinf-atlas#393: a small part of a class is read in its box, here of a class of two."""
     from atlas import exporter2
