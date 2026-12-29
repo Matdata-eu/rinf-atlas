@@ -21,6 +21,7 @@ import os
 import re
 import time
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from urllib.parse import quote
@@ -466,18 +467,31 @@ def kept_results(env: str, ds: list[dict]) -> dict[str, int | None]:
             for r in ds if r["status"] != "removed" and found_results(r)}
 
 
-def left_out(r: dict, kept: dict[str, int | None]) -> bool | None:
-    """Whether the report of a dataset holds fewer results than its check found: an element without
-    results there can then have issues all the same. None: not known now."""
-    found = found_results(r)
-    if not found:
-        return False
-    n = kept.get(r["graph"])
-    return None if n is None else n < found
+def incomplete(env: str, ds: list[dict]) -> dict[str, bool | None]:
+    """{graph: whether an element there can have issues that Atlas does not know of}; None: not known now.
+    That is so when the report holds fewer results than the check found (rinf-atlas#423), until the
+    worker has put the worst severity of every element in urn:atlas:quality: at the end of its pass,
+    which it notes in the setting `quality-elements` (planning/decisions/0009). When its last check failed
+    the severities can come from the stored report, so it stays so."""
+    raw = cached(("quality-elements", env), 10, lambda: setting(env, "quality-elements"))
+    at = datetime.fromisoformat(json.loads(raw)["at"]) if raw else None
+    newer = [r for r in ds if found_results(r)
+             and (r["qa_status"] == "failed" or not (at and r["qa_at"] and _when(r["qa_at"]) <= at))]
+    kept = kept_results(env, newer)
+
+    def lacks(r: dict) -> bool | None:
+        n = kept.get(r["graph"])
+        return None if n is None else n < found_results(r)
+    return {**{r["graph"]: False for r in ds}, **{r["graph"]: lacks(r) for r in newer}}
+
+
+def _when(v: str) -> datetime:
+    t = datetime.fromisoformat(v.replace("Z", "+00:00"))
+    return t if t.tzinfo else t.replace(tzinfo=UTC)
 
 
 def quality_meta(env: str, d: dict, ds: list[dict]) -> dict:
-    kept = kept_results(env, ds)
+    unsure = incomplete(env, [r for r in ds if r["status"] != "removed"])
     checked = [r for r in ds if r["qa_status"] not in (None, "skipped", "failed")]
     q = _envs[env].get("quality") or {}
     return {"enabled": any(f["key"] == "quality" for f in d["facets"]), "validated": len(checked),
@@ -487,7 +501,7 @@ def quality_meta(env: str, d: dict, ds: list[dict]) -> dict:
             "checked_at": max((r["qa_at"] for r in ds if r["qa_at"]), default=None),
             "shapes": next((r["qa_shapes"] for r in ds if r["qa_shapes"]), None),
             "shapes_graph": q.get("shapes_graph"), "shacl_report_url": SHACL_REPORT_URL,
-            "incomplete": None if None in kept.values() else sorted(r["graph"] for r in ds if left_out(r, kept)),
+            "incomplete": None if None in unsure.values() else sorted(g for g, v in unsure.items() if v),
             "versions": versions_meta(env, ds)}
 
 
@@ -810,7 +824,7 @@ def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | 
             "facet_kinds": {k: kinds[k] for k in values}, "validity": validity2.of_feature(env, iri),
             "geometry": _geometry(env, c0["class"], iri),
             "quality": {**_feature_quality(env, iri, graph, ds),
-                        "incomplete": left_out(ds, kept_results(env, [ds])) if ds else False}}
+                        "incomplete": incomplete(env, [ds])[graph] if ds else False}}
 
 
 def _typed(b: dict):
@@ -836,7 +850,7 @@ def _show(b: dict) -> str:
 
 
 def _feature_quality(env: str, iri: str, graph: str | None, ds: dict) -> dict:
-    results = []
+    results, worst, missing = [], None, 0  # `missing`: not in the report
     if graph:
         rows = select(env, f"""SELECT ?sev ?shape ?comp ?path ?val ?msg WHERE {{ GRAPH <{QA_PREFIX}{graph}> {{
   ?r <{SH}focusNode> <{iri}> ; <{SH}resultSeverity> ?sev .
@@ -850,13 +864,20 @@ LIMIT {FEATURE_RESULTS + 1}""")
                             "component": value(r.get("comp")),
                             "value": (f"<{v['value']}>" if v["type"] == "uri" else json.dumps(v["value"])) if v else None})
         truncated = len(rows) > FEATURE_RESULTS
+        # Its results that the report leaves out, and the worst severity of all (worker/atlas/quality2.py).
+        more = select(env, f"""SELECT ?sev ?n WHERE {{ GRAPH <{REPORT_GRAPHS}> {{
+  ?r <{SH}focusNode> <{iri}> ; <{SH}resultSeverity> ?sev ; <{ATLAS}dataset> <{graph}> ; <{ATLAS}resultsLeftOut> ?n }} }} LIMIT 1""")
+        if more:
+            worst, missing = SEVERITY_NAME.get(value(more[0]["sev"]), "info"), int(more[0]["n"]["value"])
+        else:
+            worst = next((s for s in SEVERITY_NAME.values() if any(r["severity"] == s for r in results)), None)
     else:
         truncated = False
     status = ds.get("qa_status")
     return {"status": None if status is None else "failed" if status == "failed" else
             "skipped" if status == "skipped" else "ok",
             "checked_at": ds.get("qa_at"), "note": ds.get("qa_note"), "shapes": None,
-            "results": results, "truncated": truncated,
+            "results": results, "truncated": truncated, "worst": worst, "left_out": missing,
             "report": status not in (None, "skipped", "failed"),
             "html": bool(graph) and html_report(env, graph).is_file()}
 

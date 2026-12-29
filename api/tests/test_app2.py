@@ -181,10 +181,58 @@ def test_a_report_that_leaves_results_out_says_so(client):
         found(1, "2026-12-29T02:00:00Z")
 
 
+def test_the_worst_severity_of_results_that_the_report_leaves_out(client):
+    """rinf-atlas#424: once urn:atlas:quality has every element, nothing is unknown any more."""
+    import app2.main as m
+    base = os.environ["ATLAS_TRIPLETRAIL_URL"]
+    d, setting = "<urn:atlas:prod:dataset:x>", "<urn:atlas:prod:setting:elements>"
+    elements = f"""GRAPH <{G}> {{ <http://ex/op9> a <http://data.europa.eu/949/OperationalPoint> }}
+  GRAPH <urn:atlas:quality> {{ """ + " ".join(
+        f"<urn:e:{x}> <{m.SH}focusNode> <http://ex/{x}> ; <{m.SH}resultSeverity> <{m.SH}Violation> ;"
+        f" <{ATLAS}resultsLeftOut> {n} ; <{ATLAS}dataset> <{G}> ." for x, n in (("op1", 1), ("op9", 9))) + " }"
+
+    def answers():
+        m._cache.clear()
+        q = {"env": "prod"}
+        features = [client.get("/api/feature", params={**q, "iri": f"http://ex/{x}"}).json()["quality"] for x in ("op1", "op9")]
+        return (client.get("/api/meta", params=q).json()["quality"]["incomplete"],
+                [(len(x["results"]), x["incomplete"], x["worst"], x["left_out"]) for x in features])
+
+    def noted(at):
+        _update(base, "atlas", f"""PREFIX atlas: <{ATLAS}> DELETE WHERE {{ {setting} ?p ?o }} ;
+  INSERT DATA {{ {setting} a atlas:Setting ; atlas:env "prod" ; atlas:key "quality-elements" ;
+    atlas:value {json.dumps(json.dumps({"digest": "x", "at": at}))} }}""")
+
+    def checked(n, at):
+        _update(base, "atlas", f"""PREFIX atlas: <{ATLAS}> DELETE {{ {d} atlas:qaWarnings ?n ; atlas:qaAt ?t }}
+  INSERT {{ {d} atlas:qaWarnings {n} ; atlas:qaAt "{at}" }}
+  WHERE {{ {d} atlas:qaWarnings ?n OPTIONAL {{ {d} atlas:qaAt ?t }} }}""")
+
+    _update(base, "prod", f"INSERT DATA {{ {elements} }}")
+    try:
+        checked(11, "2026-12-29T01:00:00+00:00")
+        unsure = ([G], [(1, True, "violation", 1), (0, True, "violation", 9)])
+        assert answers() == unsure  # the worker has not noted yet that every element is there
+        noted("2026-12-29T00:59:00+00:00")
+        assert answers() == unsure  # checked after that: the graph can have the elements of the check before
+        noted("2026-12-29T01:05:00+00:00")
+        assert answers() == ([], [(1, False, "violation", 1), (0, False, "violation", 9)])
+        assert client.get("/api/datasets", params={"env": "prod"}).json()[0]["quality"]["kept"] == 3  # the report is as it was
+        status = f"PREFIX atlas: <{ATLAS}> DELETE {{ {d} atlas:qaStatus ?s }} INSERT {{ {d} atlas:qaStatus '%s' }} WHERE {{ {d} atlas:qaStatus ?s }}"
+        _update(base, "atlas", status % "failed")  # its severities can come from the stored report
+        assert answers()[0] == [G]
+        _update(base, "atlas", status % "violations")
+    finally:
+        _update(base, "prod", f"DELETE DATA {{ {elements} }}")
+        _update(base, "atlas", f"DELETE WHERE {{ {setting} ?p ?o }}")
+        checked(1, "2026-12-29T02:00:00Z")
+        m._cache.clear()
+
+
 def test_reports_are_counted_one_at_a_time(monkeypatch):
     """What was counted stays when TripleTrail stops answering or the time is up: the next call asks for the rest."""
     import app2.main as m
-    ds = [{"graph": g, "status": "loaded", "qa_at": "x", "qa_violations": 2, "qa_warnings": None, "qa_infos": None}
+    ds = [{"graph": g, "status": "loaded", "qa_at": "x", "qa_violations": 2, "qa_warnings": None, "qa_infos": None, "qa_status": "violations"}
           for g in ("g1", "g2", "g3")]
     asked, down, wait = [], set(), 0
 
@@ -205,8 +253,11 @@ def test_reports_are_counted_one_at_a_time(monkeypatch):
 
     down = {"g2"}
     kept = m.kept_results("prod", ds)
-    assert [m.left_out(r, kept) for r in ds] == [True, None, None]
-    assert m.left_out({**ds[1], "qa_violations": 0}, kept) is False  # nothing found: nothing left out
+    assert kept == {"g1": 1, "g2": None, "g3": None}
+    monkeypatch.setattr(m, "setting", lambda env, key: None)
+    assert m.incomplete("prod", [ds[0]]) == {"g1": True} and m.incomplete("prod", [ds[1]]) == {"g2": None}
+    assert m.incomplete("prod", [{**ds[1], "qa_violations": 0}]) == {"g2": False}  # nothing found: nothing left out
+    m._cache.pop(("kept-results-pause", "prod"), None)
     assert now_known() == ([1, None, None], ["g2"])  # its first question fails: a pause
     assert now_known() == ([1, None, None], [])
     monkeypatch.setattr(m, "COUNTS_RETRY", 0)

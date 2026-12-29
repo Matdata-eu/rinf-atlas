@@ -301,25 +301,37 @@ function qualitySection(f: Feature, q: FeatureQuality): HTMLElement {
     return sec;
   }
   // null: the api could not count the results in the report just now.
+  const thing = f.label ? 'feature' : 'resource';
+  const problems = () => (f.graph_iri ? h('button', { type: 'button', class: 'link', onclick: () => void openDatasets(f.graph_iri!) }, 'Problems of the dataset') : null);
   const found = `The check of this dataset ${q.incomplete ? 'found' : 'may have found'} more results than its report keeps`;
   const more = q.incomplete === false ? null : h('p', { class: 'small qa-more' },
     q.results.length ? `This list may be incomplete. ${found}. `
-      : `Not known. ${found}, so this ${f.label ? 'feature' : 'resource'} may have issues that are not listed here. `,
-    f.graph_iri ? h('button', { type: 'button', class: 'link', onclick: () => void openDatasets(f.graph_iri!) }, 'Problems of the dataset') : null);
+      : `Not known. ${found}, so this ${thing} may have issues that are not listed here. `, problems());
+  const pill = (s: keyof typeof SEV_TEXT, text: string) => h('span', { class: `pill sev-${s}` }, text);
+  // Counted, but not in the report (planning/decisions/0009). While the count is not up to date, `more` says so instead.
+  const rank = ['info', 'warning', 'violation'];
+  const listed = Math.max(-1, ...q.results.map((r) => rank.indexOf(r.severity)));
+  const missing = !q.left_out || more ? null : h('p', { class: 'small qa-more' },
+    !q.results.length ? `Its ${q.left_out === 1 ? 'result is' : `${fmt.format(q.left_out)} results are`} not in the report, which keeps a limited number per dataset. `
+      : q.truncated ? `${fmt.format(q.left_out)} more ${q.left_out === 1 ? 'result is' : 'results are'} not in the report. `
+        : `${fmt.format(q.results.length)} of ${fmt.format(q.results.length + q.left_out)} results ${q.results.length === 1 ? 'is' : 'are'} in the report. `,
+    q.results.length && q.worst && rank.indexOf(q.worst) > listed ? `The worst of the others is a ${q.worst}. ` : null,
+    problems());
   if (!q.results.length && more) sec.append(more);
+  else if (missing && !q.results.length) sec.append(...(q.worst ? [h('p', { class: 'small' }, 'Worst severity: ', pill(q.worst, SEV_TEXT[q.worst].toLowerCase()))] : []), missing);
   else if (!q.results.length) {
-    sec.append(h('p', { class: 'qa-ok small' }, `No issues found on this ${f.label ? 'feature' : 'resource'}.`));
+    sec.append(h('p', { class: 'qa-ok small' }, `No issues found on this ${thing}.`));
   } else {
     const counts = (['violation', 'warning', 'info'] as const).map((s) => [s, q.results.filter((r) => r.severity === s).length] as const).filter(([, n]) => n);
-    sec.append(h('p', { class: 'small' }, ...counts.flatMap(([s, n]) => [h('span', { class: `pill sev-${s}` }, `${n} ${SEV_TEXT[s].toLowerCase()}${n === 1 ? '' : 's'}`), ' '])));
-    if (more) sec.append(more);
+    sec.append(h('p', { class: 'small' }, ...counts.flatMap(([s, n]) => [pill(s, `${n} ${SEV_TEXT[s].toLowerCase()}${n === 1 ? '' : 's'}`), ' '])));
+    if (more ?? missing) sec.append((more ?? missing)!);
     sec.append(h('ul', { class: 'qa-results' }, ...q.results.map((r) => h('li', { class: `sev-${r.severity}` },
       h('div', { class: 'qa-msg' }, h('span', { class: `pill sev-${r.severity}` }, SEV_TEXT[r.severity]), ' ', r.message ?? shortIri(r.component)),
       h('div', { class: 'qa-meta muted small' },
         r.path ? h('span', {}, 'Path ', h('code', { title: r.path }, pathText(r.path))) : null,
         r.value ? h('span', {}, 'Value ', h('code', { title: r.value }, r.value_label ?? ntText(r.value))) : null,
         h('span', {}, 'Rule ', h('a', { href: r.shape.startsWith('http') ? r.shape : undefined, target: '_blank', rel: 'noopener', title: `${r.shape}\n${r.component}` }, shortIri(r.shape))))))));
-    if (q.truncated) sec.append(h('p', { class: 'muted small' }, `Showing the first ${q.results.length} results; the dataset report has them all.`));
+    if (q.truncated) sec.append(h('p', { class: 'muted small' }, `Showing the first ${q.results.length} results; the dataset report has ${more || missing ? 'more' : 'them all'}.`));
   }
   const links = h('div', { class: 'row-actions' });
   if (q.html) links.append(h('a', { class: 'btn btn-small', href: api.qualityReportUrl(env, f.graph_iri, 'html'), target: '_blank', rel: 'noopener', title: 'The whole dataset report in shacl-report' }, 'Dataset report'));
