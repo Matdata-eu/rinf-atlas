@@ -814,7 +814,10 @@ def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | 
         lr = select(env, f"SELECT ?l WHERE {{ <{iri}> <{RDFS_LABEL}>|<{SKOS_PREF}> ?l }} LIMIT 1")
         label = value(lr[0].get("l")) if lr else _local(iri)
     label = validity2.strip_period(label)
-    ds = next((r for r in datasets_of(env) if r["graph"] == graph), {}) if graph else {}
+    known = {r["graph"]: r for r in datasets_of(env)}
+    ds = known.get(graph, {})
+    holders = {r["g"]["value"] for r in rows if r["c"]["value"] in by_iri} | _reported_in(env, iri)
+    others = [known[g] for g in sorted(holders - {graph}) if g in known and known[g]["status"] != "removed"]
     return {"iri": iri, "label": label, "classes": keys, "class_iri": c0["class_iri"], "graph_iri": graph,
             "provider": ds.get("provider"), "dataset": ds.get("title"), "geometry_source": None,
             "identifiers": identifiers,
@@ -824,7 +827,17 @@ def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | 
             "facet_kinds": {k: kinds[k] for k in values}, "validity": validity2.of_feature(env, iri),
             "geometry": _geometry(env, c0["class"], iri),
             "quality": {**_feature_quality(env, iri, graph, ds),
-                        "incomplete": incomplete(env, [ds])[graph] if ds else False}}
+                        "others": [{"graph_iri": r["graph"], "provider": r["provider"], "dataset": r["title"],
+                                    **_feature_quality(env, iri, r["graph"], r)} for r in others]}}
+
+
+def _reported_in(env: str, iri: str) -> set[str]:
+    """The datasets with a result on an element, also one that only refers to it: the quality facet counts
+    all of them (rinf-atlas#425)."""
+    rows = select(env, f"""SELECT DISTINCT ?g ?d WHERE {{
+  {{ GRAPH ?g {{ ?r <{SH}focusNode> <{iri}> }} FILTER(STRSTARTS(STR(?g), "{QA_PREFIX}")) }}
+  UNION {{ GRAPH <{REPORT_GRAPHS}> {{ ?r <{SH}focusNode> <{iri}> ; <{ATLAS}dataset> ?d }} }} }}""")
+    return {r["d"]["value"] if "d" in r else r["g"]["value"].removeprefix(QA_PREFIX) for r in rows}
 
 
 def _typed(b: dict):
@@ -850,6 +863,7 @@ def _show(b: dict) -> str:
 
 
 def _feature_quality(env: str, iri: str, graph: str | None, ds: dict) -> dict:
+    """The data quality of an element in one dataset."""
     results, worst, missing = [], None, 0  # `missing`: not in the report
     if graph:
         rows = select(env, f"""SELECT ?sev ?shape ?comp ?path ?val ?msg WHERE {{ GRAPH <{QA_PREFIX}{graph}> {{
@@ -878,6 +892,7 @@ LIMIT {FEATURE_RESULTS + 1}""")
             "skipped" if status == "skipped" else "ok",
             "checked_at": ds.get("qa_at"), "note": ds.get("qa_note"), "shapes": None,
             "results": results, "truncated": truncated, "worst": worst, "left_out": missing,
+            "incomplete": incomplete(env, [ds])[graph] if ds else False,
             "report": status not in (None, "skipped", "failed"),
             "html": bool(graph) and html_report(env, graph).is_file()}
 
