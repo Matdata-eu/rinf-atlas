@@ -511,6 +511,13 @@ def test_sync_validates_new_graphs_and_feeds_the_quality_facet(server, st, tmp_p
         mp.setattr(quality2.tt_shacl, "validate_graph", fails)
         assert [ing.sync(env)["validated"] for _ in range(3)] == [0, 1, 0]  # the first waits for ERA's copy to settle
     assert st.datasets("prod")[G2]["qa_status"] == "failed" and elements.read_bytes() == before
+
+    # without a file of an earlier check (the first pass after the upgrade), its stored report gives them
+    elements.unlink()
+    TripleTrail(server, "prod").update(f"""INSERT DATA {{ GRAPH <{quality2.report_graph(G2)}> {{
+  <urn:r> <{SHP}focusNode> <http://ex/0076/0> ; <{SHP}resultSeverity> <{SHP}Warning> }} }}""")  # and a violation
+    assert ing.sync(env)["validated"] == 0  # the failed check is not repeated
+    assert elements.read_bytes() == before and quality2.COMBINED not in written
     st.set_dataset("prod", G2, status="failed")  # nor does a load that fails take them away
     assert not quality2.refresh_combined(cfg, st, prod, "prod") and quality2.COMBINED not in written
     st.set_dataset("prod", G2, status="loaded")

@@ -111,6 +111,8 @@ def refresh_combined(cfg: Settings, state: State, tt: TripleTrail, env: str) -> 
         if r["kind"] != "provider" or r["status"] == "removed":
             continue
         f = elements_path(cfg.report_dir, env, g)
+        if not f.exists() and r["status"] == "loaded" and r["qa_status"] == "failed":
+            _elements_of_report(cfg, tt, env, g)
         if f.exists():  # also when the last load or check failed: its data and report stay as well
             files.append(f)
         elif r["status"] == "loaded" and r["qa_status"] in CHECKED:
@@ -136,6 +138,18 @@ def refresh_combined(cfg: Settings, state: State, tt: TripleTrail, env: str) -> 
         log.info("%s %s written from %d datasets", env, COMBINED, len(files))
     state.set_setting(env, ELEMENTS_KEY, json.dumps({"digest": digest.hexdigest(), "at": at}))
     return changed
+
+
+def _elements_of_report(cfg: Settings, tt: TripleTrail, env: str, graph: str) -> None:
+    """The elements file of a dataset whose check failed before one ever made it (the first pass after the
+    upgrade to 2.6): from the stored report, so without the results that it leaves out. The check is not
+    tried again until the data or the shapes change."""
+    worst: dict[str, int] = {}
+    for f, s in tt.select_csv(f"""SELECT ?f ?s WHERE {{ GRAPH <{report_graph(graph)}> {{
+  ?r <{SH}focusNode> ?f ; <{SH}resultSeverity> ?s }} FILTER(isIRI(?f)) }}"""):
+        worst[f"<{f}>"] = max(shacl.SEVERITY.get(s, shacl.VIOLATION), worst.get(f"<{f}>", 0))
+    if worst:
+        write_elements(cfg, env, graph, shacl.Run(graph=graph, worst=worst))
 
 
 def pending(cfg: Settings, state: State, env: Env, fp: str, force: bool = False) -> list[dict]:

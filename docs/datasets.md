@@ -197,7 +197,8 @@ An element with results left out also has their number there
 is a file beside its report's viewer (`{hash}.elements.nt.gz` in the report
 volume); at the end of a pass the worker joins them, and writes the graph only
 when something in them changed. While a checked dataset has no file, the graph
-stays as it is.
+stays as it is. A dataset whose check fails keeps the file of the check before,
+or gets one from its stored report when there is none.
 
 Each dataset's report can be downloaded as a standard `sh:ValidationReport`
 (Turtle) and opened, together with the shapes, in
