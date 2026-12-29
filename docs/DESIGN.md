@@ -463,7 +463,7 @@ names its property shape. It reads the report back and
 
 **What bounds a check.** `quality.time_budget_minutes` (60): a check that takes longer is `failed`.
 `max_results_per_constraint` (10 000) and `max_results_per_graph` (200 000) limit the results that
-are kept; the counts per rule stay exact. Graphs above `quality.max_triples` (15M) are `skipped`.
+are kept; the counts per rule and the worst severity of each element stay exact. Graphs above `quality.max_triples` (15M) are `skipped`.
 
 **Two rules are left out by default** (`quality.exclude_shapes` in `config/environments.yaml`; the
 same list is the default when the key is absent): `LinesideDistanceIndicationRequiredForSoL` (tracks

@@ -215,12 +215,14 @@ def read_report(report: ShapesGraph, appears, limits: Limits, run: Run, state: _
         seen.add(key)
         run.counts[(shape_id, comp.value, severity)] += 1
         run.totals[severity] += 1
-        run.focus_with_results.add(f)
+        run.worst[f] = max(severity, run.worst.get(f, 0))
         kk = (shape_id, comp.value)
         if kept[kk] < limits.max_per_constraint and len(run.results) < limits.max_total:
             kept[kk] += 1
             run.results.append(Result(f, severity, shape_id, comp.value, path, path_ttl, v,
                                       message or _default_message(comp.value, path)))
+        else:
+            run.left_out[f] += 1
 
 
 def read_report_file(path: Path, appears, limits: Limits, run: Run, chunk: int = 20000) -> None:

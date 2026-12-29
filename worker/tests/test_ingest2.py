@@ -483,14 +483,86 @@ def test_sync_validates_new_graphs_and_feeds_the_quality_facet(server, st, tmp_p
     rows = json.loads(quality2.summary_path(cfg.report_dir, "prod", G2).read_text())
     assert [(r["severity"], r["count"]) for r in rows] == [("violation", 3)]
 
+    # its elements, for the facet: all in one graph, written again only when something in it changed
+    elements = quality2.elements_path(cfg.report_dir, "prod", G2)
+    assert gzip.decompress(elements.read_bytes()).count(b"resultSeverity> <" + SHP.encode() + b"Violation>") == 3
+    assert _count(server, quality2.COMBINED) == 2 * 5 + len(quality2.LABELS)
+    written = []
+    real_put = TripleTrail.put_graph
+    monkeypatch.setattr(TripleTrail, "put_graph", lambda self, g, *a, **k: (written.append(g), real_put(self, g, *a, **k))[1])
+    at = json.loads(st.setting("prod", quality2.ELEMENTS_KEY))["at"]
+
     assert ing.sync(env)["validated"] == 0  # nothing changed: nothing checked again
+    assert quality2.COMBINED not in written
+    assert json.loads(st.setting("prod", quality2.ELEMENTS_KEY))["at"] > at  # the graph is complete as of now
+
+    # a lost file is made again, once; the same results give the same file, so the graph stays
+    before = elements.read_bytes()
+    elements.unlink()
+    assert not quality2.refresh_combined(cfg, st, prod, "prod")  # not without a checked dataset's elements
+    assert [ing.sync(env)["validated"] for _ in range(2)] == [1, 0]
+    assert elements.read_bytes() == before and quality2.COMBINED not in written
+
+    # a check that fails keeps what the previous one found, and is not tried again for the same data
+    fake.graphs[G2] = 4
+    with monkeypatch.context() as mp:
+        def fails(*a, **k):
+            raise RuntimeError("no memory")
+        mp.setattr(quality2.tt_shacl, "validate_graph", fails)
+        assert [ing.sync(env)["validated"] for _ in range(3)] == [0, 1, 0]  # the first waits for ERA's copy to settle
+    assert st.datasets("prod")[G2]["qa_status"] == "failed" and elements.read_bytes() == before
+    st.set_dataset("prod", G2, status="failed")  # nor does a load that fails take them away
+    assert not quality2.refresh_combined(cfg, st, prod, "prod") and quality2.COMBINED not in written
+    st.set_dataset("prod", G2, status="loaded")
+    assert quality2.validate_pending(cfg, st, prod, env, force=True) == 2
+    assert written.count(quality2.COMBINED) == 1 and elements.read_bytes() != before
     del fake.graphs[G2]
     assert ing.sync(env)["removed"] == 1
     assert _count(server, quality2.report_graph(G2)) == 0
     assert not html.exists() and quality2.html_path(cfg.report_dir, "prod", G1).exists()
-    assert not quality2.summary_path(cfg.report_dir, "prod", G2).exists()
+    assert not quality2.summary_path(cfg.report_dir, "prod", G2).exists() and not elements.exists()
     rows = prod.select(f"SELECT (COUNT(DISTINCT ?f) AS ?n) WHERE {{ GRAPH <{quality2.COMBINED}> {{ ?r <{SHP}focusNode> ?f }} }}")
     assert rows[0]["n"]["value"] == "2"
+
+
+def test_the_elements_of_a_run(tmp_path):
+    """#424: one node per element with its worst severity, and what the report leaves out of it."""
+    from atlas import quality2, shacl
+    run = shacl.Run(graph=G1, worst={"<http://ex/b>": 2, "<http://ex/a>": 3, '"abc"': 3, "<urn:atlas:bnode:1>": 3})
+    run.left_out["<http://ex/a>"] = 9
+    lines = list(quality2.elements_lines(run))
+    a, b = lines[0].split()[0], lines[-1].split()[0]
+    assert lines == [f"{a} <{SHP}focusNode> <http://ex/a> .\n", f"{a} <{SHP}resultSeverity> <{SHP}Violation> .\n",
+                     f'{a} <{quality2.RESULTS_LEFT_OUT}> "9"^^<http://www.w3.org/2001/XMLSchema#integer> .\n',
+                     f"{a} <{quality2.DATASET}> <{G1}> .\n",
+                     f"{b} <{SHP}focusNode> <http://ex/b> .\n", f"{b} <{SHP}resultSeverity> <{SHP}Warning> .\n"]
+    other = next(quality2.elements_lines(shacl.Run(graph=G2, worst=run.worst)))
+    assert other.split()[0] not in (a, b)  # the files of two datasets are joined
+    cfg = Cfg(tmp_dir=tmp_path)
+    quality2.write_elements(cfg, "prod", G1, shacl.Run(graph=G1))  # conforms: an empty file, not a missing one
+    assert gzip.decompress(quality2.elements_path(cfg.report_dir, "prod", G1).read_bytes()) == b""
+
+
+@needs_tt
+def test_a_skipped_dataset_has_no_elements(server, st, tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from atlas import quality2
+    from atlas.config import Quality
+    prod = TripleTrail(server, "prod")
+    prod.update("DROP ALL")
+    fake = Era()
+    fake.graphs[SHAPES_G] = 5
+    fake.install(monkeypatch)
+    q = Quality(shapes_graph=SHAPES_G, exclude_shapes=[], compare_tags=[], html_max_results=0)
+    cfg = Cfg(tmp_dir=tmp_path, quality=q)
+    ing = ingest.Ingest(cfg, st, client_for=lambda env: TripleTrail(server, env.key))
+    assert ing.sync(Env(quality=q))["validated"] == 2
+    smaller = Env(quality=replace(q, max_triples=2))
+    assert quality2.validate_pending(cfg, st, prod, smaller, force=True) == 2
+    assert [st.datasets("prod")[g]["qa_status"] for g in (G1, G2)] == ["violations", "skipped"]
+    assert not quality2.elements_path(cfg.report_dir, "prod", G2).exists()
+    assert _count(server, quality2.COMBINED) == 2 * 2 + len(quality2.LABELS)
 
 
 @needs_tt
