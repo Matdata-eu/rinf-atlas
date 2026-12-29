@@ -181,17 +181,46 @@ def test_a_report_that_leaves_results_out_says_so(client):
         found(1, "2026-12-29T02:00:00Z")
 
 
-def test_whether_results_are_left_out_can_be_unknown(monkeypatch):
+def test_reports_are_counted_one_at_a_time(monkeypatch):
+    """What was counted stays when TripleTrail stops answering or the time is up: the next call asks for the rest."""
     import app2.main as m
-    from fastapi import HTTPException
+    ds = [{"graph": g, "status": "loaded", "qa_at": "x", "qa_violations": 2, "qa_warnings": None, "qa_infos": None}
+          for g in ("g1", "g2", "g3")]
+    asked, down, wait = [], set(), 0
 
-    def down(*_, **__):
-        raise HTTPException(502, "TripleTrail: down")
-    monkeypatch.setattr(m, "select", down)
+    def count(env, q, timeout):
+        g = q.split(m.QA_PREFIX)[1][:2]
+        asked.append(g)
+        time.sleep(wait)
+        if g in down:
+            raise m.HTTPException(502, "TripleTrail: down")
+        return [{"n": {"value": "1"}}]
+    monkeypatch.setattr(m, "select", count)
     monkeypatch.setattr(m, "_cache", {})
-    r = {"graph": G, "status": "loaded", "qa_at": "x", "qa_violations": 2, "qa_warnings": None, "qa_infos": None}
-    assert m.kept_results("prod", [r]) is None
-    assert m.left_out(r, None) is None and m.left_out({**r, "qa_violations": 0}, None) is False
+
+    def now_known():
+        asked.clear()
+        kept = m.kept_results("prod", ds)
+        return [kept[r["graph"]] for r in ds], list(asked)
+
+    down = {"g2"}
+    kept = m.kept_results("prod", ds)
+    assert [m.left_out(r, kept) for r in ds] == [True, None, None]
+    assert m.left_out({**ds[1], "qa_violations": 0}, kept) is False  # nothing found: nothing left out
+    assert now_known() == ([1, None, None], ["g2"])  # its first question fails: a pause
+    assert now_known() == ([1, None, None], [])
+    monkeypatch.setattr(m, "COUNTS_RETRY", 0)
+    down = set()
+    assert now_known() == ([1, 1, 1], ["g2", "g3"])
+    assert now_known() == ([1, 1, 1], [])
+    ds[0]["qa_at"] = "y"  # checked again
+    assert now_known() == ([1, 1, 1], ["g1"])
+
+    m._cache.clear()
+    wait = 0.05
+    monkeypatch.setattr(m, "COUNTS_TIMEOUT", 0.04)  # time for one count per call
+    assert [now_known() for _ in range(4)] == [
+        ([1, None, None], ["g1"]), ([1, 1, None], ["g2"]), ([1, 1, 1], ["g3"]), ([1, 1, 1], [])]
 
 
 def test_the_datasets_of_a_manager(monkeypatch):

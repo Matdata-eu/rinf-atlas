@@ -21,6 +21,7 @@ import os
 import re
 import time
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from urllib.parse import quote
 
@@ -439,32 +440,40 @@ def found_results(r: dict) -> int:
     return sum(r[k] or 0 for k in ("qa_violations", "qa_warnings", "qa_infos"))
 
 
-def kept_results(env: str, ds: list[dict]) -> dict[str, int] | None:
-    """{graph: results in its report}, for the datasets with results. The worker keeps a limited number
-    per rule and per dataset (rinf-atlas#423). Counted once per check; None while TripleTrail does not
-    answer in COUNTS_TIMEOUT."""
-    checks = frozenset((r["graph"], r["qa_at"]) for r in ds if r["status"] != "removed" and found_results(r))
-    if not checks:
-        return {}
+def kept_results(env: str, ds: list[dict]) -> dict[str, int | None]:
+    """{graph: results in its report}, for the datasets with results; None: not known now. The worker
+    keeps a limited number per rule and per dataset (rinf-atlas#423). One report at a time, each once
+    per check: all of them in one query takes seconds on full PROD. The counts of one call take
+    COUNTS_TIMEOUT at most; the next call goes on from there."""
+    deadline, asked, pause = time.monotonic() + COUNTS_TIMEOUT, 0, ("kept-results-pause", env)
 
-    def load():
-        try:
-            rows = select(env, f"""SELECT ?g (COUNT(?f) AS ?n) WHERE {{ GRAPH ?g {{ ?r <{SH}focusNode> ?f }}
-  FILTER(STRSTARTS(STR(?g), "{QA_PREFIX}")) }} GROUP BY ?g""", timeout=COUNTS_TIMEOUT)
-        except HTTPException:
+    def count(graph: str) -> int | None:
+        nonlocal deadline, asked
+        left = deadline - time.monotonic()
+        if left <= 0 or time.time() - _cache.get(pause, (0,))[0] < COUNTS_RETRY:
             return None
-        n = {r["g"]["value"].removeprefix(QA_PREFIX): value(r["n"]) for r in rows if "g" in r}
-        return {g: n.get(g, 0) for g, _ in checks}
-    return cached(("kept-results", env, checks), 86400, load, none_seconds=COUNTS_RETRY)
+        asked += 1
+        try:
+            rows = select(env, f"SELECT (COUNT(?f) AS ?n) WHERE {{ GRAPH <{QA_PREFIX}{graph}> {{ ?r <{SH}focusNode> ?f }} }}",
+                          timeout=left)
+        except HTTPException:
+            deadline = 0
+            if asked == 1:  # it had all the time: TripleTrail is too busy, so leave it alone for a while
+                _cache[pause] = (time.time(), None)
+            return None
+        return int(rows[0]["n"]["value"])
+    return {r["graph"]: cached(("kept-results", env, r["graph"], r["qa_at"]), 86400, partial(count, r["graph"]), none_seconds=0)
+            for r in ds if r["status"] != "removed" and found_results(r)}
 
 
-def left_out(r: dict, kept: dict[str, int] | None) -> bool | None:
+def left_out(r: dict, kept: dict[str, int | None]) -> bool | None:
     """Whether the report of a dataset holds fewer results than its check found: an element without
     results there can then have issues all the same. None: not known now."""
     found = found_results(r)
     if not found:
         return False
-    return None if kept is None else kept.get(r["graph"], 0) < found
+    n = kept.get(r["graph"])
+    return None if n is None else n < found
 
 
 def quality_meta(env: str, d: dict, ds: list[dict]) -> dict:
@@ -478,7 +487,7 @@ def quality_meta(env: str, d: dict, ds: list[dict]) -> dict:
             "checked_at": max((r["qa_at"] for r in ds if r["qa_at"]), default=None),
             "shapes": next((r["qa_shapes"] for r in ds if r["qa_shapes"]), None),
             "shapes_graph": q.get("shapes_graph"), "shacl_report_url": SHACL_REPORT_URL,
-            "incomplete": None if kept is None else sorted(r["graph"] for r in ds if left_out(r, kept)),
+            "incomplete": None if None in kept.values() else sorted(r["graph"] for r in ds if left_out(r, kept)),
             "versions": versions_meta(env, ds)}
 
 
@@ -562,7 +571,7 @@ def datasets(env: str):
     ds = [r for r in datasets_of(env) if r["kind"] == "provider"]
     kept = kept_results(env, ds)
     for r in ds:
-        r["qa_kept"] = None if kept is None or r["qa_status"] in (None, "skipped", "failed") else kept.get(r["graph"], 0)
+        r["qa_kept"] = None if r["qa_status"] in (None, "skipped", "failed") else kept.get(r["graph"], 0)
         q = {k[3:]: r.pop(k) for k in list(r) if k.startswith("qa_")}
         r.pop("fingerprint", None)
         r.pop("kind", None)
@@ -791,8 +800,7 @@ def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | 
         lr = select(env, f"SELECT ?l WHERE {{ <{iri}> <{RDFS_LABEL}>|<{SKOS_PREF}> ?l }} LIMIT 1")
         label = value(lr[0].get("l")) if lr else _local(iri)
     label = validity2.strip_period(label)
-    all_ds = datasets_of(env)
-    ds = next((r for r in all_ds if r["graph"] == graph), {}) if graph else {}
+    ds = next((r for r in datasets_of(env) if r["graph"] == graph), {}) if graph else {}
     return {"iri": iri, "label": label, "classes": keys, "class_iri": c0["class_iri"], "graph_iri": graph,
             "provider": ds.get("provider"), "dataset": ds.get("title"), "geometry_source": None,
             "identifiers": identifiers,
@@ -802,7 +810,7 @@ def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | 
             "facet_kinds": {k: kinds[k] for k in values}, "validity": validity2.of_feature(env, iri),
             "geometry": _geometry(env, c0["class"], iri),
             "quality": {**_feature_quality(env, iri, graph, ds),
-                        "incomplete": left_out(ds, kept_results(env, all_ds)) if ds else False}}
+                        "incomplete": left_out(ds, kept_results(env, [ds])) if ds else False}}
 
 
 def _typed(b: dict):
