@@ -133,9 +133,9 @@ def tt(env: str) -> str:
     return f"{TT_URL}/{ds(env)}"
 
 
-def select(dataset: str, query: str) -> list[dict]:
+def select(dataset: str, query: str, timeout: float | None = None) -> list[dict]:
     try:
-        r = _http.post(f"{tt(dataset)}/query", content=query.encode(),
+        r = _http.post(f"{tt(dataset)}/query", content=query.encode(), **({"timeout": timeout} if timeout else {}),
                        headers={"Content-Type": "application/sparql-query",
                                 "Accept": "application/sparql-results+json"})
         r.raise_for_status()
@@ -434,7 +434,41 @@ def manager_datasets_of(env: str):
     return found
 
 
+def found_results(r: dict) -> int:
+    """How many results the last check of a dataset found, also those that its report leaves out."""
+    return sum(r[k] or 0 for k in ("qa_violations", "qa_warnings", "qa_infos"))
+
+
+def kept_results(env: str, ds: list[dict]) -> dict[str, int] | None:
+    """{graph: results in its report}, for the datasets with results. The worker keeps a limited number
+    per rule and per dataset (rinf-atlas#423). Counted once per check; None while TripleTrail does not
+    answer in COUNTS_TIMEOUT."""
+    checks = frozenset((r["graph"], r["qa_at"]) for r in ds if r["status"] != "removed" and found_results(r))
+    if not checks:
+        return {}
+
+    def load():
+        try:
+            rows = select(env, f"""SELECT ?g (COUNT(?f) AS ?n) WHERE {{ GRAPH ?g {{ ?r <{SH}focusNode> ?f }}
+  FILTER(STRSTARTS(STR(?g), "{QA_PREFIX}")) }} GROUP BY ?g""", timeout=COUNTS_TIMEOUT)
+        except HTTPException:
+            return None
+        n = {r["g"]["value"].removeprefix(QA_PREFIX): value(r["n"]) for r in rows if "g" in r}
+        return {g: n.get(g, 0) for g, _ in checks}
+    return cached(("kept-results", env, checks), 86400, load, none_seconds=COUNTS_RETRY)
+
+
+def left_out(r: dict, kept: dict[str, int] | None) -> bool | None:
+    """Whether the report of a dataset holds fewer results than its check found: an element without
+    results there can then have issues all the same. None: not known now."""
+    found = found_results(r)
+    if not found:
+        return False
+    return None if kept is None else kept.get(r["graph"], 0) < found
+
+
 def quality_meta(env: str, d: dict, ds: list[dict]) -> dict:
+    kept = kept_results(env, ds)
     checked = [r for r in ds if r["qa_status"] not in (None, "skipped", "failed")]
     q = _envs[env].get("quality") or {}
     return {"enabled": any(f["key"] == "quality" for f in d["facets"]), "validated": len(checked),
@@ -444,6 +478,7 @@ def quality_meta(env: str, d: dict, ds: list[dict]) -> dict:
             "checked_at": max((r["qa_at"] for r in ds if r["qa_at"]), default=None),
             "shapes": next((r["qa_shapes"] for r in ds if r["qa_shapes"]), None),
             "shapes_graph": q.get("shapes_graph"), "shacl_report_url": SHACL_REPORT_URL,
+            "incomplete": None if kept is None else sorted(r["graph"] for r in ds if left_out(r, kept)),
             "versions": versions_meta(env, ds)}
 
 
@@ -472,7 +507,7 @@ def versions_index(env: str) -> dict:
 def _main_quality(env: str, r: dict) -> dict:
     """A dataset record's main check, as /api/datasets shows it."""
     return {"status": r["qa_status"], "violations": r["qa_violations"], "warnings": r["qa_warnings"],
-            "infos": r["qa_infos"], "checked_at": r["qa_at"], "note": r["qa_note"], "shapes": r["qa_shapes"],
+            "infos": r["qa_infos"], "kept": r.get("qa_kept"), "checked_at": r["qa_at"], "note": r["qa_note"], "shapes": r["qa_shapes"],
             "report": r["qa_status"] not in (None, "skipped", "failed"), "html": html_report(env, r["graph"]).is_file()}
 
 
@@ -484,7 +519,7 @@ def version_quality(env: str, r: dict, v: dict, idx: dict) -> dict | None:
     if not e:
         return None
     return {"status": e.get("status"), "violations": e.get("violations"), "warnings": e.get("warnings"),
-            "infos": e.get("infos"), "checked_at": e.get("at"), "note": e.get("note"), "shapes": v.get("label"),
+            "infos": e.get("infos"), "kept": e.get("kept"), "checked_at": e.get("at"), "note": e.get("note"), "shapes": v.get("label"),
             "report": bool(e.get("report")), "html": bool(e.get("html"))}
 
 
@@ -524,13 +559,16 @@ def datasets(env: str):
     _env(env)
     idx = versions_index(env)
     out = []
-    for r in (r for r in datasets_of(env) if r["kind"] == "provider"):
+    ds = [r for r in datasets_of(env) if r["kind"] == "provider"]
+    kept = kept_results(env, ds)
+    for r in ds:
+        r["qa_kept"] = None if kept is None or r["qa_status"] in (None, "skipped", "failed") else kept.get(r["graph"], 0)
         q = {k[3:]: r.pop(k) for k in list(r) if k.startswith("qa_")}
         r.pop("fingerprint", None)
         r.pop("kind", None)
         r["graph_iri"] = r.pop("graph")
         r["quality"] = {"status": q["status"], "violations": q["violations"], "warnings": q["warnings"],
-                        "infos": q["infos"], "checked_at": q["at"], "note": q["note"], "shapes": q["shapes"],
+                        "infos": q["infos"], "kept": q["kept"], "checked_at": q["at"], "note": q["note"], "shapes": q["shapes"],
                         "report": q["status"] not in (None, "skipped", "failed"),
                         "html": html_report(env, r["graph_iri"]).is_file()}
         if idx["versions"]:
@@ -753,7 +791,8 @@ def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | 
         lr = select(env, f"SELECT ?l WHERE {{ <{iri}> <{RDFS_LABEL}>|<{SKOS_PREF}> ?l }} LIMIT 1")
         label = value(lr[0].get("l")) if lr else _local(iri)
     label = validity2.strip_period(label)
-    ds = next((r for r in datasets_of(env) if r["graph"] == graph), {}) if graph else {}
+    all_ds = datasets_of(env)
+    ds = next((r for r in all_ds if r["graph"] == graph), {}) if graph else {}
     return {"iri": iri, "label": label, "classes": keys, "class_iri": c0["class_iri"], "graph_iri": graph,
             "provider": ds.get("provider"), "dataset": ds.get("title"), "geometry_source": None,
             "identifiers": identifiers,
@@ -761,7 +800,9 @@ def feature(env: str, iri: str | None = None, id: int | None = None, cls: str | 
                          "links": [], "more_links": False},
             "facets": values, "facet_labels": {k: labels[k] for k in values},
             "facet_kinds": {k: kinds[k] for k in values}, "validity": validity2.of_feature(env, iri),
-            "geometry": _geometry(env, c0["class"], iri), "quality": _feature_quality(env, iri, graph, ds)}
+            "geometry": _geometry(env, c0["class"], iri),
+            "quality": {**_feature_quality(env, iri, graph, ds),
+                        "incomplete": left_out(ds, kept_results(env, all_ds)) if ds else False}}
 
 
 def _typed(b: dict):

@@ -196,6 +196,25 @@ Each dataset's report can be downloaded as a standard `sh:ValidationReport`
 small enough (`html_max_results`), the worker also renders shacl-report's HTML
 viewer (the binary is in the worker image), opened with **Report**.
 
+### Results that a report leaves out
+
+A report keeps at most 10,000 results per rule and 200,000 per dataset
+(`max_results_per_constraint` and `max_results_per_graph`). The numbers per
+dataset and per rule count every result, but an element whose results were left
+out has none in the report, and the `quality` facet calls it `ok`. The api
+compares the number of results in each report with the counts, and Atlas says
+so for the datasets where they differ:
+
+- the details of an element without results say "Not known", with a link to the
+  dataset's most frequent problems, and a list of results says that it may be
+  incomplete;
+- the data quality filter, and the legend when the map is coloured by it, say
+  that "Ok" can include elements with issues;
+- the quick export writes "Not known: the report leaves results out". The full
+  export has no data quality;
+- the Datasets dialog says how many of the results the report keeps. For the
+  other shapes versions, it does so from their next check on.
+
 ### Which shapes
 
 By default each environment validates with the shapes graph ERA publishes in

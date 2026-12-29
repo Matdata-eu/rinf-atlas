@@ -56,7 +56,8 @@ function qOf(d: Dataset, tag = qaVersion): DatasetQuality | null | undefined {
 const checked = (q?: DatasetQuality | null) => !!q?.status && q.status !== 'skipped' && q.status !== 'failed';
 const vName = (v: QualityVersion) => `ERA shapes ${v.tag}`;
 
-export async function openDatasets() {
+/** Opens the dialog, at the most frequent problems of one dataset when it is given. */
+export async function openDatasets(graph?: string) {
   const env = store.get().env;
   if (!dlg) {
     dlg = h('dialog', { class: 'datasets-dialog', 'aria-label': 'Datasets' });
@@ -67,7 +68,17 @@ export async function openDatasets() {
   dlg.showModal();
   try {
     await fetchRows(env);
+    if (graph) {
+      needle = ''; qaVersion = '';
+      openRules.add(graph);
+      loadRules(graph);
+    }
     render();
+    if (graph) {
+      const btn = dlg.querySelector<HTMLElement>(`tr[data-graph="${CSS.escape(graph)}"] .qa-counts`);
+      btn?.scrollIntoView({ block: 'center' });
+      btn?.focus({ preventScroll: true });
+    }
   } catch (e) {
     dlg.replaceChildren(head(), h('p', { class: 'error small pad' }, `Could not load datasets: ${(e as Error).message}`));
   }
@@ -258,7 +269,7 @@ function qualityCell(d: Dataset): HTMLElement {
   const current = store.get().meta?.quality?.shapes;
   const older = !version && q.shapes && current && shapesKey(q.shapes) !== shapesKey(current)
     ? `with ${q.shapes.tag ?? (q.shapes.version ? `v${q.shapes.version}` : 'other shapes')}` : '';
-  const notes = [q.status === 'partial' ? 'partial check' : '', q.focus_nodes ? `${fmt.format(q.focus_nodes)} resources affected` : '', older].filter(Boolean);
+  const notes = [q.kept != null && q.kept < issueCount(q) ? `The report keeps ${fmt.format(q.kept)} of ${fmt.format(issueCount(q))} results` : '', q.focus_nodes ? `${fmt.format(q.focus_nodes)} resources affected` : '', older].filter(Boolean);
   if (notes.length) td.append(h('small', { class: 'muted', title: [q.note, q.shapes?.label].filter(Boolean).join('\n') }, notes.join(' · ')));
   const links = h('div', { class: 'qa-links' });
   if (q.html) links.append(h('a', { href: api.qualityReportUrl(store.get().env, d.graph_iri, 'html', false, version), target: '_blank', rel: 'noopener', title: 'Open the report in shacl-report’s viewer' }, 'Report'));
@@ -330,7 +341,7 @@ function render() {
   const active = new Set(store.get().graphs);
   const qa = qualityOn();
   const cols = qa ? 8 : 7;
-  const body = list.flatMap((d) => [h('tr', { class: d.status === 'removed' ? 'removed' : '' },
+  const body = list.flatMap((d) => [h('tr', { class: d.status === 'removed' ? 'removed' : '', 'data-graph': d.graph_iri },
     h('td', { class: 'c-im' }, h('div', {}, d.provider ?? '–'), h('small', { class: 'muted mono', title: d.graph_iri }, imCode(d.graph_iri))),
     h('td', { class: 'c-country' }, d.country ?? '–'),
     h('td', { class: 'file c-file' },

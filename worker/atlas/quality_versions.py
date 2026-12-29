@@ -280,4 +280,5 @@ def _check(cfg: Settings, env: Env, store: ox.Store, gstore: ox.Store, rec: dict
     log.info("%s %s against %s: %s violations, %s warnings, %s info in %.0fs", env.key, graph, tag,
              run.totals.get(3, 0), run.totals.get(2, 0), run.totals.get(1, 0), run.seconds)
     return {**out, "status": _status(run), "note": run.note() or None, "violations": run.totals.get(3, 0),
-            "warnings": run.totals.get(2, 0), "infos": run.totals.get(1, 0), "report": True, "html": html is not None}
+            "warnings": run.totals.get(2, 0), "infos": run.totals.get(1, 0), "kept": run.kept(),
+            "report": True, "html": html is not None}
