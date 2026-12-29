@@ -144,6 +144,7 @@ class Ingest:
     def __init__(self, cfg: Settings, state: State, client_for=None):
         self.cfg = cfg
         self.state = state
+        self._elsewhere: set[tuple[str, str]] = set()  # missing vocabulary graphs already logged
         self._client_for = client_for or (lambda env: TripleTrail(cfg.tripletrail_url, env.dataset,
                                                                    token=cfg.tripletrail_token or None))
 
@@ -229,7 +230,13 @@ class Ingest:
             if should_stop():
                 break
             if g not in graphs:
-                log.warning("%s vocabulary graph %s not found", env.key, g)
+                # ERA PROD and UAT keep the border points under different names, and both are listed.
+                other = next((o for o in vocab if o in graphs and o.rsplit("/", 1)[-1] == g.rsplit("/", 1)[-1]), None)
+                if not other:
+                    log.warning("%s vocabulary graph %s not found", env.key, g)
+                elif (env.key, g) not in self._elsewhere:  # once per start, not on every poll
+                    self._elsewhere.add((env.key, g))
+                    log.info("%s vocabulary graph %s is not at ERA, %s is used", env.key, g, other)
                 continue
             size = era.graph_size(env, g)
             fp = f"|{size}"

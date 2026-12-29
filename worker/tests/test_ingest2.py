@@ -196,6 +196,24 @@ def _count(base, graph):
 
 
 @needs_tt
+def test_a_vocabulary_graph_under_its_other_name_is_logged_once(server, st, tmp_path, monkeypatch, caplog):
+    TripleTrail(server, "prod").update("DROP ALL")
+    fake = Era()
+    base = "http://data.europa.eu/949/graph"
+    fake.graphs[f"{base}/borders"] = 1
+    fake.install(monkeypatch)
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
+    env = Env(vocab_graphs=[f"{base}/rinf/borders", f"{base}/borders", f"{base}/nuts"])
+    with caplog.at_level("INFO", logger=ingest.log.name):
+        ing.sync(env)
+        ing.sync(env)
+    lines = [(r.levelname, r.getMessage()) for r in caplog.records if "vocabulary graph" in r.getMessage()]
+    assert lines.count(("INFO", f"prod vocabulary graph {base}/rinf/borders is not at ERA, {base}/borders is used")) == 1
+    assert lines.count(("WARNING", f"prod vocabulary graph {base}/nuts not found")) == 2
+    assert len(lines) == 3
+
+
+@needs_tt
 def test_sync_writes_new_graphs_once(server, st, tmp_path, monkeypatch):
     TripleTrail(server, "prod").update("DROP ALL")
     fake = Era()
