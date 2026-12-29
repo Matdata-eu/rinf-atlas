@@ -198,8 +198,7 @@ def export(state: str, format: str = Query("csv", pattern="^(csv|xlsx)$"),
     computed = {f["key"] for f in d["facets"] if f["key"] in keys and not f.get("path")}
     calc, calc_labels = _computed(st.env, params, computed)
     datasets = {x["graph"]: x for x in m.datasets_of(st.env)}
-    kept = m.kept_results(st.env, list(datasets.values())) if "quality" in computed else {}
-    unsure = {g for g, x in datasets.items() if "quality" in computed and m.left_out(x, kept) is not False}
+    unsure = {g for g, v in m.incomplete(st.env, list(datasets.values())).items() if v is not False} if "quality" in computed else set()
 
     def lookup(iris: set[str]) -> dict[str, str]:
         return {**p2.labels(st.env, {i for i in iris if i not in calc_labels}), **calc_labels}

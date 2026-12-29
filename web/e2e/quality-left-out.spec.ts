@@ -8,7 +8,7 @@ const NOTE = '“Ok” can include elements with issues: some datasets have more
 const OP = 'sel=era:operationalPoint/1612530560';
 const quality = (page: Page) => page.getByRole('region', { name: 'Data quality', exact: true });
 
-async function answers(page: Page, o: { incomplete: boolean | null; results?: number }) {
+async function answers(page: Page, o: { incomplete: boolean | null; results?: number; worst?: string; left_out?: number }) {
   const change = (path: string, f: (j: any) => void) => page.route((u) => u.pathname === path, async (route) => {
     const r = await route.fetch();
     const j = await r.json();
@@ -17,7 +17,8 @@ async function answers(page: Page, o: { incomplete: boolean | null; results?: nu
   });
   await change('/api/meta', (j) => { j.quality.incomplete = o.incomplete === null ? null : o.incomplete ? [GRAPH] : []; });
   await change('/api/datasets', (j) => { if (o.incomplete) j[0].quality.kept = 1000; });
-  await change('/api/feature', (j) => { Object.assign(j.quality, { incomplete: o.incomplete, results: j.quality.results.slice(0, o.results ?? 0) }); });
+  await change('/api/feature', (j) => { Object.assign(j.quality, { incomplete: o.incomplete, results: j.quality.results.slice(0, o.results ?? 0),
+    ...(o.left_out ? { worst: o.worst, left_out: o.left_out } : {}) }); });
 }
 
 test('an element whose results may have been left out does not say that it has no issues', async ({ page, errors: _ }) => {
@@ -40,6 +41,28 @@ test('a list of results that may be incomplete says so', async ({ page, errors: 
   await openApp(page, OP);
   await expect(quality(page).locator('.qa-results li')).toHaveCount(1);
   await expect(quality(page)).toContainText('This list may be incomplete');
+});
+
+test('an element whose results are all left out gives its worst severity and their number', async ({ page, errors: _ }) => {
+  await answers(page, { incomplete: false, worst: 'violation', left_out: 9 });
+  await openApp(page, OP);
+  await expect(quality(page)).toContainText('Worst severity: violation');
+  await expect(quality(page)).toContainText('Its 9 results are not in the report, which keeps a limited number per dataset.');
+  await expect(quality(page)).not.toContainText(/No issues found|Not known/);
+  await expect(quality(page).getByRole('button', { name: 'Problems of the dataset' })).toBeVisible();
+});
+
+test('a list says how many of the results it has, and when the worst is not among them', async ({ page, errors: _ }) => {
+  await answers(page, { incomplete: false, results: 1, worst: 'violation', left_out: 11 });
+  await page.route((u) => u.pathname === '/api/feature', async (route) => {
+    const r = await route.fetch();
+    const j = await r.json();
+    const results = [{ ...j.quality.results[0], severity: 'warning' }];
+    await route.fulfill({ response: r, json: { ...j, quality: { ...j.quality, incomplete: false, results, worst: 'violation', left_out: 11 } } });
+  });
+  await openApp(page, OP);
+  await expect(quality(page)).toContainText('1 of 12 results is in the report. The worst of the others is a violation.');
+  await expect(quality(page).locator('.qa-results li')).toHaveCount(1);
 });
 
 test('says "may" while the api does not know whether results were left out', async ({ page, errors: _ }) => {

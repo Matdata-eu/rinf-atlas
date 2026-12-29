@@ -210,6 +210,9 @@ export interface FeatureQuality {
   status: 'ok' | 'skipped' | 'failed' | null;
   /** The dataset's report leaves results out, so this element can have more than `results`; null = not known now. */
   incomplete: boolean | null;
+  /** The worst severity of all its results, also of the `left_out` ones that the report does not hold. */
+  worst: 'violation' | 'warning' | 'info' | null;
+  left_out: number;
   checked_at: string | null;
   note: string | null;
   reason?: QualityReason;

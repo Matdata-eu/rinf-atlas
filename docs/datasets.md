@@ -210,20 +210,22 @@ viewer (the binary is in the worker image), opened with **Report**.
 
 A report keeps at most 10,000 results per rule and 200,000 per dataset
 (`max_results_per_constraint` and `max_results_per_graph`). The numbers per
-dataset and per rule count every result, but an element whose results were left
-out has none in the report, and the `quality` facet calls it `ok`. The api
-compares the number of results in each report with the counts, and Atlas says
-so for the datasets where they differ:
+dataset and per rule, and the filter and the map, count every result. The
+details of an element say how many of its results are not in the report, and the
+worst severity of all. The Datasets dialog says how many results the report
+keeps; for the other shapes versions, it does so from their next check on.
 
-- the details of an element without results say "Not known", with a link to the
-  dataset's most frequent problems, and a list of results says that it may be
-  incomplete;
+The severities reach the map at the end of the worker's pass. Until then, an
+element of a dataset that was just checked, and whose report leaves results out,
+can still count as "Ok". The worker notes when the severities last were complete
+(the setting `quality-elements`), and for datasets checked after that, or whose
+last check failed:
+
+- the details of an element say "Not known", or that the list may be incomplete;
 - the data quality filter, and the legend when the map is coloured by it, say
   that "Ok" can include elements with issues;
 - the quick export writes "Not known: the report leaves results out". The full
-  export has no data quality;
-- the Datasets dialog says how many of the results the report keeps. For the
-  other shapes versions, it does so from their next check on.
+  export has no data quality.
 
 ### Which shapes
 
