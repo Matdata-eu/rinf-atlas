@@ -14,8 +14,10 @@ async function openDatasets(page: Page) {
 
 /** The next results list that TripleTrail gives for this dataset alone: its total. */
 const listed = async (page: Page) => {
+  // limit=0 is the zoom to the dataset, which leaves primary locations out of its total
+  const list = (p: URLSearchParams) => p.get('graph') === GRAPH && p.get('limit') !== '0';
   const r = await page.waitForResponse((x) => x.url().includes('/tiles/features?') && x.ok()
-    && new URL(x.url()).searchParams.get('graph') === GRAPH);
+    && list(new URL(x.url()).searchParams));
   return (await r.json()).total as number;
 };
 
