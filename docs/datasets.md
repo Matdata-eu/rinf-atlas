@@ -217,13 +217,13 @@ keeps; for the other shapes versions, it does so from their next check on.
 
 The severities reach the map at the end of the worker's pass. Until then, an
 element of a dataset that was just checked, and whose report leaves results out,
-can still count as "Ok". The worker notes when the severities last were complete
-(the setting `quality-elements`), and for datasets checked after that, or whose
-last check failed:
+can still count as "No issues found". The worker notes when the severities last
+were complete (the setting `quality-elements`), and for datasets checked after
+that, or whose last check failed:
 
 - the details of an element say "Not known", or that the list may be incomplete;
 - the data quality filter, and the legend when the map is coloured by it, say
-  that "Ok" can include elements with issues;
+  that "No issues found" can include elements with issues;
 - the quick export writes "Not known: the report leaves results out". The full
   export has no data quality.
 
@@ -290,7 +290,7 @@ Datasets with more than `max_triples` triples (default 15 million, which
 covers every PROD dataset of 2026-10; per environment, or
 `ATLAS_QUALITY_MAX_TRIPLES`) are not validated. The Datasets dialog shows them
 as "Not validated: too large (N triples > limit M)"; they have no counts and no
-report. The data quality filter still counts their features as "no issues"
+report. The data quality filter still counts their features as "No issues found"
 ([#428](https://github.com/Matdata-eu/rinf-atlas/issues/428)). Raising the limit validates them on the next cycle; lowering it
 turns datasets above it back into "too large".
 
@@ -336,7 +336,7 @@ With less memory:
 - `ATLAS_QUALITY_MAX_TRIPLES=10000000` leaves out Germany and checks the
   others. The Datasets dialog and the details of its elements say that the
   dataset was not validated, because it is too large. The data quality filter,
-  the map colours and the quick export still count its elements as "no issues"
+  the map colours and the quick export still count its elements as "No issues found"
   ([#428](https://github.com/Matdata-eu/rinf-atlas/issues/428)).
 - `ATLAS_QUALITY=0` checks nothing. The app then has no data quality filter,
   colours or results.

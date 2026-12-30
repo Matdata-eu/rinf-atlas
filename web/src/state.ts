@@ -134,14 +134,19 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+/** The answers of the data quality check, as the app and the exports name them (rinf-atlas#437). */
+const QUALITY_NAMES: Record<string, string> = { ok: 'No issues found', info: 'Info', warning: 'Warning', violation: 'Violation' };
+/** The name of a value of the `quality` facet: TripleTrail's (`ok`, `violation`) or SHACL's IRI. */
+export const qualityName = (v: string): string | undefined => QUALITY_NAMES[v.replace(/^.*#/, '').toLowerCase()];
+
 /** Said with the values of the Data quality filter, when the selection can have elements whose results
- *  were left out of their dataset's report: these count as "Ok" (rinf-atlas#423). */
+ *  were left out of their dataset's report: these count as "No issues found" (rinf-atlas#423). */
 export function leftOutNote(s: AppState): string | null {
   const q = s.meta?.quality;
   if (!q?.enabled || !q.validated) return null;
   const known = q.incomplete;
   if (known && !(s.graphs.length ? s.graphs : known).some((g) => known.includes(g))) return null;
-  return `“Ok” can include elements with issues: some datasets ${known ? 'have' : 'may have'} more results than their report keeps.`;
+  return `“${QUALITY_NAMES.ok}” can include elements with issues: some datasets ${known ? 'have' : 'may have'} more results than their report keeps.`;
 }
 export const isQualityKey = (key: string | null) => key?.split('/').pop() === 'quality';
 

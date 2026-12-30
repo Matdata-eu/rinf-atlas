@@ -4,7 +4,7 @@ import { expect, openApp, test } from './fixtures';
 // A dataset whose report keeps fewer results than its check found (rinf-atlas#423). The sample has none, so
 // the api's answers say so.
 const GRAPH = 'http://data.europa.eu/949/graph/0082';
-const NOTE = '“Ok” can include elements with issues: some datasets have more results than their report keeps.';
+const NOTE = '“No issues found” can include elements with issues: some datasets have more results than their report keeps.';
 const OP = 'sel=era:operationalPoint/1612530560';
 const quality = (page: Page) => page.getByRole('region', { name: 'Data quality', exact: true });
 
@@ -96,7 +96,7 @@ test('a dataset with a complete report looks as it did', async ({ page, errors: 
   await openApp(page, `${OP}&col=quality`);
   await expect(quality(page)).toContainText('No issues found on this feature.');
   await expect(quality(page)).not.toContainText('Problems of the dataset');
-  await expect(page.locator('#legend')).toContainText('violation');
+  await expect(page.locator('#legend')).toContainText('Violation');
   await expect(page.getByText(NOTE)).toHaveCount(0);
 });
 
