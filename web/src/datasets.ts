@@ -244,7 +244,7 @@ function qualityCell(d: Dataset): HTMLElement {
   if (!q) { td.append(h('span', { class: 'muted small', title: 'Not checked against this version yet' }, d.status === 'loaded' ? 'Waiting' : '–')); return td; }
   if (q.status === null) { td.append(h('span', { class: 'muted small' }, d.status === 'loaded' ? 'Waiting' : '–')); return td; }
   if (q.reason === 'too_large') {
-    // Not "no issues": a dataset above the size limit has no counts and no quality filter values.
+    // Not "no issues": a dataset above the size limit has no counts, and its elements are "Not checked".
     const size = d.triples && q.limit ? `${fmt.format(d.triples)} triples > limit ${fmt.format(q.limit)}` : (q.note ?? '');
     td.append(h('span', { class: 'pill', title: q.note ?? '' }, 'Not validated: too large'),
       h('small', { class: 'muted' }, `(${size})`));

@@ -46,6 +46,15 @@ shape:platform-edge
         atlas:kind "range" ;
         sh:datatype xsd:double ;
         atlas:unit "M" ;
+        atlas:colorClasses (
+            [ atlas:upTo 100 ]
+            [ atlas:upTo 150 ]
+            [ atlas:upTo 200 ]
+            [ atlas:upTo 250 ]
+            [ atlas:upTo 300 ]
+            [ atlas:upTo 400 ]
+            [ ]
+        ) ;
         sh:order 30 ;
     ] ;
     sh:property [  # RINF 1.2.1.0.6.5, 42277 instances in data

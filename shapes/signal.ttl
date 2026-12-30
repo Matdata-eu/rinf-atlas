@@ -52,5 +52,15 @@ shape:signal
         atlas:kind "range" ;
         sh:datatype xsd:integer ;
         atlas:unit "M" ;
+        atlas:colorClasses (
+            [ atlas:upTo 0 ]
+            [ atlas:upTo 5 ]
+            [ atlas:upTo 10 ]
+            [ atlas:upTo 20 ]
+            [ atlas:upTo 50 ]
+            [ atlas:upTo 100 ]
+            [ atlas:upTo 200 ]
+            [ ]
+        ) ;
         sh:order 40 ;
     ] .
