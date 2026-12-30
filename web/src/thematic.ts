@@ -331,8 +331,11 @@ function row(e: Entry, allKeys: string[]) {
 function notes(t: Theme, s: AppState): HTMLElement[] {
   const out: HTMLElement[] = [];
   const own = t.classes.map(classLabel);
-  if (t.rollup.length && own.length) {
-    const r = t.rollup.map(classLabel).join(', ');
+  // Only what is on the map: a class that isn't ticked is not drawn, whatever its parts have (#435).
+  const drawn = (c: string) => !s.classes.length || s.classes.includes(c);
+  const rollup = t.rollup.filter(drawn);
+  if (rollup.length && own.length) {
+    const r = rollup.map(classLabel).join(', ');
     const o = own.join(', ').toLowerCase();
     out.push(h('p', { class: 'lg-note' }, t.kind === 'range'
       ? `${r}: the highest value of its ${o} parts.`
@@ -347,12 +350,12 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
     : t.leftOut ? `${fmt.format(t.leftOut)} elements have a value but no position in RINF. The numbers of the values leave them out.` : null;
   if (gone) out.push(h('p', { class: 'lg-note muted', 'data-note': 'no-position' }, gone));
   const meta = s.meta?.classes ?? [];
-  const below = t.classes.map((c) => meta.find((m) => m.class === c)).filter((m) => m && m.min_zoom > s.view.zoom);
+  const below = t.classes.filter(drawn).map((c) => meta.find((m) => m.class === c)).filter((m) => m && m.min_zoom > s.view.zoom);
   const late = below.filter((m) => !s.allZoom.includes(m!.class));
   if (late.length) {
     const z = Math.min(...late.map((m) => m!.min_zoom));
     out.push(h('p', { class: 'lg-note muted' }, `${late.map((m) => m!.label).join(', ')}: drawn from zoom ${z}` +
-      (t.rollup.length ? `; ${t.rollup.map(classLabel).join(', ')} carr${t.rollup.length === 1 ? 'ies' : 'y'} the colour until then. ` : '. '),
+      (rollup.length ? `; ${rollup.map(classLabel).join(', ')} carr${rollup.length === 1 ? 'ies' : 'y'} the colour until then. ` : '. '),
       h('button', { type: 'button', class: 'link', onclick: () => toggleAllZoom(...late.map((m) => m!.class)) }, 'Show at every zoom')));
   } else if (below.length) {
     out.push(h('p', { class: 'lg-note muted' }, `${below.map((m) => m!.label).join(', ')}: shown at every zoom. `,
