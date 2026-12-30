@@ -276,6 +276,12 @@ from their tracks (TripleTrail's `tts:rollsUpTo`): the value all tracks agree on
 number for a range facet. The legend counts the tracks only, and lists "mixed"
 without a count.
 
+`/tiles/facets` counts only the elements with a position, in `values`, the classes of
+a range and `missing`; `unlocated` has the number of the others per collection. So
+where a selection has such elements, the app counts "No data" with
+`/tiles/features?{key}.missing=true`, and the legend and the filter panel say how many
+elements the numbers of the values leave out.
+
 ## Views
 
 A view (`shapes/views/*.ttl`, vocabulary in `shapes/atlas.ttl`) is a named

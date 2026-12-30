@@ -305,7 +305,14 @@ interface ThemeBase {
   rollupDiffer?: 'mixed' | 'least';
   /** Coloured features matching the query state, and how many of them have no value. */
   total: number;
-  nodata: number;
+  /** null: not counted yet, or the count failed (`countThemeNoData`). */
+  nodata: number | null;
+  /** Of the elements without a value, those with a position. */
+  nodataLocated: number;
+  /** Matching elements without a position: the counts of the values and classes leave them out. */
+  unlocated: number;
+  /** How many of those have a value; undefined: not counted yet, null: the count failed. */
+  leftOut?: number | null;
 }
 export interface ThemeValue { value: string; label: string; count: number; slot: number | null }
 export interface TermsTheme extends ThemeBase {
@@ -659,6 +666,7 @@ export const api = {
   search: (st: QueryState, limit: number, offset: number, signal?: AbortSignal) => tt.search(st, limit, offset, signal),
   /** Legend of the map coloured by facet `key` (palette slots or classes, counts for the state). */
   theme: (st: QueryState, key: string, signal?: AbortSignal) => tt.theme(st, key, signal),
+  countThemeNoData: (st: QueryState, t: Theme, signal?: AbortSignal) => tt.countThemeNoData(st, t, signal),
   extent: (st: QueryState, signal?: AbortSignal) => tt.extent(st, signal),
   feature: (env: string, iri: string, signal?: AbortSignal) => request<Feature>(`/feature?${qs({ env, iri })}`, { signal }),
   /** Low-zoom tiles carry only a numeric id (per class on TripleTrail); this resolves it. */

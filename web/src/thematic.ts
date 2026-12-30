@@ -231,6 +231,7 @@ async function load(quiet = false) {
     if (failed) backText = `The map is coloured by ${t.label}.`;
     store.set({ theme: t });
     if (failed) onBack?.(key);
+    if (t.nodata === null) void countNoData(s, t, ctl.signal);
   } catch (e) {
     if (isAbort(e)) return;
     loading = false;
@@ -243,6 +244,18 @@ async function load(quiet = false) {
   renderLegend();
 }
 const loadSoon = debounce(() => load(), 60);
+
+/** The colours don't wait for this count: until it is there, "No data" has no number. */
+async function countNoData(s: AppState, t: Theme, signal: AbortSignal) {
+  try {
+    Object.assign(t, await api.countThemeNoData(queryState(s), t, signal));
+  } catch (e) {
+    if (isAbort(e)) return;
+    t.leftOut = null;
+    console.error(e);
+  }
+  if (store.get().theme === t) renderLegend();
+}
 
 // ---------- legend (on the map) ----------
 const legend = h('section', { class: 'legend', id: 'legend', 'aria-label': 'Map colours', hidden: true });
@@ -294,7 +307,7 @@ function entries(t: Theme): { main: Entry[]; others: Entry[]; extra: Entry[] } {
   }
   // a requirement check: a feature without a result is one the requirement does not apply to
   const isCheck = t.kind !== 'range' && t.values.length > 0 && t.values.every((v) => checkColour(v.value));
-  if (t.nodata > 0 || t.classes.length) extra.push({ key: NODATA, label: isCheck ? 'Requirement does not apply' : 'No data', color: n.nodata, count: t.nodata, line: 'thin' });
+  if (t.nodata !== 0 || t.classes.length) extra.push({ key: NODATA, label: isCheck ? 'Requirement does not apply' : 'No data', color: n.nodata, count: t.nodata, line: 'thin' });
   if (t.classes.length) extra.push({ key: FADED, label: 'Other classes (faded)', color: 'var(--muted)', count: null, line: 'thin' });
   return { main, others, extra };
 }
@@ -329,6 +342,10 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
   }
   const okNote = isQualityKey(s.colorBy) ? leftOutNote(s) : null;
   if (okNote) out.push(h('p', { class: 'lg-note' }, okNote));
+  const gone = t.leftOut === null && t.unlocated ? 'The numbers of the values leave out elements without a position in RINF.'
+    : t.leftOut === 1 ? '1 element has a value but no position in RINF. The numbers of the values leave it out.'
+    : t.leftOut ? `${fmt.format(t.leftOut)} elements have a value but no position in RINF. The numbers of the values leave them out.` : null;
+  if (gone) out.push(h('p', { class: 'lg-note muted', 'data-note': 'no-position' }, gone));
   const meta = s.meta?.classes ?? [];
   const below = t.classes.map((c) => meta.find((m) => m.class === c)).filter((m) => m && m.min_zoom > s.view.zoom);
   const late = below.filter((m) => !s.allZoom.includes(m!.class));
