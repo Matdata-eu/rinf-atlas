@@ -187,8 +187,17 @@ results (the **Data quality** column of the Datasets dialog, which unfolds into
 the most frequent problems), per feature its results (the feature's detail
 panel), each report as the named graph `urn:atlas:quality:{graph}`, and the
 worst severity of every element with a result in `urn:atlas:quality`, from
-which TripleTrail gives every class a `quality` facet and the map its "Data
-issues" halo (violation, warning, info, ok).
+which every class gets a `quality` facet and the map its "Data issues" halo
+(violation, warning, info, ok).
+
+An element without a result only counts as "No issues found" (`ok`) when every
+dataset that holds it was checked. Otherwise it is "Not checked" (`unchecked`):
+its dataset is too large, its check failed and there is no earlier one, or its
+first check has not ended yet. The worker names those datasets in the graph
+`urn:atlas:quality-unchecked`, before it loads a new one
+([0010](../planning/decisions/0010-elements-of-unchecked-datasets.md)). After a
+change there, TripleTrail reads the facet again in the background, and answers
+with the previous values until it is done.
 
 That severity counts every result, also those that a report leaves out because
 of its limits ([0009](../planning/decisions/0009-worst-severity-per-element.md)).
@@ -218,7 +227,7 @@ keeps; for the other shapes versions, it does so from their next check on.
 The severities reach the map at the end of the worker's pass. Until then, an
 element of a dataset that was just checked, and whose report leaves results out,
 can still count as "No issues found". The worker notes when the severities last
-were complete (the setting `quality-elements`), and for datasets checked after
+were complete, and of which datasets (the setting `quality-elements`), and for datasets checked after
 that, or whose last check failed:
 
 - the details of an element say "Not known", or that the list may be incomplete;
@@ -290,9 +299,9 @@ Datasets with more than `max_triples` triples (default 15 million, which
 covers every PROD dataset of 2026-10; per environment, or
 `ATLAS_QUALITY_MAX_TRIPLES`) are not validated. The Datasets dialog shows them
 as "Not validated: too large (N triples > limit M)"; they have no counts and no
-report. The data quality filter still counts their features as "No issues found"
-([#428](https://github.com/Matdata-eu/rinf-atlas/issues/428)). Raising the limit validates them on the next cycle; lowering it
-turns datasets above it back into "too large".
+report. In the data quality filter, the map colours and the quick export their
+features are "Not checked". Raising the limit validates them on the next cycle;
+lowering it turns datasets above it back into "too large".
 
 ### When it runs
 
@@ -336,8 +345,7 @@ With less memory:
 - `ATLAS_QUALITY_MAX_TRIPLES=10000000` leaves out Germany and checks the
   others. The Datasets dialog and the details of its elements say that the
   dataset was not validated, because it is too large. The data quality filter,
-  the map colours and the quick export still count its elements as "No issues found"
-  ([#428](https://github.com/Matdata-eu/rinf-atlas/issues/428)).
+  the map colours and the quick export call its elements "Not checked".
 - `ATLAS_QUALITY=0` checks nothing. The app then has no data quality filter,
   colours or results.
 

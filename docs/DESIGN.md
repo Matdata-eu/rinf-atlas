@@ -503,8 +503,8 @@ doubling storage and worker time per extra tag. That is feasible but not built.
 **Size limit.** `quality.max_triples` (default 15M, per environment,
 `ATLAS_QUALITY_MAX_TRIPLES`) bounds the time and memory of one run. A dataset
 above it is `skipped` with `qa_reason = 'too_large'` and the limit it exceeded:
-its results and report are removed and its features get no `quality` value, so
-it can never read as "no issues". A dataset is re-checked when it moves across
+its results and report are removed and its features get the `quality` value
+`unchecked`, so it can never read as "no issues". A dataset is re-checked when it moves across
 the limit (the limit is not part of the fingerprint, so changing it does not
 re-validate datasets that were and stay below it).
 

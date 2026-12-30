@@ -10,10 +10,12 @@ rules left out and report). What changes is where things are:
   `urn:atlas:quality:{graph}` (Turtle, a standard `sh:ValidationReport`), for download;
 - one graph, `urn:atlas:quality`, has the worst severity of every element with a result, also of
   results that a report leaves out (planning/decisions/0009), and how many those are. The facet
-  shapes name it with `tts:qualityReport`: TripleTrail's map then has a `quality` facet on every
-  class (violation, warning, info, ok). Each dataset's part is a file, `elements_path`, beside the
+  that the worker adds to every class shape reads it (`atlas.ingest.quality_facet`): `quality` is
+  violation, warning, info, unchecked or ok. Each dataset's part is a file, `elements_path`, beside the
   viewer; the graph is all files together, written when every checked dataset has its file and
   something in them changed;
+- another, `urn:atlas:quality-unchecked`, names the datasets whose severities are not in it, so that
+  their elements are "Not checked" and not ok (`mark_unchecked`, planning/decisions/0010);
 - shacl-report's HTML viewer of a report (when the report has at most `html_max_results` results
   and the `shacl-report` command is installed, as in the worker image) is a gzipped file in
   `report_dir` (a volume the api reads), named after the graph;
@@ -67,7 +69,11 @@ RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
 ATLAS = "https://rinf-atlas.matdata.eu/ns#"
 SEVERITY = {3: "violations", 2: "warnings", 1: "info"}
 CHECKED = {"conforms", *SEVERITY.values()}
-ELEMENTS_KEY = "quality-elements"  # setting of the environment: {"digest", "at"} (JSON), see refresh_combined
+# setting of the environment: {"digest", "at", "graphs"} (JSON), see refresh_combined
+ELEMENTS_KEY = "quality-elements"
+UNCHECKED = "urn:atlas:quality-unchecked"
+UNCHECKED_DATASET = ATLAS + "UncheckedDataset"
+RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
 RESULTS_LEFT_OUT = ATLAS + "resultsLeftOut"
 DATASET = ATLAS + "dataset"
 # "Full describe" shows this graph too (planning/decisions/0008)
@@ -102,11 +108,13 @@ def _load(tt: TripleTrail, store: ox.Store, graph: str, scratch: Path) -> None:
 
 def refresh_combined(cfg: Settings, state: State, tt: TripleTrail, env: str) -> bool:
     """Write `urn:atlas:quality` again from the elements files of all datasets, when they changed.
-    Nothing happens while a checked dataset has no file: the graph would call its elements ok.
+    It stays as it is while a checked dataset has no file: the graph would call its elements ok.
     The setting `quality-elements` says when the graph last had every file (`at`): the elements of a
-    dataset checked after that can still have an older severity. Returns whether it was written."""
+    dataset checked after that can still have an older severity. It also names the datasets whose files
+    are in the graph (`graphs`); the others are marked as not checked, before their severities go and
+    after they came. Returns whether it was written."""
     at = now().isoformat()  # before the files are read
-    files = []
+    files, graphs = [], []
     for g, r in sorted(state.datasets(env).items()):
         if r["kind"] != "provider" or r["status"] == "removed":
             continue
@@ -115,8 +123,10 @@ def refresh_combined(cfg: Settings, state: State, tt: TripleTrail, env: str) -> 
             _elements_of_report(cfg, tt, env, g)
         if f.exists():  # also when the last load or check failed: its data and report stay as well
             files.append(f)
+            graphs.append(g)
         elif r["status"] == "loaded" and r["qa_status"] in CHECKED:
             log.info("%s %s has no elements file: %s stays as it is", env, g, COMBINED)
+            mark_unchecked(state, tt, env)
             return False
     digest = hashlib.sha256()
     for f in files:
@@ -124,6 +134,7 @@ def refresh_combined(cfg: Settings, state: State, tt: TripleTrail, env: str) -> 
     last = json.loads(state.setting(env, ELEMENTS_KEY) or "{}")
     changed = last.get("digest") != digest.hexdigest()
     if changed:
+        _write_marks(tt, _unchecked(state, env, set(graphs)), remove=False)
         cfg.tmp_dir.mkdir(parents=True, exist_ok=True)
         tmp = cfg.tmp_dir / f"quality-elements-{uuid.uuid4().hex}.nt"
         try:
@@ -136,8 +147,50 @@ def refresh_combined(cfg: Settings, state: State, tt: TripleTrail, env: str) -> 
         finally:
             tmp.unlink(missing_ok=True)
         log.info("%s %s written from %d datasets", env, COMBINED, len(files))
-    state.set_setting(env, ELEMENTS_KEY, json.dumps({"digest": digest.hexdigest(), "at": at}))
+    state.set_setting(env, ELEMENTS_KEY, json.dumps({"digest": digest.hexdigest(), "at": at, "graphs": graphs}))
+    mark_unchecked(state, tt, env)
     return changed
+
+
+def _unchecked(state: State, env: str, graphs: set[str] | None) -> set[str]:
+    """The provider graphs whose severities are not in `urn:atlas:quality`, which has those of `graphs`
+    (None: not known, on an instance from before the setting named them; then the records tell)."""
+    return {g for g, r in state.datasets(env).items() if r["kind"] == "provider" and r["status"] != "removed"
+            and (r["qa_status"] not in CHECKED if graphs is None else g not in graphs)}
+
+
+def _write_marks(tt: TripleTrail, wanted: set[str], remove: bool = True) -> None:
+    """Make `urn:atlas:quality-unchecked` name these datasets (without `remove`: these too). Only the
+    difference is written: after any change TripleTrail reads the facet of every element again."""
+    marked = {g for (g,) in tt.select_csv(f"SELECT ?g WHERE {{ GRAPH <{UNCHECKED}> {{ ?g a <{UNCHECKED_DATASET}> }} }}")}
+    new, gone = wanted - marked, marked - wanted if remove else set()
+
+    def triples(graphs: set[str]) -> str:
+        return " ".join(f"<{g}> <{RDF_TYPE}> <{UNCHECKED_DATASET}> ." for g in sorted(graphs))
+    parts = []
+    if gone:
+        parts.append(f"DELETE DATA {{ GRAPH <{UNCHECKED}> {{ {triples(gone)} }} }}")
+    if new:  # "Full describe" shows the class by its label (planning/decisions/0008)
+        label = f'<{UNCHECKED_DATASET}> <{RDFS_LABEL}> "dataset without a data quality check"@en .'
+        parts.append(f"INSERT DATA {{ GRAPH <{UNCHECKED}> {{ {label} {triples(new)} }} }}")
+    if parts:
+        tt.update(" ;\n".join(parts))
+        log.info("%s: %d datasets not checked (%d new, %d checked or gone)", UNCHECKED,
+                 len(marked - gone | new), len(new), len(gone))
+
+
+def mark_unchecked(state: State, tt: TripleTrail, env: str, loading: str | None = None) -> None:
+    """Mark the provider graphs whose elements have no severity in `urn:atlas:quality` because nothing
+    checked them, so that the facet doesn't call them ok (planning/decisions/0010). `loading`: a graph
+    that is about to be written, and may have no record yet."""
+    last = json.loads(state.setting(env, ELEMENTS_KEY) or "{}")
+    graphs = set(last["graphs"]) if "graphs" in last else None
+    wanted = _unchecked(state, env, graphs)
+    if loading:
+        rec = state.datasets(env).get(loading) or {}
+        if loading not in graphs if graphs is not None else rec.get("qa_status") not in CHECKED:
+            wanted.add(loading)
+    _write_marks(tt, wanted)
 
 
 def _elements_of_report(cfg: Settings, tt: TripleTrail, env: str, graph: str) -> None:

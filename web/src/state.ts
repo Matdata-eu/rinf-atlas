@@ -135,7 +135,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 }
 
 /** The answers of the data quality check, as the app and the exports name them (rinf-atlas#437). */
-const QUALITY_NAMES: Record<string, string> = { ok: 'No issues found', info: 'Info', warning: 'Warning', violation: 'Violation' };
+const QUALITY_NAMES: Record<string, string> = { ok: 'No issues found', info: 'Info', warning: 'Warning', violation: 'Violation', unchecked: 'Not checked' };
 /** The name of a value of the `quality` facet: TripleTrail's (`ok`, `violation`) or SHACL's IRI. */
 export const qualityName = (v: string): string | undefined => QUALITY_NAMES[v.replace(/^.*#/, '').toLowerCase()];
 
