@@ -33,7 +33,7 @@ SH_TARGET_CLASS = "http://www.w3.org/ns/shacl#targetClass"
 TTS = "http://w3id.org/tripletrail/shapes#"
 # Part of the installed set's digest: raise it when `atlas_pack` makes something else of the same
 # shapes, so that a running instance installs them again.
-PACK_VERSION = 2
+PACK_VERSION = 3
 
 
 class TripleTrail:

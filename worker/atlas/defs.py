@@ -43,7 +43,7 @@ def defs(shapes: ShapeSet, quality: bool = True) -> dict:
     for f in shapes.shared:
         add(f.key, "*", f.label, f.kind, f.datatype, f.order, f.path, f.unit, f.color_by, f.color_classes,
             f.fields if f.kind == "record" else None, f.identifier)
-    if quality:  # TripleTrail's quality facet (tts:qualityReport): violation, warning, info, ok
+    if quality:  # atlas.ingest.quality_facet: violation, warning, info, unchecked, ok
         add(QUALITY_FACET, "*", "Data quality (ERA SHACL)", "terms", position=900)
     views = []
     for v in shapes.views:

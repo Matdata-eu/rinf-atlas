@@ -71,9 +71,25 @@ SHARED_LABELS_KEY = "shared-labels"
 # What the names of the codes were last written for (atlas.codes), or "pending" after a graph was.
 CODE_NAMES_KEY = "code-names"
 QUALITY_SET_FILE = "_atlas-quality.ttl"
-QUALITY_SET = f"""@prefix tts: <http://w3id.org/tripletrail/shapes#> .
-<https://rinf-atlas.matdata.eu/ns#QualitySet> a tts:ShapeSet ; tts:qualityReport <{quality2.COMBINED}> .
-"""
+
+
+def quality_facet(classes: list[str]) -> str:
+    """Turtle that gives each class shape (by its key) the `quality` facet: the worst severity of an element
+    in any dataset, else `unchecked` when a dataset that holds it was not checked, else `ok`
+    (atlas.quality2, planning/decisions/0010). TripleTrail's own (`tts:qualityReport`) has no `unchecked`."""
+    sh = quality2.SH
+    value = '"ok"'
+    value = (f'IF(EXISTS {{ GRAPH ?g {{ $this a ?c }} GRAPH <{quality2.UNCHECKED}> '
+             f'{{ ?g a <{quality2.UNCHECKED_DATASET}> }} }}, "unchecked", {value})')
+    for name in ("info", "warning", "violation"):  # the worst is tested first
+        value = (f'IF(EXISTS {{ GRAPH <{quality2.COMBINED}> {{ ?r <{sh}focusNode> $this ; '
+                 f'<{sh}resultSeverity> <{sh}{name.capitalize()}> }} }}, "{name}", {value})')
+    return ("@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix tts: <http://w3id.org/tripletrail/shapes#> .\n"
+            + "".join(f"""<https://rinf-atlas.matdata.eu/shapes/{key}> sh:property [
+    sh:path <urn:atlas:data-quality> ; tts:key "quality" ; sh:name "Data quality" ;
+    tts:facet tts:Facet-Values ; tts:onlyFor tts:Reader-Map ;
+    tts:select '''BIND({value} AS ?value)''' ] .
+""" for key in classes))
 
 
 def fingerprint(pub: era.Published | None, size: int, previous: str | None = None) -> str:
@@ -279,6 +295,8 @@ class Ingest:
                     self.state.set_dataset(env.key, g, seen=fp, **NOT_HELD)
                     continue
                 self.state.set_dataset(env.key, g, kind="provider", status="loading", **meta)
+                if q.enabled:
+                    self._mark_unchecked(env, tt, g)
                 self._write(tt, env, g)
                 self.state.set_dataset(env.key, g, fingerprint=fp, seen=None, status="loaded", error=None,
                                        ingested_at=now(), **NOT_HELD)
@@ -502,6 +520,14 @@ WHERE {{ VALUES (?g ?r) {{ {" ".join(pairs[i:i + 200])} }} VALUES ?p {{ <{orgs.R
         except Exception:
             log.exception("%s validity periods failed", env.key)
 
+    def _mark_unchecked(self, env: Env, tt: TripleTrail, loading: str | None = None) -> None:
+        """Mark the datasets that were not checked (quality2.mark_unchecked). When this fails the next
+        refresh puts it right."""
+        try:
+            quality2.mark_unchecked(self.state, tt, env.key, loading)
+        except Exception:
+            log.exception("%s marking the datasets that were not checked failed", env.key)
+
     def load_file(self, env: Env, graph: str, path: Path, vocab: bool = False, validate: bool = True) -> dict:
         """Offline testing and the browser tests: one N-Triples file as `graph`, recorded like a synced
         graph, then the shapes and a data quality pass (as after a sync)."""
@@ -510,6 +536,8 @@ WHERE {{ VALUES (?g ?r) {{ {" ".join(pairs[i:i + 200])} }} VALUES ?p {{ <{orgs.R
             raise RuntimeError(f"TripleTrail at {tt.base} has no dataset {env.key!r} or is not ready")
         digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
         triples = sum(1 for line in path.open(encoding="utf-8") if line.strip() and not line.startswith("#"))
+        if not vocab and (env.quality or self.cfg.quality).enabled:
+            self._mark_unchecked(env, tt, graph)
         tt.put_graph(graph, path)
         title = path.name if vocab else graph.rstrip("/").rsplit("/", 1)[-1]
         self.state.set_dataset(env.key, graph, kind="vocab" if vocab else "provider", title=title,
@@ -542,6 +570,8 @@ WHERE {{ VALUES (?g ?r) {{ {" ".join(pairs[i:i + 200])} }} VALUES ?p {{ <{orgs.R
             presence.refresh(tt, self.state, env.key, facet_shapes, self.cfg.tmp_dir)
         except Exception:  # the previous result stays
             log.exception("%s finding the elements that exist failed", env.key)
+        if quality:  # before the shapes too: their quality facet reads the marks
+            self._mark_unchecked(env, tt)
         marked = presence.markers(self.state, env.key, facet_shapes)
         targets = {c.key: (facet_shapes.class_files[c.key], c.class_iri, marked[c.key])
                    for c in facet_shapes.classes if c.key in marked}
@@ -557,7 +587,7 @@ WHERE {{ VALUES (?g ?r) {{ {" ".join(pairs[i:i + 200])} }} VALUES ?p {{ <{orgs.R
             return False
         files = atlas_pack(shapes_dir, binary, describe_dir, targets)
         if quality:  # the map's data quality facet, from the validation reports (atlas.quality2)
-            files[QUALITY_SET_FILE] = QUALITY_SET
+            files[QUALITY_SET_FILE] = quality_facet([c.key for c in facet_shapes.classes])
         files[OTHER_CLASSES_FILE] = others
         compiled = defs.dumps(facet_shapes, quality)
         tt.put_shapes(files, {"name": "rinf-atlas shapes", "digest": digest})

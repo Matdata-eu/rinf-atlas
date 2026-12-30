@@ -46,7 +46,7 @@ const QA_OK = { light: '#5c7f74', dark: '#9fdcc6' };
 /** The colour of a value that means the same everywhere (a severity, a check's result), or null: it gets a palette slot. */
 function fixedColour(t: TermsTheme, value: string): string | null {
   if (!isQualityKey(t.key)) return checkColour(value);
-  return { violation: QA_COLORS[3], warning: QA_COLORS[2], info: QA_COLORS[1], ok: isDark() ? QA_OK.dark : QA_OK.light }[value] ?? null;
+  return { violation: QA_COLORS[3], warning: QA_COLORS[2], info: QA_COLORS[1], ok: isDark() ? QA_OK.dark : QA_OK.light, unchecked: neutral().nodata }[value] ?? null;
 }
 
 export function slotColor(slot: number): string { return (isDark() ? CAT_DARK : CAT_LIGHT)[slot % 8]; }

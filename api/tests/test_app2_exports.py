@@ -385,6 +385,20 @@ def test_computed_quality_asks_only_the_filtered_values(env, monkeypatch):
     assert out[("tunnel", "http://ex/1")] == {"quality": [quick2.QA_IN["violation"]]}
 
 
+def test_the_quick_export_says_that_a_dataset_was_not_checked(env, monkeypatch):
+    """rinf-atlas#428"""
+    from app2 import quick2
+
+    def get(env, path, params):
+        if path == "tiles/facets":
+            return {"collections": [{"collection": "tunnel", "facets": [{"key": "quality", "values": [{"value": "unchecked"}]}]}]}
+        return {"total": 1, "features": [{"iri": "http://ex/1"}]}
+
+    monkeypatch.setattr(quick2, "_get", get)
+    out, labels = quick2._computed("prod", [("collection", "tunnel")], {"quality"})
+    assert [labels[v] for v in out[("tunnel", "http://ex/1")]["quality"]] == ["Not checked"]
+
+
 def test_the_quick_export_says_when_results_were_left_out(env, monkeypatch):
     """rinf-atlas#423: not "No issues found" when the dataset's report keeps fewer results than its check found."""
     from app2 import main as m

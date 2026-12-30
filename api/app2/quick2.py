@@ -31,12 +31,13 @@ from .exports2 import selection
 
 router = APIRouter()
 BATCH = 500
-# Values of computed facets as 1.x stored them (TripleTrail names data quality severities), with
+# Values of computed facets as 1.x stored them (the data quality facet has names), with
 # their labels (worker/atlas/quality.py TERM_LABELS).
 QA_IN = {"violation": m.SH + "Violation", "warning": m.SH + "Warning", "info": m.SH + "Info",
-         "ok": m.ATLAS + "NoIssues"}
+         "ok": m.ATLAS + "NoIssues", "unchecked": m.ATLAS + "NotChecked"}
 FIXED_LABELS = {**{m.CHECK_RESULTS[k]: v for k, v in m.CHECK_LABELS.items()}, QA_IN["violation"]: "Violation",
-                QA_IN["warning"]: "Warning", QA_IN["info"]: "Info", QA_IN["ok"]: "No issues found"}
+                QA_IN["warning"]: "Warning", QA_IN["info"]: "Info", QA_IN["ok"]: "No issues found",
+                QA_IN["unchecked"]: "Not checked"}
 # In place of "No issues found" when the dataset's report leaves results out (rinf-atlas#423).
 LEFT_OUT = m.ATLAS + "ResultsLeftOut"
 FIXED_LABELS[LEFT_OUT] = "Not known: the report leaves results out"
