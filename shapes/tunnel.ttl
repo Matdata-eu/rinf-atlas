@@ -46,6 +46,16 @@ shape:tunnel
         atlas:kind "range" ;
         sh:datatype xsd:double ;
         atlas:unit "M" ;
+        atlas:colorClasses (
+            [ atlas:upTo 100 ]
+            [ atlas:upTo 250 ]
+            [ atlas:upTo 500 ]
+            [ atlas:upTo 1000 ]
+            [ atlas:upTo 2000 ]
+            [ atlas:upTo 5000 ]
+            [ atlas:upTo 10000 ]
+            [ ]
+        ) ;
         sh:order 30 ;
     ] ;
     sh:property [  # RINF 1.1.1.1.8.8, 2663 instances in data
