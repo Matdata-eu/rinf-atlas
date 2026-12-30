@@ -33,6 +33,10 @@ A copy of the licence, taken from that repository at tag `v3.3.4`, is in
 geometry, like the ones in DB InfraGO's dataset. `tests/smoke.sh` adds it to
 the sample to check that features without a location are counted as such.
 
+`kp-positions.nt`: five made-up kilometric posts, two of them without geometry,
+some with a country or a km value and some without, to check that the numbers in
+the filters and the legend say what they leave out (rinf-atlas#434).
+
 `op-future.nt`: a made-up operational point that is valid from 2999 only, to
 check that Atlas leaves it out unless asked (rinf-atlas#272).
 

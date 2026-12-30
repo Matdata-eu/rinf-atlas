@@ -14,6 +14,8 @@ const MANAGER = 'infrastructureManager';
 const OFFERS_NODATA = new Set([MANAGER]);
 const NODATA_LABEL = 'Not given in RINF';
 const classList = document.getElementById('class-list') as HTMLUListElement;
+const sharedNote = document.getElementById('facets-no-position') as HTMLParagraphElement;
+const viewNote = document.getElementById('view-no-position') as HTMLParagraphElement;
 const facetsEl = document.getElementById('facets') as HTMLDivElement;
 const viewFacetsEl = document.getElementById('view-facets') as HTMLDivElement;
 const chipsEl = document.getElementById('chips') as HTMLDivElement;
@@ -266,7 +268,14 @@ async function loadGap(s: AppState, signal: AbortSignal) {
   renderChipNotes();
 }
 
-const GAP_CLASSES = 4;
+const NAMED_CLASSES = 4;
+/** "Signal: 24, Switch: 3 and 2 more classes" */
+function listClasses(classes: [string, number][]): string {
+  const more = classes.length - NAMED_CLASSES;
+  return classes.slice(0, NAMED_CLASSES).map(([label, n]) => `${label}: ${fmt.format(n)}`).join(', ')
+    + (more > 0 ? ` and ${more} more ${more > 1 ? 'classes' : 'class'}` : '');
+}
+
 /** Says that the filter on a manager leaves elements out because RINF names no manager for them. It speaks of
  *  the dataset: nothing in RINF says whose they are, and a dataset can be of several managers. */
 function gapNote(s: AppState, k: string): HTMLElement | null {
@@ -274,11 +283,9 @@ function gapNote(s: AppState, k: string): HTMLElement | null {
   if (!m || gap?.of !== m.of) return null;
   const { graphs, classes } = gap;
   const several = (s.filters[MANAGER] as TermValue[]).length > 1;
-  const more = classes.length - GAP_CLASSES;
   return h('p', { class: 'reach-note small', 'data-gap': k },
     `Left out: elements in ${several ? 'these managers’' : 'this manager’s'} dataset${graphs.length > 1 ? 's' : ''} for which RINF gives no infrastructure manager. `
-      + classes.slice(0, GAP_CLASSES).map(([label, n]) => `${label}: ${fmt.format(n)}`).join(', ')
-      + (more > 0 ? ` and ${more} more ${more > 1 ? 'classes' : 'class'}` : '') + '. ',
+      + `${listClasses(classes)}. `,
     h('button', { type: 'button', class: 'link', onclick: () => {
       const { filters } = store.get();
       store.set({ filters: { ...filters, [MANAGER]: [...filters[MANAGER] as TermValue[], NODATA] }, graphs });
@@ -310,7 +317,7 @@ function render() {
 }
 
 interface ClassRow { li: HTMLLIElement; label: HTMLLabelElement; box: HTMLInputElement; hint: HTMLElement; nomap: HTMLElement; count: HTMLElement;
-  btn: HTMLButtonElement | null; badge: HTMLElement; panel: HTMLElement }
+  btn: HTMLButtonElement | null; badge: HTMLElement; panel: HTMLElement; note: HTMLElement }
 const rows = new Map<string, ClassRow>();
 /** Share of a class without geometry from which its row says so. */
 const NOMAP_SHARE = 0.05;
@@ -347,7 +354,7 @@ function rowFor(c: NonNullable<AppState['meta']>['classes'][number]): ClassRow {
   if (btn) { btn.innerHTML = FILTER_ICON; btn.append(badge); }
   const panel = h('div', { class: 'class-facets', hidden: true });
   const li = h('li', { class: 'class-row' }, h('div', { class: 'class-line' }, label, hint, btn ?? h('span', { class: 'filter-btn-spacer' })), panel);
-  r = { li, label, box, hint, nomap, count, btn, badge, panel };
+  r = { li, label, box, hint, nomap, count, btn, badge, panel, note: h('p', { class: 'no-position muted small' }) };
   rows.set(c.class, r);
   return r;
 }
@@ -467,6 +474,18 @@ function renderBlock(s: AppState, f: FacetMeta): HTMLElement {
   return b.root;
 }
 
+/** Says which classes have elements without a position: TripleTrail leaves these out of the numbers of the values. */
+function noPositionText(s: AppState, classes: string[] | null, where: string): string {
+  const of = (s.meta?.classes ?? []).filter((c) => !classes || classes.includes(c.class))
+    .map((c): [string, number] => [c.label, data?.unlocated_by_class[c.class] ?? 0]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  return of.length ? `The numbers of the ${where} leave out elements without a position in RINF. ${listClasses(of)}.` : '';
+}
+/** The same element each time: the filters around it keep the focus. */
+function setNote(el: HTMLElement, text: string) {
+  if (el.textContent !== text) el.textContent = text;
+  el.hidden = !text;
+}
+
 const notesOn = (s: AppState, k: string) => [reachNote(s, k), gapNote(s, k), okNote(s, k)].filter((n) => n !== null);
 
 function okNote(s: AppState, k: string): HTMLElement | null {
@@ -491,12 +510,16 @@ function renderFacets() {
   const s = store.get();
   // The open view's parameters first: unscoped, so a filter applies to every class having it.
   place(viewFacetsEl, viewFacets(s).map((f) => renderBlock(s, { ...f, view: true })));
+  setNote(viewNote, viewFacets(s).length ? noPositionText(s, null, 'parameters below') : '');
+  setNote(sharedNote, noPositionText(s, null, 'filter values below'));
   const shared = sharedFacets(s);
   place(facetsEl, shared.map((f) => renderBlock(s, f)));
   if (!shared.length) facetsEl.replaceChildren(h('p', { class: 'muted' }, 'No shared facets.'));
   for (const c of openClasses) {
     const r = rows.get(c);
-    if (r) place(r.panel, classFacets(s, c).map((f) => renderBlock(s, f)));
+    if (!r) continue;
+    setNote(r.note, noPositionText(s, [c], 'filter values below'));
+    place(r.panel, [r.note, ...classFacets(s, c).map((f) => renderBlock(s, f))]);
   }
 }
 

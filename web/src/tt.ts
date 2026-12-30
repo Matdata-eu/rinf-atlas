@@ -18,6 +18,7 @@
 import type {
   FacetMeta, FacetResult, FacetsResponse, FilterValue, Meta, QueryState, RangeBin, SearchResponse, TermCount, TermValue, Theme,
 } from './api';
+import { isFilterEmpty } from './state';
 
 /** "Not given in RINF" as a value of a terms filter, and "No data" in the colour legend (link parameters `f`, `colh`). */
 export const NODATA = '__nodata__';
@@ -323,8 +324,12 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
   const total = r.features + r.unlocated;
   const base = {
     key, label: fm?.label ?? f?.title ?? key, unit: fm?.unit ?? f?.unit ?? null, classes: cls ? [cls] : [], rollup,
-    rollupDiffer: 'mixed' as const, total,
+    rollupDiffer: 'mixed' as const, total, unlocated: r.unlocated,
   };
+  // The elements without a value, as `missing` counts them: those with a position, and as if there
+  // were no filter on this property. Else `countThemeNoData` asks for all of them.
+  const nodataOf = (located: number) => (r.unlocated || !isFilterEmpty(st.filters[key])
+    ? { nodata: null, nodataLocated: located } : { nodata: located, nodataLocated: located, leftOut: 0 });
   if (f?.range || fm?.kind === 'range') {
     // Features with a number (TripleTrail's `count` counts values, a feature can have several).
     const withValue = f?.withValue ?? 0;
@@ -355,7 +360,7 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
     const breaks = uppers.slice(0, -1).filter((u): u is number => u != null);
     return {
       ...base, kind: 'range', breaks, bins, min: f?.min ?? null, max: f?.max ?? null, discrete: uppers.length === 1,
-      upper: fixed, datatype: fm?.datatype ?? null, nodata: Math.max(0, total - withValue),
+      upper: fixed, datatype: fm?.datatype ?? null, ...nodataOf(f?.missing?.count ?? Math.max(0, r.features - withValue)),
     };
   }
   const slots = await slotsFor(st, key, signal);
@@ -366,15 +371,25 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
   }));
   vals.sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99) || b.count - a.count);
   const counted = vals.reduce((n, v) => n + v.count, 0);
-  const nodata = f?.missing?.count ?? Math.max(0, total - counted);
+  const nodata = f?.missing?.count ?? Math.max(0, r.features - counted);
   // TripleTrail counts a feature with several values (`__mixed__` on the map) under each of them,
   // and gives no count of those features: the legend lists "Mixed" without one.
-  const several = !f?.more && counted > total - nodata;
+  const several = !f?.more && counted > r.features - nodata;
   return {
     ...base, kind, values: vals, more: !!f?.more,
     other: vals.filter((v) => v.slot == null).reduce((n, v) => n + v.count, 0), mixed: 0,
-    mixedUncounted: several || rollup.length > 0, nodata,
+    mixedUncounted: several || rollup.length > 0, ...nodataOf(nodata),
   };
+}
+
+/** For a theme without `nodata`: how many elements have no value, with those that have no position, and
+ *  how many have a value but no position. TripleTrail's counts of the values leave the latter out. */
+export async function countThemeNoData(st: QueryState, t: Theme, signal?: AbortSignal): Promise<{ nodata: number; leftOut: number }> {
+  const nodata = await countNoData({ ...st, classes: colouredClasses(st, t.key) }, t.key, signal);
+  const own = st.filters[t.key];
+  // A filter on the property itself, without "Not given in RINF", matches elements with a value only.
+  const valueless = isFilterEmpty(own) || (Array.isArray(own) && own.includes(NODATA)) ? nodata - t.nodataLocated : 0;
+  return { nodata, leftOut: Math.max(0, t.unlocated - valueless) };
 }
 
 // ---------- GIS (the "Open in GIS" dialog) ----------

@@ -18,7 +18,7 @@ curl -fsS "$BASE/api/health" >/dev/null || fail "API not healthy"
 
 # ERA's SHACL shapes first (like a vocabulary graph), so loading the sample validates it.
 gunzip -c "$here/fixtures/era-shacl.nt.gz" > "$here/fixtures/era-shacl.nt"
-gunzip -c "$here/fixtures/lu-sample.nt.gz" | cat - "$here/fixtures/gc-op.nt" "$here/fixtures/kp-nogeom.nt" "$here/fixtures/op-future.nt" > "$here/fixtures/lu-sample.nt"
+gunzip -c "$here/fixtures/lu-sample.nt.gz" | cat - "$here/fixtures/gc-op.nt" "$here/fixtures/kp-nogeom.nt" "$here/fixtures/kp-positions.nt" "$here/fixtures/op-future.nt" > "$here/fixtures/lu-sample.nt"
 trap 'rm -f "$here/fixtures/era-shacl.nt" "$here/fixtures/lu-sample.nt"' EXIT
 load() { "${compose[@]}" run --rm --no-deps -T -v "$here/fixtures:/fixtures:ro" worker atlas load-file --env prod "$@"; }
 echo "loading ERA SHACL shapes"
