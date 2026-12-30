@@ -18,7 +18,7 @@
 import type {
   FacetMeta, FacetResult, FacetsResponse, FilterValue, Meta, QueryState, RangeBin, SearchResponse, TermCount, TermValue, Theme,
 } from './api';
-import { isFilterEmpty } from './state';
+import { isFilterEmpty, qualityName } from './state';
 
 /** "Not given in RINF" as a value of a terms filter, and "No data" in the colour legend (link parameters `f`, `colh`). */
 export const NODATA = '__nodata__';
@@ -128,7 +128,7 @@ function convert(key: string, f: TTFacet, kind: FacetMeta['kind'] | undefined): 
   const qa = splitKey(key)[1] === QA_KEY;
   const values: TermCount[] = (f.values ?? []).map((v) => ({
     value: kind === 'boolean' ? v.value === 'true' : qa ? (QA_IN[v.value] ?? v.value) : v.value,
-    ...(v.label ? { label: v.label } : qa ? { label: v.value.charAt(0).toUpperCase() + v.value.slice(1) } : {}),
+    ...(v.label ? { label: v.label } : qa ? { label: qualityName(v.value) ?? v.value } : {}),
     count: v.count,
   }));
   if (kind === 'boolean') return { kind: 'boolean', values };
@@ -365,8 +365,9 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
   }
   const slots = await slotsFor(st, key, signal);
   const kind = fm?.kind === 'boolean' ? 'boolean' : 'terms';
+  const qa = splitKey(key)[1] === QA_KEY;
   const vals = (f?.values ?? []).map((v) => ({
-    value: v.value, label: v.label ?? (kind === 'boolean' ? (v.value === 'true' ? 'Yes' : 'No') : v.value.replace(/^.*[/#]/, '')),
+    value: v.value, label: v.label ?? (qa ? qualityName(v.value) : undefined) ?? (kind === 'boolean' ? (v.value === 'true' ? 'Yes' : 'No') : v.value.replace(/^.*[/#]/, '')),
     count: v.count, slot: slots.get(v.value) ?? null,
   }));
   vals.sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99) || b.count - a.count);

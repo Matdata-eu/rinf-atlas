@@ -8,7 +8,7 @@
 // style changes: no tile is fetched again.
 import type { ExpressionSpecification } from 'maplibre-gl';
 import { api, isAbort, MIXED, type FacetMeta, type RangeBin, type RangeTheme, type TermsTheme, type Theme } from './api';
-import { changed, debounce, fmt, h, isQualityKey, leftOutNote, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
+import { changed, debounce, fmt, h, isQualityKey, leftOutNote, qualityName, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
 import { askAgain, stopAsking } from './ask-again';
 import { checkColour, checkLabel, viewFacets } from './checks';
 import { QA_COLORS } from './map-layers';
@@ -199,7 +199,7 @@ export function describeValue(props: Record<string, unknown>): [string, string] 
   }
   if (v === MIXED) return [neutral().mixed, `${t.label}: mixed (several values)`];
   const tv = t.values.find((x) => x.value === String(v));
-  const label = checkLabel(String(v)) ?? tv?.label ?? String(v).replace(/^.*[/#]/, '');
+  const label = checkLabel(String(v)) ?? tv?.label ?? (isQualityKey(t.key) ? qualityName(String(v)) : undefined) ?? String(v).replace(/^.*[/#]/, '');
   return [fixedColour(t, String(v)) ?? (tv?.slot != null ? slotColor(tv.slot) : neutral().other), `${t.label}: ${label}`];
 }
 

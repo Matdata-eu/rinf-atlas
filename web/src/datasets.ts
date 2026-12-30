@@ -193,7 +193,7 @@ function compareCell(d: Dataset): HTMLElement {
     const val = !q || q.status === null ? h('span', { class: 'muted' }, d.status === 'loaded' ? 'Waiting' : '–')
       : q.status === 'skipped' || q.status === 'failed'
         ? h('span', { class: `pill ${q.status === 'failed' ? 'failed' : ''}`, title: q.note ?? '' }, q.status === 'failed' ? 'Check failed' : 'Not validated')
-        : !issueCount(q) ? h('span', { class: 'pill sev-ok' }, 'No issues')
+        : !issueCount(q) ? h('span', { class: 'pill sev-ok' }, 'No issues found')
           : h('span', {},
             q.violations ? h('span', { class: 'pill sev-violation', title: 'violations' }, `${fmt.format(q.violations)} V`) : null,
             q.warnings ? h('span', { class: 'pill sev-warning', title: 'warnings' }, `${fmt.format(q.warnings)} W`) : null,
@@ -255,7 +255,7 @@ function qualityCell(d: Dataset): HTMLElement {
       q.note ? h('small', { class: 'muted err', title: q.note }, q.note) : '');
     return td;
   }
-  if (!issueCount(q)) td.append(h('span', { class: 'pill sev-ok' }, 'No issues'));
+  if (!issueCount(q)) td.append(h('span', { class: 'pill sev-ok' }, 'No issues found'));
   else {
     const open = openRules.has(d.graph_iri);
     td.append(h('button', { class: 'link qa-counts', 'aria-expanded': String(open), title: 'Show the most frequent problems',

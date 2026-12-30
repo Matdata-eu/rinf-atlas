@@ -2,7 +2,7 @@
 import { api, isAbort, type FacetMeta, type FacetResult, type FacetsResponse, type FilterValue, type RangeFilter, type TermCount, type TermValue, type Validity } from './api';
 import { datasetLabel } from './datasets';
 import { setResultClasses } from './export';
-import { changed, debounce, fmt, h, isFilterEmpty, isQualityKey, leftOutNote, preparing, PREPARING_TEXT, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
+import { changed, debounce, fmt, h, isFilterEmpty, isQualityKey, leftOutNote, preparing, PREPARING_TEXT, qualityName, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
 import { NODATA, rollupOf } from './tt';
 import { onColoursBack, PALETTE_ICON, setColorBy } from './thematic';
 import { CHECK_COLOURS, checkLabel, checkResult, viewFacets } from './checks';
@@ -62,7 +62,7 @@ const withAddress = (text: string, v: TermValue) => (ADDRESS.test(key(v)) && tex
 const LOADING_NAME = 'Loading…';
 /** A chosen value's name; undefined when it has none, LOADING_NAME while that is not known. */
 function nameOf(fk: string, v: TermValue): string | undefined {
-  const found = checkLabel(v) ?? labelCache.get(fk)?.get(key(v)) ?? names.get(key(v));
+  const found = checkLabel(v) ?? (isQualityKey(fk) ? qualityName(key(v)) : undefined) ?? labelCache.get(fk)?.get(key(v)) ?? names.get(key(v));
   return found ?? (names.has(key(v)) && names.get(key(v)) === undefined ? LOADING_NAME : undefined);
 }
 
