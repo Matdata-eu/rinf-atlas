@@ -1,0 +1,28 @@
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/KilometricPost> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/InfrastructureElement> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-1> <http://www.w3.org/2000/01/rdf-schema#label> "atlas-test-kp-1" .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-1> <http://data.europa.eu/949/kilometer> "1.0E0"^^<http://www.w3.org/2001/XMLSchema#double> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-1> <http://data.europa.eu/949/inCountry> <http://publications.europa.eu/resource/authority/country/LUX> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-1> <http://www.opengis.net/ont/geosparql#hasGeometry> <http://data.europa.eu/949/geometry/atlas-test-kp-1> .
+<http://data.europa.eu/949/geometry/atlas-test-kp-1> <http://www.opengis.net/ont/geosparql#asWKT> "POINT (6.11 49.75)"^^<http://www.opengis.net/ont/geosparql#wktLiteral> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/KilometricPost> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/InfrastructureElement> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-2> <http://www.w3.org/2000/01/rdf-schema#label> "atlas-test-kp-2" .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-2> <http://data.europa.eu/949/kilometer> "2.0E0"^^<http://www.w3.org/2001/XMLSchema#double> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-2> <http://data.europa.eu/949/inCountry> <http://publications.europa.eu/resource/authority/country/LUX> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-2> <http://www.opengis.net/ont/geosparql#hasGeometry> <http://data.europa.eu/949/geometry/atlas-test-kp-2> .
+<http://data.europa.eu/949/geometry/atlas-test-kp-2> <http://www.opengis.net/ont/geosparql#asWKT> "POINT (6.12 49.75)"^^<http://www.opengis.net/ont/geosparql#wktLiteral> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-3> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/KilometricPost> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-3> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/InfrastructureElement> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-3> <http://www.w3.org/2000/01/rdf-schema#label> "atlas-test-kp-3" .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-3> <http://data.europa.eu/949/kilometer> "3.0E0"^^<http://www.w3.org/2001/XMLSchema#double> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-3> <http://www.opengis.net/ont/geosparql#hasGeometry> <http://data.europa.eu/949/geometry/atlas-test-kp-3> .
+<http://data.europa.eu/949/geometry/atlas-test-kp-3> <http://www.opengis.net/ont/geosparql#asWKT> "POINT (6.13 49.75)"^^<http://www.opengis.net/ont/geosparql#wktLiteral> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-4-nogeom> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/KilometricPost> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-4-nogeom> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/InfrastructureElement> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-4-nogeom> <http://www.w3.org/2000/01/rdf-schema#label> "atlas-test-kp-4-nogeom" .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-4-nogeom> <http://data.europa.eu/949/kilometer> "4.0E0"^^<http://www.w3.org/2001/XMLSchema#double> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-4-nogeom> <http://data.europa.eu/949/inCountry> <http://publications.europa.eu/resource/authority/country/LUX> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-5-nogeom> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/KilometricPost> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-5-nogeom> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/InfrastructureElement> .
+<http://data.europa.eu/949/kilometricPost/atlas-test-kp-5-nogeom> <http://www.w3.org/2000/01/rdf-schema#label> "atlas-test-kp-5-nogeom" .
