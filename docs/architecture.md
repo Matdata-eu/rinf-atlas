@@ -87,7 +87,8 @@ box) with TripleTrail 0.3.1 and 0.3.2, around 1 December 2026: sync 16 minutes, 
 warm-up of 8 to 11 minutes; uncached tiles 1 to 5 ms; the index of the vehicle
 check about 600 MB per api process (there are two), and twice that while it is
 read again. With 0.7.0 (23 December) the warm-up took 7 to 8 minutes, and
-validating Germany, the largest dataset, 11.8 GB of memory. Until the
+validating Germany, the largest dataset, 11.8 GB of memory (0.7.2, 29
+December). Until the
 warm-up ends, counts can be missing and the app says so. Details in [tripletrail-migration.md](tripletrail-migration.md), which
 also records how 2.0 replaced 1.x's Oxigraph mirror and PostGIS index.
 
