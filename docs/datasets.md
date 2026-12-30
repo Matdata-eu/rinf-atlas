@@ -289,9 +289,9 @@ hand. In the dialog, "Show" picks the current shapes, one version, or
 Datasets with more than `max_triples` triples (default 15 million, which
 covers every PROD dataset of 2026-10; per environment, or
 `ATLAS_QUALITY_MAX_TRIPLES`) are not validated. The Datasets dialog shows them
-as "Not validated: too large (N triples > limit M)"; they have no counts, no
-report, and their features have no value in the data quality filter (never
-"No issues"). Raising the limit validates them on the next cycle; lowering it
+as "Not validated: too large (N triples > limit M)"; they have no counts and no
+report. The data quality filter still counts their features as "no issues"
+([#428](https://github.com/Matdata-eu/rinf-atlas/issues/428)). Raising the limit validates them on the next cycle; lowering it
 turns datasets above it back into "too large".
 
 ### When it runs
@@ -310,13 +310,39 @@ are left out (see [DESIGN.md](DESIGN.md#data-quality)); set
 ### Validator and memory
 
 2.0 always validates with TripleTrail (`tripletrail validate`, complete SHACL
-Core and SHACL-SPARQL; the binary is in the worker image). On all of PROD, 82
-graphs took 46 minutes and the machine peaked at 10.6 GB. Germany's dataset
-(11.7 million triples) needs more than 8.6 GB on its own: set
-`ATLAS_QUALITY_MAX_TRIPLES` below it to skip it on a smaller machine, or give
-the worker more memory. TripleTrail fills in the variables of an ERA rule's
-message (such as `{?trackLabel}`) itself; the worker still fills in the element
-and the value where a message keeps a placeholder.
+Core and SHACL-SPARQL; the binary is in the worker image). TripleTrail fills in
+the variables of an ERA rule's message (such as `{?trackLabel}`) itself; the
+worker still fills in the element and the value where a message keeps a
+placeholder.
+
+Measured on all of PROD (101 datasets, 4 cores, 15 GB of memory, TripleTrail
+0.7.2, ERA's shapes 3.3.4, December 2026). These are the highest values of each
+process, measured one by one:
+
+| Process | Memory |
+|---|---|
+| `tripletrail validate`, Germany (0080, 11.9 million triples) | 11.8 GB |
+| `tripletrail validate`, France (0087, 7.5 million triples) | 6.5 GB |
+| TripleTrail's server with all of PROD | 6.4 GB |
+| The worker itself, while it handled Germany's results | 2.4 GB |
+| The api, per process (there are two) | 1.0 GB |
+
+Together that is 23 GB with Germany, and 17 GB without it. The second
+total is with France, the next largest. On the test machine the system stopped
+both TripleTrail's server and the check when they ran side by side for Germany.
+
+With less memory:
+
+- `ATLAS_QUALITY_MAX_TRIPLES=10000000` leaves out Germany and checks the
+  others. The Datasets dialog and the details of its elements say that the
+  dataset was not validated, because it is too large. The data quality filter,
+  the map colours and the quick export still count its elements as "no issues"
+  ([#428](https://github.com/Matdata-eu/rinf-atlas/issues/428)).
+- `ATLAS_QUALITY=0` checks nothing. The app then has no data quality filter,
+  colours or results.
+
+An upgrade can check every dataset once more, as the one to 2.6 does. That took
+42 minutes for all of PROD, of which Germany 10.
 
 ## No live queries
 

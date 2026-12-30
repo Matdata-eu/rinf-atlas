@@ -89,9 +89,15 @@ a few countries first, set for example `ATLAS_ONLY_GRAPHS=0088,0084,0082` (Infra
 CFL) in `.env`.
 
 Disk, measured for PROD: 6.3 GB for TripleTrail; plan for about 11 GB with UAT too, plus
-space for exports. RAM: TripleTrail holds about 5 to 6 GB with all of PROD, and validating
-the largest dataset (Germany, 11.7 M triples) needs more than 8.6 GB in the worker; set
-`ATLAS_QUALITY_MAX_TRIPLES` to skip datasets that large on a smaller machine.
+space for exports.
+
+Memory, measured for PROD: checking the data quality of Germany, the largest dataset, needs
+11.8 GB beside TripleTrail's 6.4 GB. With the api and the worker, plan for 23 GB. On a machine
+of 15 GB the system stopped both TripleTrail and the check. With less memory, set
+`ATLAS_QUALITY_MAX_TRIPLES=10000000` to leave out Germany, or `ATLAS_QUALITY=0` to check
+nothing. An upgrade can check every dataset once more, as the one to 2.6 does.
+[Validator and memory](docs/datasets.md#validator-and-memory) has the numbers, and what users
+then see.
 
 Measured on all of PROD: uncached map tiles 1 to 5 ms (the slowest at zoom 3, 0.3 s), a
 vehicle check over 69,711 sections 0.35 s, a line profile of 100 sections 5 s the first time
