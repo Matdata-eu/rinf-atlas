@@ -13,6 +13,17 @@ async function openApp(page: Page, hash = '') {
 
 const resultCount = async (page: Page) => Number((await page.locator('#result-count').textContent())?.replace(/\D/g, '') || 0);
 
+/** The cells of a CSV file: quoted ones can hold a comma, a doubled quote or a line break. */
+function table(csv: string): string[][] {
+  const rows: string[][] = [[]];
+  for (const [, quoted, plain, end] of csv.replace(/^\uFEFF/, '').trim().matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/g)) {
+    rows[rows.length - 1].push(quoted?.replaceAll('""', '"') ?? plain);
+    if (!end) break;
+    if (end !== ',') rows.push([]);
+  }
+  return rows;
+}
+
 test('quick CSV export downloads the current results', async ({ page, errors: _ }) => {
   await openApp(page, 'c=tunnel&side=results');
   await expect.poll(() => resultCount(page)).toBeGreaterThan(0);
@@ -28,6 +39,31 @@ test('quick CSV export downloads the current results', async ({ page, errors: _ 
   expect(rows[0].split(',')[0]).toBe('IRI');
   expect(rows[0]).not.toContain('Geometry');
   expect(rows.length - 1).toBe(n);
+});
+
+test('a quick CSV export holds the filtered results, and only those', async ({ page, errors: _ }) => {
+  const SPEED = 'Maximum permitted speed [km/h]';
+  const list = page.waitForResponse((r) => r.url().includes('/tiles/features') && r.url().includes('maximumPermittedSpeed.min=100') && r.ok());
+  await openApp(page, 'c=running-track&f=running-track/maximumPermittedSpeed:100..&side=results');
+  const listed: string[] = (await (await list).json()).features.map((f: { iri: string }) => f.iri);
+  await expect.poll(() => resultCount(page)).toBeGreaterThan(0);
+  const n = await resultCount(page);
+  // the filter leaves some tracks out, else this test shows nothing
+  const all = await page.request.get('/tt/prod/tiles/features?collection=running-track&limit=0');
+  expect(n).toBeLessThan((await all.json()).total);
+
+  await page.locator('#export-open').click();
+  const download = page.waitForEvent('download');
+  await page.locator('dialog.export-dialog').getByRole('button', { name: 'CSV', exact: true }).click();
+  const [head, ...rows] = table(await readFile(await (await download).path(), 'utf8'));
+  const iris = rows.map((r) => r[head.indexOf('IRI')]);
+  expect(iris).toHaveLength(n);
+  expect(new Set(iris).size).toBe(n);
+  expect(listed.length).toBeGreaterThan(0);
+  expect(iris).toEqual(expect.arrayContaining(listed));
+  expect(head).toContain(SPEED);
+  // a track with several speeds is a result when one of them is in the range
+  for (const r of rows) expect(Math.max(...r[head.indexOf(SPEED)].split('; ').map(Number)), r[0]).toBeGreaterThanOrEqual(100);
 });
 
 test('the export dialog counts only the classes that have matches', async ({ page, errors: _ }) => {
