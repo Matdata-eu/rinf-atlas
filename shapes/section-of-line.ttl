@@ -75,6 +75,16 @@ shape:section-of-line
         atlas:kind "range" ;
         sh:datatype xsd:double ;
         atlas:unit "KiloM" ;
+        atlas:colorClasses (
+            [ atlas:upTo 0.5 ]
+            [ atlas:upTo 1 ]
+            [ atlas:upTo 2 ]
+            [ atlas:upTo 3 ]
+            [ atlas:upTo 5 ]
+            [ atlas:upTo 10 ]
+            [ atlas:upTo 20 ]
+            [ ]
+        ) ;
         sh:order 20 ;
     ] ;
     sh:property [  # RINF 1.1.0.0.0.6, 64464 instances in data

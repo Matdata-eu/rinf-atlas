@@ -81,6 +81,15 @@ shape:siding
         atlas:kind "range" ;
         sh:datatype xsd:double ;
         atlas:unit "M" ;
+        atlas:colorClasses (
+            [ atlas:upTo 100 ]
+            [ atlas:upTo 200 ]
+            [ atlas:upTo 400 ]
+            [ atlas:upTo 600 ]
+            [ atlas:upTo 740 ]
+            [ atlas:upTo 1000 ]
+            [ ]
+        ) ;
         sh:order 80 ;
     ] ;
     sh:property [  # RINF 1.2.2.0.3.1, 15419 instances in data
@@ -99,6 +108,16 @@ shape:siding
         atlas:kind "range" ;
         sh:datatype xsd:integer ;
         atlas:unit "M" ;
+        atlas:colorClasses (
+            [ atlas:upTo 150 ]
+            [ atlas:upTo 200 ]
+            [ atlas:upTo 300 ]
+            [ atlas:upTo 500 ]
+            [ atlas:upTo 1000 ]
+            [ atlas:upTo 2000 ]
+            [ atlas:upTo 5000 ]
+            [ ]
+        ) ;
         sh:order 95 ;
     ] ;
     sh:property [  # RINF 1.2.2.0.4.1, 110422 instances in data
@@ -150,6 +169,12 @@ shape:siding
         atlas:kind "range" ;
         sh:datatype xsd:integer ;
         atlas:unit "M" ;
+        atlas:colorClasses (
+            [ atlas:upTo 500 ]
+            [ atlas:upTo 1000 ]
+            [ atlas:upTo 5000 ]
+            [ ]
+        ) ;
         sh:order 160 ;
     ] ;
     sh:property [  # 2442 instances in data
@@ -159,6 +184,12 @@ shape:siding
         atlas:kind "range" ;
         sh:datatype xsd:integer ;
         atlas:unit "M" ;
+        atlas:colorClasses (
+            [ atlas:upTo 500 ]
+            [ atlas:upTo 1000 ]
+            [ atlas:upTo 5000 ]
+            [ ]
+        ) ;
         sh:order 170 ;
     ] ;
     sh:property [  # 14905 instances in data

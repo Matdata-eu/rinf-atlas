@@ -123,5 +123,14 @@ shape:tunnel
         atlas:kind "range" ;
         sh:datatype xsd:double ;
         atlas:unit "M" ;
+        atlas:colorClasses (
+            [ atlas:upTo 100 ]
+            [ atlas:upTo 150 ]
+            [ atlas:upTo 200 ]
+            [ atlas:upTo 250 ]
+            [ atlas:upTo 300 ]
+            [ atlas:upTo 400 ]
+            [ ]
+        ) ;
         sh:order 110 ;
     ] .
