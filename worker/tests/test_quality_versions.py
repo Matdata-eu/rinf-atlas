@@ -152,3 +152,18 @@ def test_a_pass_stops_after_its_time_and_goes_on_next_time(server, st, tmp_path,
     assert quality_versions.compare_pending(cfg, st, tt, env, budget_minutes=0) == 1
     idx = quality_versions.load_index(quality_versions.root(cfg, "prod"))
     assert idx["datasets"][G2]["v1.0.0"]["status"] == "violations"
+    # A dataset that cannot be read once it is within the limit has failed: it is not tried every time.
+    q.max_triples = 2
+    assert quality_versions.compare_pending(cfg, st, tt, env, budget_minutes=0) == 1
+    q.max_triples = 100
+    load = quality_versions._load
+
+    def unreadable(tt, store, graph, scratch):
+        if graph == G2:
+            raise RuntimeError("no answer")
+        load(tt, store, graph, scratch)
+    monkeypatch.setattr(quality_versions, "_load", unreadable)
+    assert quality_versions.compare_pending(cfg, st, tt, env, budget_minutes=0) == 1
+    idx = quality_versions.load_index(quality_versions.root(cfg, "prod"))
+    assert idx["datasets"][G2]["v1.0.0"]["status"] == "failed"
+    assert quality_versions.compare_pending(cfg, st, tt, env, budget_minutes=0) == 0

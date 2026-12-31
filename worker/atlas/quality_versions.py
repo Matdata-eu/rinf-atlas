@@ -237,7 +237,8 @@ def check_graph(cfg: Settings, tt, env: Env, store: ox.Store, rec: dict, version
     except Exception as e:  # reading the graph failed: every version of it failed
         log.exception("%s %s: comparison failed", env.key, graph)
         for tag, _, fp, _ in versions:
-            if tag not in entry or entry[tag].get("data") != rec["fingerprint"] or entry[tag].get("fingerprint") != fp:
+            have = entry.get(tag, {})
+            if have.get("data") != rec["fingerprint"] or have.get("fingerprint") != fp or have.get("status") == "skipped":
                 entry[tag] = {"status": "failed", "note": str(e)[:2000], "fingerprint": fp,
                               "data": rec["fingerprint"], "at": now}
     finally:
