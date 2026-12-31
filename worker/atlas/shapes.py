@@ -52,6 +52,10 @@ class Facet:
     # [{"name": str, "path": SPARQL path, "kind": "range" | "terms" | "boolean"}]
     fields: list[dict] = field(default_factory=list)
     identifier: bool = False  # atlas:identifier: the code that identifies the element, shown first
+    # atlas:rollUp "lowest": the map colours a section of line by the lowest value of its tracks (None: by
+    # the highest). atlas:unknownValue: values that say nothing (a radius of 0), which the section leaves out.
+    roll_up: str | None = None
+    unknown_values: list = field(default_factory=list)
 
 
 @dataclass
@@ -72,6 +76,11 @@ class ClassShape:
     present_when: list[str] = field(default_factory=list)  # atlas:presentWhen (atlas.presence)
     facets: list[Facet] = field(default_factory=list)
 
+
+# TripleTrail colours the first by the facets of the others, its parts: `import-atlas` gives these a
+# `tts:rollsUpTo`. A number rolls up as the highest value, unless the facet has atlas:rollUp.
+SECTION_CLASS = "section-of-line"
+SECTION_PARTS = ("running-track", "track")
 
 # Bumped when extraction changes what it writes for the same shapes. It is part
 # of the digest, so an upgrade re-extracts every graph from the mirror once by
@@ -522,6 +531,19 @@ def load_shapes(shapes_dir: Path) -> ShapeSet:
                 raise ShapeError(f"{key}.{fkey}: a {kind} facet cannot be an atlas:identifier")
             if kind == "record":
                 fc.simple = None  # extracted node by node (extract.Extractor.records)
+            up = r.one(prop, ATLAS + "rollUp")
+            if up is not None:
+                fc.roll_up = getattr(up, "value", None)
+                if fc.roll_up != "lowest":
+                    raise ShapeError(f'{key}.{fkey}: atlas:rollUp must be "lowest", got {fc.roll_up!r}')
+                if kind != "range":
+                    raise ShapeError(f"{key}.{fkey}: atlas:rollUp needs a range facet")
+                if key not in SECTION_PARTS:
+                    raise ShapeError(f"{key}.{fkey}: atlas:rollUp is for the parts of a section of line "
+                                     f"({', '.join(SECTION_PARTS)})")
+            fc.unknown_values = sorted((_term(o) for o in r.objs(prop, ATLAS + "unknownValue")), key=str)
+            if fc.roll_up and not all(type(v) in (int, float) for v in fc.unknown_values):
+                raise ShapeError(f"{key}.{fkey}: atlas:unknownValue of a range facet must be a number")
             if fc.color_by is not None and kind in ("text", "record"):
                 raise ShapeError(f"{key}.{fkey}: a {kind} facet cannot be used to colour the map")
             cc = r.one(prop, ATLAS + "colorClasses")
@@ -536,10 +558,27 @@ def load_shapes(shapes_dir: Path) -> ShapeSet:
     classes.sort(key=lambda c: (c.order, c.key))
     shared.sort(key=lambda f: (f.order, f.key))
     out = ShapeSet(classes=classes, shared=shared, files=texts, class_files=class_files)
+    rolled_up(out)  # fails when the parts of a section disagree
     out.compat = _load_compat(st, r, out)
     if out.compat:
         _index_compat_facets(out)
     out.views = _load_views(r, out, view_files)
+    return out
+
+
+def rolled_up(shapes: ShapeSet) -> list[tuple[ClassShape, Facet]]:
+    """The facets with atlas:rollUp, each once, with a class of the section's parts that has it. These
+    must all say the same: a section has one value."""
+    out = []
+    parts = [c for c in shapes.classes if c.key in SECTION_PARTS]
+    for key in dict.fromkeys(f.key for c in parts for f in c.facets if f.roll_up):
+        found = [(c, f) for c in parts for f in c.facets if f.key == key]
+        same = {repr((f.roll_up, f.unknown_values, f.path, f.datatype, f.unit, f.color_classes, c.geometry_from))
+                for c, f in found}
+        if len(same) > 1:
+            raise ShapeError(f"{key}: {' and '.join(c.key for c, _ in found)} roll up to the same section of line "
+                             "and must describe this facet in the same way")
+        out.append(found[0])
     return out
 
 
@@ -618,6 +657,10 @@ def rule_turtle(st: ox.Store, shape, prop) -> str:
     return "".join(f"PREFIX {p}: <{PREFIXES[p]}>\n" for p in used) + "\n" + body + "\n"
 
 
+def _copy_for(cls: ClassShape, f: Facet) -> Facet:
+    return replace(f, color_by=None, roll_up=f.roll_up if cls.key in SECTION_PARTS else None)
+
+
 def _index_compat_facets(shapes: ShapeSet) -> None:
     """Index every facet a track rule compares on every track class, also where that
     class's own shape does not list it (e.g. a parameter only in running-track.ttl but
@@ -639,7 +682,7 @@ def _index_compat_facets(shapes: ShapeSet) -> None:
             src = next((f for c in tracks for f in shapes.all_facets(c) if f.key == fk), None)
             for c in tracks:
                 if src and not any(f.key == fk for f in shapes.all_facets(c)):
-                    c.facets.append(replace(src, color_by=None))
+                    c.facets.append(_copy_for(c, src))
                     c.facets.sort(key=lambda f: (f.order, f.key))
     # what each rule compares, for explaining it
     section = by_key[shapes.compat.section_class]
@@ -1245,7 +1288,7 @@ def _index_check_facets(shapes: ShapeSet, views: list[View]) -> None:
                 src = next((f for c in shapes.classes for f in shapes.all_facets(c) if f.key == fk), None)
                 for c in classes:
                     if src and not any(f.key == fk for f in shapes.all_facets(c)):
-                        c.facets.append(replace(src, color_by=None))
+                        c.facets.append(_copy_for(c, src))
                         c.facets.sort(key=lambda f: (f.order, f.key))
 
 

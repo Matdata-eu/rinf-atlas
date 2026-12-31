@@ -76,6 +76,15 @@
 #                       the class's inclusive upper bound) ending with one
 #                       class without atlas:upTo for every higher value; 2 to 8
 #                       classes, rdfs:label optional
+#   atlas:rollUp        "lowest": the map colours a section of line by the lowest
+#                       value of its tracks. Without it, by the highest. Only for
+#                       a property that is itself the lowest value found along a
+#                       track (the minimum curve radius); a demand on the train
+#                       (the minimum wheel diameter) keeps the highest. Range
+#                       facets of running-track and track only, and the same in
+#                       both
+#   atlas:unknownValue  number(s) that say nothing (a radius of 0): a section with
+#                       atlas:rollUp leaves them out
 #
 # Vehicle compatibility rules (shapes/compatibility.ttl): a sh:NodeShape with
 #   atlas:compatibility true   marks the rule shape (at most one; no atlas:key)

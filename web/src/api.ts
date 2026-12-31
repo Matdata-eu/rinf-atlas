@@ -38,6 +38,8 @@ export interface FacetMeta {
   unit?: string | null;
   /** Suggested in the map's "Colour by" picker, lower first (atlas:colorBy in the shapes). */
   color_by?: number | null;
+  /** A section of line takes the lowest value of its tracks; without it, the highest (atlas:rollUp). */
+  roll_up?: 'lowest';
   /** UI only: shown among the open view's parameters (open: unfolded at first). */
   view?: boolean;
   open?: boolean;
@@ -309,6 +311,8 @@ interface ThemeBase {
   /** A terms facet's rolled-up colour when the parts differ: "mixed", or the least of their
    *  values (TripleTrail before 0.3.1). */
   rollupDiffer?: 'mixed' | 'least';
+  /** A range facet: which value of the parts a rolled-up class has. */
+  rollupEnd?: 'highest' | 'lowest';
   /** Coloured features matching the query state, and how many of them have no value. */
   total: number;
   /** null: not counted yet, or the count failed (`countThemeNoData`). */

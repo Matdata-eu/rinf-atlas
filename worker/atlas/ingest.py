@@ -43,7 +43,7 @@ from pathlib import Path
 
 from . import codes, defs, era, orgs, presence, quality2, quality_versions, validity
 from .config import Env, Settings
-from .shapes import load_shapes
+from .shapes import PREFIXES, RDFS, SECTION_CLASS, ShapeSet, load_shapes, rolled_up
 from .state import State, now
 from .tt_store import (
     HIDE_GENERATED,
@@ -71,6 +71,7 @@ SHARED_LABELS_KEY = "shared-labels"
 # What the names of the codes were last written for (atlas.codes), or "pending" after a graph was.
 CODE_NAMES_KEY = "code-names"
 QUALITY_SET_FILE = "_atlas-quality.ttl"
+ROLL_UP_SET_FILE = "_atlas-roll-up.ttl"
 
 
 def quality_facet(classes: list[str]) -> str:
@@ -90,6 +91,39 @@ def quality_facet(classes: list[str]) -> str:
     tts:facet tts:Facet-Values ; tts:onlyFor tts:Reader-Map ;
     tts:select '''BIND({value} AS ?value)''' ] .
 """ for key in classes))
+
+
+def roll_up_facets(shapes: ShapeSet) -> str:
+    """Turtle that gives the section of line the lowest value of its tracks for each facet with
+    `atlas:rollUp "lowest"`, without its `atlas:unknownValue`s (planning/decisions/0011). TripleTrail rolls
+    up the highest value, and only for a facet that the section lacks: this one takes its place."""
+    if not any(c.key == SECTION_CLASS for c in shapes.classes):
+        return ""
+    out = []
+    for cls, f in rolled_up(shapes):
+        known = "".join(f" FILTER(?v != {v})" for v in f.unknown_values)
+        select = (f"{{ SELECT $this (MIN(?v) AS ?value) {{ ?part {'|'.join(cls.geometry_from)} $this . "
+                  f"?part {f.path} ?v{known} }} GROUP BY $this }}")
+        lines = [f"sh:path <urn:atlas:roll-up:{f.key}>", f"tts:key {_text(f.key)}", f"sh:name {_text(f.label)}",
+                 f"sh:order {f.order}", "tts:facet tts:Facet-Range", "tts:onlyFor tts:Reader-Map"]
+        if f.datatype:
+            lines.append(f"sh:datatype <{f.datatype}>")
+        if f.unit:
+            lines.append(f"<http://qudt.org/schema/qudt/hasUnit> <http://qudt.org/vocab/unit/{f.unit}>")
+        if f.color_classes:
+            classes = [" ; ".join(([f"tts:upTo {c['up_to']}"] if c["up_to"] is not None else [])
+                                  + ([f"rdfs:label {_text(c['label'])}"] if c["label"] else [])) for c in f.color_classes]
+            lines.append(f"tts:colorClasses ( {' '.join(f'[ {c} ]' for c in classes)} )")
+        lines.append(f"tts:select {_text(select)}")
+        out.append(f"<{PREFIXES['shape']}{SECTION_CLASS}> sh:property [\n    " + " ;\n    ".join(lines) + " ] .\n")
+    if not out:
+        return ""
+    return ("@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix tts: <http://w3id.org/tripletrail/shapes#> .\n"
+            f"@prefix rdfs: <{RDFS}> .\n" + "".join(out))
+
+
+def _text(s: str) -> str:
+    return json.dumps(s, ensure_ascii=False)
 
 
 def fingerprint(pub: era.Published | None, size: int, previous: str | None = None) -> str:
@@ -588,6 +622,8 @@ WHERE {{ VALUES (?g ?r) {{ {" ".join(pairs[i:i + 200])} }} VALUES ?p {{ <{orgs.R
         files = atlas_pack(shapes_dir, binary, describe_dir, targets)
         if quality:  # the map's data quality facet, from the validation reports (atlas.quality2)
             files[QUALITY_SET_FILE] = quality_facet([c.key for c in facet_shapes.classes])
+        if rolled := roll_up_facets(facet_shapes):
+            files[ROLL_UP_SET_FILE] = rolled
         files[OTHER_CLASSES_FILE] = others
         compiled = defs.dumps(facet_shapes, quality)
         tt.put_shapes(files, {"name": "rinf-atlas shapes", "digest": digest})
