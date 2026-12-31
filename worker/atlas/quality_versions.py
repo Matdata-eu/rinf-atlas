@@ -50,7 +50,7 @@ from .quality import (
     summary,
     too_large_note,
 )
-from .quality2 import _load, _status, _validator, vocab_fingerprint
+from .quality2 import _load, _status, _validator, limit_passed, vocab_fingerprint
 from .state import State
 
 log = logging.getLogger(__name__)
@@ -187,7 +187,8 @@ def compare_pending(cfg: Settings, state: State, tt, env: Env, force: bool = Fal
         for g, rec in sorted(providers.items()):
             have = idx["datasets"].get(g, {})
             tg = [t for t, (_, fp, _) in run_with.items()
-                  if force or have.get(t, {}).get("fingerprint") != fp or have.get(t, {}).get("data") != rec["fingerprint"]]
+                  if force or have.get(t, {}).get("fingerprint") != fp or have.get(t, {}).get("data") != rec["fingerprint"]
+                  or limit_passed(have[t].get("status"), rec["triples"], q)]
             if tg:
                 todo.append((rec, tg))
         if not todo:

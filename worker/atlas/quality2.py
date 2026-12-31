@@ -205,14 +205,23 @@ def _elements_of_report(cfg: Settings, tt: TripleTrail, env: str, graph: str) ->
         write_elements(cfg, env, graph, shacl.Run(graph=graph, worst=worst))
 
 
+def limit_passed(status: str | None, triples: int | None, q: Quality) -> bool:
+    """Whether `max_triples` changed to the other side of a dataset since its last check: it was left out
+    and is within the limit now, or the other way round. Not part of the fingerprint, which would check
+    every dataset again (rinf-atlas#451)."""
+    return (status == "skipped") != ((triples or 0) > q.max_triples)
+
+
 def pending(cfg: Settings, state: State, env: Env, fp: str, force: bool = False) -> list[dict]:
-    """The loaded provider graphs whose last check is not of their current data with `fp`, or did
-    not leave the elements file."""
+    """The loaded provider graphs whose last check is not of their current data with `fp`, is on the
+    other side of the size limit, or did not leave the elements file."""
+    q = env.quality or cfg.quality
     out = []
     for r in state.datasets(env.key).values():
         if r["kind"] != "provider" or r["status"] != "loaded":
             continue
         if (force or r["qa_fingerprint"] != fp or r["qa_data"] != r["fingerprint"]
+                or limit_passed(r["qa_status"], r["triples"], q)
                 or r["qa_status"] in CHECKED and not elements_path(cfg.report_dir, env.key, r["graph"]).exists()):
             out.append(r)
     return sorted(out, key=lambda r: r["graph"])

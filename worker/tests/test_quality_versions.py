@@ -143,7 +143,12 @@ def test_a_pass_stops_after_its_time_and_goes_on_next_time(server, st, tmp_path,
     assert quality_versions.compare_pending(cfg, st, tt, env, force=True, budget_minutes=0) == 2
     # Too large for the size limit: skipped, like the main check.
     q.max_triples = 2
-    assert quality_versions.compare_pending(cfg, st, tt, env, force=True, budget_minutes=0) == 2
+    assert quality_versions.compare_pending(cfg, st, tt, env, budget_minutes=0) == 1
+    assert quality_versions.compare_pending(cfg, st, tt, env, budget_minutes=0) == 0
     idx = quality_versions.load_index(quality_versions.root(cfg, "prod"))
     assert idx["datasets"][G1]["v1.0.0"]["status"] == "violations"
     assert idx["datasets"][G2]["v1.0.0"]["status"] == "skipped"
+    q.max_triples = 100
+    assert quality_versions.compare_pending(cfg, st, tt, env, budget_minutes=0) == 1
+    idx = quality_versions.load_index(quality_versions.root(cfg, "prod"))
+    assert idx["datasets"][G2]["v1.0.0"]["status"] == "violations"

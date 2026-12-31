@@ -129,7 +129,7 @@ def test_only_a_checked_dataset_has_no_issues(server, st, setup, monkeypatch):  
 
     # with a higher limit, and memory for the other: both are checked, and the marks go
     env.quality.max_triples = 100
-    quality2.validate_pending(cfg, st, tt, env, force=True)
+    quality2.validate_pending(cfg, st, tt, env, force=True)  # one that failed is not tried again without
     assert _marks(tt) == set()
     _until(server, {"ok": 5, "violation": 1})
 
@@ -148,7 +148,7 @@ def test_only_a_checked_dataset_has_no_issues(server, st, setup, monkeypatch):  
     monkeypatch.setattr(TripleTrail, "put_graph",
                         lambda self, g, *a, **k: (order.append((g, _marks(tt))), put(self, g, *a, **k))[1])
     env.quality.max_triples = 5
-    quality2.validate_pending(cfg, st, tt, env, force=True)
+    quality2.validate_pending(cfg, st, tt, env)
     assert [m for g, m in order if g == quality2.COMBINED] == [{G1, G2, G3}]
     del fake.data[G1], fake.data[G3]
     fake.resize()
@@ -228,3 +228,51 @@ def test_without_quality_checks_nothing_is_marked(server, setup):  # noqa: F811
     _, env, _, ing = make({G1: ROW.format("http://ex/a")}, enabled=False)
     ing.sync(env)
     assert _marks(tt) == set() and _facet(server) is None
+
+
+@needs_tt
+@pytest.mark.parametrize("own", [True, False], ids=["of the environment", "of every environment"])
+def test_a_changed_size_limit_concerns_only_the_datasets_it_passes(server, st, setup, monkeypatch, own):  # noqa: F811
+    """rinf-atlas#451: without new data or shapes, and without force."""
+    tt, make = setup
+    sizes = {G1: 1, G2: 3, G3: 2}  # tracks
+    _, env, cfg, ing = make({g: "".join(ROW.format(f"http://ex/{g[-1]}{i}") for i in range(n)) + FOUND.format(f"http://ex/{g[-1]}0")
+                             for g, n in sizes.items()}, max_triples=1)
+    if not own:
+        env.quality = None
+    q = env.quality or cfg.quality
+    checked = []
+    one = quality2.validate_one
+    monkeypatch.setattr(quality2, "validate_one", lambda *a: (checked.append(a[5]["graph"]), one(*a))[1])
+
+    def cycle(limit):
+        q.max_triples = limit
+        checked.clear()
+        n = ing.sync(env)["validated"]
+        assert n == len(checked)
+        return set(checked), {g: r["qa_status"] for g, r in st.datasets("prod").items() if g in sizes}
+
+    ing.sync(env)
+    n = {g: st.datasets("prod")[g]["triples"] for g in sizes}
+    assert n[G1] < n[G3] < n[G2]
+    assert cycle(1) == (set(), dict.fromkeys(sizes, "skipped"))
+    # higher: the one within it now, also when it is exactly as large
+    assert cycle(n[G1]) == ({G1}, {G1: "violations", G2: "skipped", G3: "skipped"})
+    assert cycle(n[G2] - 1) == ({G3}, {G1: "violations", G2: "skipped", G3: "violations"})
+    assert _marks(tt) == {G2}
+    # one that fails is not tried again, also not after another change of the limit
+    with monkeypatch.context() as mp:
+        _fails_for(mp, G2)
+        failed = {G1: "violations", G2: "failed", G3: "violations"}
+        assert cycle(n[G2]) == ({G2}, failed)
+        assert cycle(n[G2]) == (set(), failed)
+        assert cycle(n[G2] + 1) == (set(), failed)
+    # lower: no counts, report or severities any more, for the failed one too
+    assert cycle(n[G1]) == ({G2, G3}, {G1: "violations", G2: "skipped", G3: "skipped"})
+    rec = st.datasets("prod")[G3]
+    assert (rec["qa_violations"], rec["qa_warnings"], rec["qa_infos"]) == (None, None, None)
+    assert f"limit {n[G1]}" in rec["qa_note"]
+    assert not list(tt.select_csv(f"SELECT ?s WHERE {{ GRAPH <{quality2.report_graph(G3)}> {{ ?s ?p ?o }} }} LIMIT 1"))
+    assert _marks(tt) == {G2, G3}
+    _until(server, {"unchecked": 5, "violation": 1})
+    assert cycle(n[G1]) == (set(), {G1: "violations", G2: "skipped", G3: "skipped"})
