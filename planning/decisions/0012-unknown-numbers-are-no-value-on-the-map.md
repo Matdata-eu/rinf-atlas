@@ -21,8 +21,12 @@ The details, the exports and the OGC API must keep what the provider published.
   - a computed facet (`tts:select`) with the key, for the map only, that leaves the value out.
 - **A section gets its own computed facet also when only `atlas:unknownValue` is given**, then with the
   highest value. TripleTrail does not roll up a computed facet, so the section would lose its colour.
-- **The words stay "Not given in RINF"**, with a line in the filter: "0 m means unknown in RINF, and counts as
-  not given." The details show the 0.
+- **The filter panel offers "Not given in RINF"**, with its count, below the minimum and maximum of such a
+  property, and says: "0 m means unknown in RINF, and counts as not given." The details show the 0. The
+  choice and a range exclude each other: setting one clears the other. In the link it is `__nodata__` (0005),
+  which already works for a range.
+- **The OGC link in "Open in GIS" says it in its filter**, as the OGC API keeps the 0: a range adds
+  `AND … <> 0`, and "Not given in RINF" is `(… IS NULL OR … = 0)`.
 - Only the radius gets the annotation now. In other properties 0 can be a real value.
 
 ## Consequences
@@ -44,6 +48,8 @@ The OGC API still gave the 0.
 
 ## Alternatives
 
+- **"Not given in RINF" for every range**: useful, but each one offered costs a count of its own at every
+  change of the selection. It can follow when somebody asks for it.
 - **One property with `tts:select`**: the OGC API then loses the property. Tried.
 - **Two properties with the same `tts:key`**: TripleTrail refuses the shapes. Tried.
 - **Deleting the zeros from the local copy**: details and exports would no longer show what was published.
