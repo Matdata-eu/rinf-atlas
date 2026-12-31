@@ -148,6 +148,9 @@ export function leftOutNote(s: AppState): string | null {
   if (known && !(s.graphs.length ? s.graphs : known).some((g) => known.includes(g))) return null;
   return `“${QUALITY_NAMES.ok}” can include elements with issues: some datasets ${known ? 'have' : 'may have'} more results than their report keeps.`;
 }
+/** Ends with the sentence that the numbers leave out elements without a position: TripleTrail lists the values
+ *  of the others (rinf-atlas#452). */
+export const NOT_LISTED = 'A value that only such elements have is not listed';
 export const isQualityKey = (key: string | null) => key?.split('/').pop() === 'quality';
 
 export const fmt = new Intl.NumberFormat('en');

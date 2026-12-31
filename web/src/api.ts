@@ -279,8 +279,14 @@ export interface FacetsResponse {
   by_class: Record<string, number>;
   /** Per class, how many of by_class have no geometry (classes without any are left out). */
   unlocated_by_class: Record<string, number>;
+  /** What the values of `quality` can leave out. */
+  absent?: Absent;
   facets: Record<string, FacetResult>;
 }
+
+/** Data quality results that no element with a position has, so that TripleTrail's values leave them out:
+ *  the classes of which elements without a position can have them (rinf-atlas#452). */
+export interface Absent { classes: string[]; values: string[] }
 
 /** The validity period of an element; null: RINF gives no such date. */
 export interface Period { from: string | null; until: string | null }
@@ -313,6 +319,11 @@ interface ThemeBase {
   unlocated: number;
   /** How many of those have a value; undefined: not counted yet, null: the count failed. */
   leftOut?: number | null;
+  /** Coloured by data quality: the values that TripleTrail's leave out, to be counted. */
+  absent?: Absent;
+  /** Those that some element has, with their number (null: still counted, or the count failed). They are
+   *  not on the map. undefined: not known yet. */
+  added?: { value: string; label: string; count: number | null }[];
 }
 export interface ThemeValue { value: string; label: string; count: number; slot: number | null }
 export interface TermsTheme extends ThemeBase {
@@ -666,6 +677,7 @@ export const api = {
   search: (st: QueryState, limit: number, offset: number, signal?: AbortSignal) => tt.search(st, limit, offset, signal),
   /** Legend of the map coloured by facet `key` (palette slots or classes, counts for the state). */
   theme: (st: QueryState, key: string, signal?: AbortSignal) => tt.theme(st, key, signal),
+  countAbsent: (st: QueryState, a: Absent) => tt.countAbsent(st, a),
   countThemeNoData: (st: QueryState, t: Theme, signal?: AbortSignal) => tt.countThemeNoData(st, t, signal),
   extent: (st: QueryState, signal?: AbortSignal) => tt.extent(st, signal),
   feature: (env: string, iri: string, signal?: AbortSignal) => request<Feature>(`/feature?${qs({ env, iri })}`, { signal }),

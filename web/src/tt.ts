@@ -16,7 +16,7 @@
 //                      to (sections of line from tracks)
 //   data quality       prop.{collection}=quality per collection (tile property `quality`)
 import type {
-  FacetMeta, FacetResult, FacetsResponse, FilterValue, Meta, QueryState, RangeBin, SearchResponse, TermCount, TermValue, Theme,
+  Absent, FacetMeta, FacetResult, FacetsResponse, FilterValue, Meta, QueryState, RangeBin, SearchResponse, TermCount, TermValue, Theme,
 } from './api';
 import { isFilterEmpty, qualityName } from './state';
 
@@ -177,8 +177,57 @@ export async function facets(st: QueryState, signal?: AbortSignal): Promise<Face
     by[c.collection] = c.features + c.unlocated;
     if (c.unlocated) unl[c.collection] = c.unlocated;
   }
-  return { total: r.features + r.unlocated, by_class: by, unlocated_by_class: unl, facets: out };
+  return { total: r.features + r.unlocated, by_class: by, unlocated_by_class: unl, facets: out, absent: absentQuality(st, r) };
 }
+
+// ---------- data quality of elements without a position (#452) ----------
+/** The results of the check, in the order in which those that TripleTrail leaves out are listed. */
+const QA_VALUES = ['violation', 'warning', 'info', 'unchecked', 'ok'];
+/** `env|class` of the classes seen with an element without a position. A filter on data quality can hide
+ *  them all, and its own values must still be offered. */
+const seenUnlocated = new Set<string>();
+
+function absentQuality(st: QueryState, r: TTFacets): Absent | undefined {
+  for (const c of r.collections) if (c.unlocated) seenUnlocated.add(`${st.env}|${c.collection}`);
+  // In a part of the map there are only elements with a position.
+  const m = metas.get(st.env);
+  if (!m?.quality?.enabled || st.bbox || failure(r, QA_KEY)) return undefined;
+  const own = !isFilterEmpty(st.filters[QA_KEY]);
+  const classes = r.collections.filter((c) => c.unlocated || (own && seenUnlocated.has(`${st.env}|${c.collection}`))).map((c) => c.collection);
+  const listed = new Set(find(r, QA_KEY)?.values?.map((v) => v.value));
+  // What no dataset has needs no request: mostly "Info", and "Not checked" when every dataset was checked.
+  const { violations, warnings, infos, validated } = m.quality;
+  const some: Record<string, number> = { violation: violations, warning: warnings, info: infos, unchecked: m.datasets.total - validated };
+  const values = QA_VALUES.filter((v) => !listed.has(v) && some[v] !== 0);
+  return classes.length && values.length ? { classes, values } : undefined;
+}
+
+export type AbsentCounts = { value: string; count: number | null }[];
+/** The filter and the legend ask for the same numbers at the same time. */
+let lastAbsent: { key: string; meta: Meta | undefined; counts: Promise<AbsentCounts> } | null = null;
+
+/** How many elements have each of these values, whatever the filter on data quality itself (null: the count
+ *  failed). No element with a position has them, so only the other classes are asked. */
+export function countAbsent(st: QueryState, a: Absent): Promise<AbsentCounts> {
+  const { [QA_KEY]: _own, ...filters } = st.filters;
+  const q: QueryState = { ...st, classes: a.classes, filters };
+  const key = `${st.env}?${params(q)}#${a.values}`;
+  const meta = metas.get(st.env);
+  if (lastAbsent?.key === key && lastAbsent.meta === meta) return lastAbsent.counts;
+  const counts = Promise.all(a.values.map(async (value) => {
+    try {
+      return { value, count: await countWith(q, { [QA_KEY]: value }) };
+    } catch (e) {
+      if (lastAbsent?.counts === counts) lastAbsent = null; // asked again next time
+      console.error(e);
+      return { value, count: null };
+    }
+  }));
+  lastAbsent = { key, meta, counts };
+  return counts;
+}
+/** A value as the filters have it. */
+export const qualityTerm = (v: string): string => QA_IN[v] ?? v;
 
 // ---------- search, extent ----------
 /** RINF's labels end with the validity period (" (from 2027-01-01)"). Left out, as it is a property of
@@ -324,7 +373,7 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
   const total = r.features + r.unlocated;
   const base = {
     key, label: fm?.label ?? f?.title ?? key, unit: fm?.unit ?? f?.unit ?? null, classes: cls ? [cls] : [], rollup,
-    rollupDiffer: 'mixed' as const, total, unlocated: r.unlocated,
+    rollupDiffer: 'mixed' as const, total, unlocated: r.unlocated, ...(key === QA_KEY ? { absent: absentQuality(q, r) } : {}),
   };
   // The elements without a value, as `missing` counts them: those with a position, and as if there
   // were no filter on this property. Else `countThemeNoData` asks for all of them.
@@ -375,7 +424,8 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
   const nodata = f?.missing?.count ?? Math.max(0, r.features - counted);
   // TripleTrail counts a feature with several values (`__mixed__` on the map) under each of them,
   // and gives no count of those features: the legend lists "Mixed" without one.
-  const several = !f?.more && counted > r.features - nodata;
+  // An element has one data quality, and a filter on it can hide those that are counted.
+  const several = !qa && !f?.more && counted > r.features - nodata;
   return {
     ...base, kind, values: vals, more: !!f?.more,
     other: vals.filter((v) => v.slot == null).reduce((n, v) => n + v.count, 0), mixed: 0,
