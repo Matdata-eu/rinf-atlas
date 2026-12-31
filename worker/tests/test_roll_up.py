@@ -1,5 +1,6 @@
 """Which value of its tracks a section of line is coloured by (atlas:rollUp, rinf-atlas#449)."""
 import re
+import shutil
 import struct
 
 import httpx
@@ -66,6 +67,23 @@ def _value(b: bytes):
             6: lambda: (v >> 1) ^ -(v & 1)}.get(n, lambda: v)()
 
 
+def _install(server, st, tmp_path, data, shapes=None):  # noqa: F811
+    tt = TripleTrail(server, "prod")
+    tt.update("DROP ALL")
+    tt.update(data)
+    st.set_dataset("prod", G1, kind="provider", status="loaded", fingerprint="1")
+    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
+    if shapes:
+        ing.shapes_dir = lambda: shapes
+    assert ing.install_shapes(Env(), force=True)
+
+
+def _found(server, collection, **q):  # noqa: F811
+    r = httpx.get(f"{server}/prod/tiles/features", params={"collection": collection, **q})
+    assert r.status_code == 200, r.text
+    return sorted(f["iri"].rsplit("/", 1)[-1] for f in r.json()["features"])
+
+
 def _colours(server, key):  # noqa: F811
     """The value that each section has on the map."""
     x, y = 264, 174  # zoom 9
@@ -86,22 +104,14 @@ def _colours(server, key):  # noqa: F811
 
 @needs_tt
 def test_a_section_takes_the_lowest_known_radius_and_the_highest_speed(server, st, tmp_path):  # noqa: F811
-    tt = TripleTrail(server, "prod")
-    tt.update("DROP ALL")
-    tt.update(_data())
-    st.set_dataset("prod", G1, kind="provider", status="loaded", fingerprint="1")
-    ing = ingest.Ingest(Cfg(tmp_dir=tmp_path), st, client_for=lambda env: TripleTrail(server, env.key))
-    assert ing.install_shapes(Env(), force=True)
+    _install(server, st, tmp_path, _data())
     assert _colours(server, RADIUS) == {"both": 250, "unknown": 800, "nothing": None}
     assert _colours(server, WIRE) == {"both": 4.9, "unknown": None, "nothing": None}
     assert _colours(server, SPEED) == {"both": 160, "unknown": None, "nothing": None}
 
     # The filter without its class, which the sections take too, agrees with the colour.
-    def found(**q):
-        r = httpx.get(f"{server}/prod/tiles/features", params={"collection": "section-of-line", **q}).json()
-        return sorted(f["iri"].rsplit("/", 1)[-1] for f in r["features"])
-    assert found(**{f"{RADIUS}.max": 300}) == ["both"]
-    assert found(**{f"{RADIUS}.min": 300}) == ["unknown"]
+    assert _found(server, "section-of-line", **{f"{RADIUS}.max": 300}) == ["both"]
+    assert _found(server, "section-of-line", **{f"{RADIUS}.min": 300}) == ["unknown"]
     # The section has the colour classes of the track, for the legend.
     r = httpx.get(f"{server}/prod/tiles/facets", params={"collection": ["section-of-line", "running-track"]}).json()
     [sections, tracks] = [next(f for f in c["facets"] if f["key"] == RADIUS) for c in sorted(r["collections"], key=lambda c: c["collection"], reverse=True)]
@@ -109,10 +119,49 @@ def test_a_section_takes_the_lowest_known_radius_and_the_highest_speed(server, s
     assert (sections["title"], sections["unit"]) == (tracks["title"], tracks["unit"])
 
 
+TRACKS = {"zero": "era:minimumHorizontalRadius 0", "tight": "era:minimumHorizontalRadius 100",
+          "wide": "era:minimumHorizontalRadius 800", "none": "era:trackId \"4\""}
+
+
+@needs_tt
+@pytest.mark.parametrize("cls, key", [("RunningTrack", "running-track"), ("Track", "track"), ("Siding", "siding")])
+def test_a_radius_of_0_is_no_value_on_the_map(server, st, tmp_path, cls, key):  # noqa: F811
+    """rinf-atlas#455, planning/decisions/0012"""
+    _install(server, st, tmp_path, "PREFIX era: <http://data.europa.eu/949/> PREFIX gsp: <http://www.opengis.net/ont/geosparql#> "
+             f"INSERT DATA {{ GRAPH <{G1}> {{ " + " ".join(f"<http://ex/{n}> a era:{cls} ; {WGS} ; {v} ." for n, v in TRACKS.items()) + " } }")
+    assert _found(server, key, **{f"{RADIUS}.max": 150}) == ["tight"]
+    assert _found(server, key, **{f"{RADIUS}.missing": "true"}) == ["none", "zero"]
+    [c] = httpx.get(f"{server}/prod/tiles/facets", params={"collection": key, "missing": "true"}).json()["collections"]
+    [f] = [f for f in c["facets"] if f["key"] == RADIUS]
+    assert (f["missing"]["count"], f["withValue"], f["min"], f["classes"][0]["count"], len(f["classes"])) == (2, 2, 100, 1, 8)
+
+    # The OGC API has what is published, and what the app's links ask it for.
+    def items(**q):
+        r = httpx.get(f"{server}/prod/ogc/collections/{key}/items", params=q, headers={"Accept": "application/geo+json"})
+        assert r.status_code == 200, r.text
+        return {f["id"].rsplit("/", 1)[-1].rsplit("%2F", 1)[-1]: f["properties"].get(RADIUS) for f in r.json()["features"]}
+    assert items() == {"zero": 0, "tight": 100, "wide": 800, "none": None}
+    assert set(items(filter=f"{RADIUS} <= 150 AND {RADIUS} <> 0")) == {"tight"}
+    assert set(items(filter=f"({RADIUS} IS NULL OR {RADIUS} = 0)")) == {"none", "zero"}
+
+
+@needs_tt
+def test_a_section_keeps_a_colour_when_only_the_unknown_value_is_said(server, st, tmp_path):  # noqa: F811
+    shapes = tmp_path / "shapes"
+    shutil.copytree(REPO / "shapes", shapes)
+    for name in ("running-track.ttl", "track.ttl"):
+        f = shapes / name
+        f.write_text(f.read_text().replace('atlas:rollUp "lowest" ;', ""))
+    _install(server, st, tmp_path, _data(), shapes)
+    assert _colours(server, RADIUS) == {"both": 800, "unknown": 800, "nothing": None}
+
+
 def test_the_shapes_that_ship():
     s = load_shapes(REPO / "shapes")
     rolled = {(f["class"], f["key"]) for f in defs(s)["facets"] if f.get("roll_up") == "lowest"}
     assert rolled == {(c, k) for c in ("running-track", "track") for k in (RADIUS, WIRE)}
+    unknown = {(f["class"], f["key"]) for f in defs(s)["facets"] if f.get("unknown_values") == [0]}
+    assert unknown == {(c, RADIUS) for c in ("running-track", "track", "siding")}
     # The app colours a section by its tracks only where it has no facet of its own.
     assert not {RADIUS, WIRE} & {f.key for c in s.classes if c.key == "section-of-line" for f in c.facets}
     g = ox.Store()
@@ -142,7 +191,9 @@ LOWEST = 'atlas:kind "range" ; atlas:rollUp "lowest"'
     (LOWEST, "track", 'atlas:kind "range"', "same section of line"),
     (LOWEST, "track", LOWEST + " ; atlas:unknownValue 0", "same section of line"),
     (LOWEST, "siding", LOWEST, "parts of a section of line"),
-    (LOWEST + ' ; atlas:unknownValue "none"', "track", LOWEST, "must be a number"),
+    (LOWEST + ' ; atlas:unknownValue "none"', "track", LOWEST, "needs a range facet and numbers"),
+    (LOWEST.replace('atlas:kind "range"', 'atlas:kind "terms"').split(" ; ")[0] + " ; atlas:unknownValue 0", "track", LOWEST, "needs a range facet and numbers"),
+    ('atlas:kind "range" ; atlas:unknownValue 0', "track", 'atlas:kind "range" ; atlas:unknownValue 0', None),
 ])
 def test_what_the_shapes_can_say(tmp_path, a, key, b, error):
     (tmp_path / "x.ttl").write_text(SHAPES % (a, key, b))

@@ -40,6 +40,8 @@ export interface FacetMeta {
   color_by?: number | null;
   /** A section of line takes the lowest value of its tracks; without it, the highest (atlas:rollUp). */
   roll_up?: 'lowest';
+  /** Numbers that say nothing (atlas:unknownValue, a radius of 0): these elements count as without a value. */
+  unknown_values?: number[];
   /** UI only: shown among the open view's parameters (open: unfolded at first). */
   view?: boolean;
   open?: boolean;

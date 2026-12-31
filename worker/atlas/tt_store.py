@@ -33,7 +33,7 @@ SH_TARGET_CLASS = "http://www.w3.org/ns/shacl#targetClass"
 TTS = "http://w3id.org/tripletrail/shapes#"
 # Part of the installed set's digest: raise it when `atlas_pack` makes something else of the same
 # shapes, so that a running instance installs them again.
-PACK_VERSION = 4
+PACK_VERSION = 5
 
 
 class TripleTrail:
@@ -249,6 +249,38 @@ def own_geometry_first(turtle: str, classes: dict[str, ClassShape]) -> str:
     return st.dump(format=ox.RdfFormat.TURTLE, from_graph=ox.DefaultGraph()).decode()
 
 
+def known_values(turtle: str, classes: dict[str, ClassShape]) -> str:
+    """Take the `atlas:unknownValue`s of a facet from the map (planning/decisions/0012): the property gets a
+    copy that computes the other values, for the map only, and is itself hidden there. The OGC API keeps the
+    property as published, under the same name."""
+    st = ox.Store()
+    st.load(turtle.encode(), format=ox.RdfFormat.TURTLE)
+    r = _Reader(st)
+    key, path, prop = ox.NamedNode(TTS + "key"), ox.NamedNode(SH + "path"), ox.NamedNode(SH + "property")
+    reader = ox.NamedNode(TTS + "Reader-Map")
+    changed = False
+    for q in list(st.quads_for_pattern(None, key, None)):
+        c = classes.get(q.object.value)
+        facets = {f.key: f for f in c.facets if f.unknown_values} if c else {}
+        for p in r.objs(q.subject, prop.value) if facets else []:
+            f = facets.get(r.lit(p, key.value))
+            if f is None:
+                continue
+            known = ox.BlankNode()
+            for x in list(st.quads_for_pattern(p, None, None)):
+                if x.predicate != path:
+                    st.add(ox.Quad(known, x.predicate, x.object))
+            select = f"$this {f.path} ?value" + "".join(f" FILTER(?value != {v})" for v in f.unknown_values)
+            st.add(ox.Quad(known, path, ox.NamedNode(f"urn:atlas:known:{f.key}")))
+            st.add(ox.Quad(known, ox.NamedNode(TTS + "onlyFor"), reader))
+            st.add(ox.Quad(known, ox.NamedNode(TTS + "select"), ox.Literal(select)))
+            st.add(ox.Quad(q.subject, prop, known))
+            st.remove(ox.Quad(p, key, ox.Literal(f.key)))
+            st.add(ox.Quad(p, ox.NamedNode(TTS + "hiddenFrom"), reader))
+            changed = True
+    return st.dump(format=ox.RdfFormat.TURTLE, from_graph=ox.DefaultGraph()).decode() if changed else turtle
+
+
 def atlas_pack(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None = None,
                targets: dict[str, tuple[str, str, str]] | None = None) -> dict[str, str]:
     """The facet shapes in TripleTrail's terms: `tripletrail shapes import-atlas`, plus the set file.
@@ -270,7 +302,7 @@ def atlas_pack(shapes_dir: Path, tripletrail_bin: str, describe_dir: Path | None
             if line.startswith("left out"):
                 log.info("tripletrail import-atlas %s", line)
         classes = {c.key: c for c in load_shapes(shapes_dir).classes}
-        files = {f.name: own_geometry_first(f.read_text(encoding="utf-8"), classes) for f in sorted(out.glob("*.ttl"))}
+        files = {f.name: known_values(own_geometry_first(f.read_text(encoding="utf-8"), classes), classes) for f in sorted(out.glob("*.ttl"))}
     files[SET_FILE] = HIDE_GENERATED  # import-atlas's own _set.ttl hides them from the map only
     if describe:
         files.update(describe)

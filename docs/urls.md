@@ -121,6 +121,8 @@ Examples: `'50` is the text "50", and `'era:x` is the literal text "era:x".
 - Terms and boolean facets list their items. The item `__nodata__` stands for
   the elements that RINF gives no value for, next to the other items listed.
 - Range facets give `min..max`, either side may be empty (`1000..`, `..80`).
+  A property with a value that means unknown, such as a curve radius of 0, can
+  have `__nodata__` instead.
 
 ### Line profile
 

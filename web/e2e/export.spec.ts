@@ -55,6 +55,17 @@ test('a quick CSV export holds the filtered results, and only those', async ({ p
   for (const r of rows) expect(Math.max(...r[head.indexOf(SPEED)].split('; ').map(Number)), r[0]).toBeGreaterThanOrEqual(100);
 });
 
+test('a radius of 0 counts as not given, and the export has the 0', async ({ page, errors: _ }) => {
+  await openApp(page, 'c=running-track&f=running-track/minimumHorizontalRadius:__nodata__&side=results');
+  await expect.poll(() => resultCount(page)).toBeGreaterThan(0);
+  await page.locator('#export-open').click();
+  const download = page.waitForEvent('download');
+  await page.locator('dialog.export-dialog').getByRole('button', { name: 'CSV', exact: true }).click();
+  const [head, ...rows] = table(await readFile(await (await download).path(), 'utf8'));
+  const radius = rows.map((r) => [r[head.indexOf('IRI')].replace(/^.*\//, ''), r[head.indexOf('Minimum radius of horizontal curve [m]')]]);
+  expect(radius.filter(([, r]) => r !== '')).toEqual([['atlas-test-radius-0', '0']]);
+});
+
 test('the export dialog counts only the classes that have matches', async ({ page, errors: _ }) => {
   await openApp(page, 'q=Bettembourg-Voyageurs&side=results');
   await expect.poll(() => resultCount(page)).toBeGreaterThan(0);

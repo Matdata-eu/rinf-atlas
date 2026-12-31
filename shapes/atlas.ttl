@@ -83,8 +83,12 @@
 #                       (the minimum wheel diameter) keeps the highest. Range
 #                       facets of running-track and track only, and the same in
 #                       both
-#   atlas:unknownValue  number(s) that say nothing (a radius of 0): a section with
-#                       atlas:rollUp leaves them out
+#   atlas:unknownValue  range facets only: number(s) that say nothing (a radius of
+#                       0). The map, its filters and its counts take an element
+#                       with only these as one without a value; the details, the
+#                       exports and the OGC API keep them. sh:path must be one
+#                       property, and atlas:facet its name. The same in
+#                       running-track and track, as a section leaves them out too
 #
 # Vehicle compatibility rules (shapes/compatibility.ttl): a sh:NodeShape with
 #   atlas:compatibility true   marks the rule shape (at most one; no atlas:key)
