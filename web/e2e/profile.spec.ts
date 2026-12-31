@@ -1,6 +1,7 @@
 // RINF Atlas 2.0: the line profile, read from TripleTrail over SPARQL.
+import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, table, test } from './fixtures';
 
 async function openApp(page: Page, hash = '') {
   const results = page.waitForResponse((r) => r.url().includes('/tt/prod/tiles/features') && r.ok());
@@ -129,4 +130,46 @@ test('a border point of a route shows the names of both countries', async ({ pag
   await expect(panel.locator('.profile-summary')).toContainText(`${from.label} / Grens → ${to.label}`);
   await expect(panel.locator('.op-label').first()).toHaveText(`${from.label} / Grens`);
   await expect(panel.getByLabel('From operational point')).toHaveValue(from.label);
+});
+
+test('the CSV of a line profile holds the sections of the strip, also in reverse', async ({ page, errors: _ }) => {
+  const SPEED = 'Maximum permitted speed';
+  const lines: { line: string; graph_iri: string; sections: number }[] =
+    await (await page.request.get('/api/lines?env=prod&q=Luxembourg')).json();
+  const { line, graph_iri: graph } = lines.reduce((a, b) => (b.sections > a.sections ? b : a));
+  const ask = { env: 'prod', line, graph, params: ['maximumPermittedSpeed'] };
+  const panel = page.locator('#profile');
+
+  /** Per section: its address, name, ends, kilometres, and the speeds of its own tracks. */
+  const wanted = async (reverse: boolean) => {
+    const d = await (await page.request.post('/api/profile', { data: { ...ask, reverse } })).json();
+    const name = (iri: string) => d.points.find((p: { iri: string }) => p.iri === iri).label;
+    return d.sections.map((s: any) => {
+      const speeds = s.tracks.flatMap((t: any) => (t.values.maximumPermittedSpeed ?? []).map((v: any) => v.value));
+      return [s.iri, s.label, name(s.from), name(s.to), s.start_km, s.end_km, s.length_km, s.tracks.length,
+        ...(speeds.length ? [Math.min(...speeds), Math.max(...speeds)] : ['', ''])].map(String);
+    });
+  };
+  const downloaded = async () => {
+    const download = page.waitForEvent('download');
+    await panel.getByRole('button', { name: 'Download the strip as CSV' }).click();
+    const [head, ...rows] = table(await readFile(await (await download).path(), 'utf8'));
+    const columns = ['Section IRI', 'Section', 'From', 'To', 'Start km', 'End km', 'Length km', 'Tracks',
+      `${SPEED} min [km/h]`, `${SPEED} max [km/h]`].map((c) => head.indexOf(c));
+    expect(columns).not.toContain(-1);
+    return rows.map((r) => columns.map((c) => r[c]));
+  };
+
+  await openApp(page, `lp=line,${encodeURIComponent(line)},${encodeURIComponent(graph)}&lpr=maximumPermittedSpeed`);
+  await expect(panel.locator('.profile-summary')).toContainText('section');
+  const there = await wanted(false);
+  expect(there.length).toBeGreaterThan(1);
+  expect(await downloaded()).toEqual(there);
+
+  const turned = page.waitForResponse((r) => r.url().endsWith('/api/profile') && r.request().postDataJSON().reverse === true && r.ok());
+  await panel.getByRole('button', { name: 'Reverse the direction' }).click();
+  await turned;
+  const back = await wanted(true);
+  expect(back.map((r: string[]) => r[0])).toEqual(there.map((r: string[]) => r[0]).reverse());
+  await expect.poll(downloaded).toEqual(back);
 });
