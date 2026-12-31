@@ -108,6 +108,7 @@ shape:siding
         atlas:kind "range" ;
         sh:datatype xsd:integer ;
         atlas:unit "M" ;
+        atlas:unknownValue 0 ;
         atlas:colorClasses (
             [ atlas:upTo 150 ]
             [ atlas:upTo 200 ]

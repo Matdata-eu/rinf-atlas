@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -53,7 +54,8 @@ class Facet:
     fields: list[dict] = field(default_factory=list)
     identifier: bool = False  # atlas:identifier: the code that identifies the element, shown first
     # atlas:rollUp "lowest": the map colours a section of line by the lowest value of its tracks (None: by
-    # the highest). atlas:unknownValue: values that say nothing (a radius of 0), which the section leaves out.
+    # the highest). atlas:unknownValue: numbers that say nothing (a radius of 0): no value for the map, its
+    # filters and its counts; the details, the exports and the OGC API keep what is published.
     roll_up: str | None = None
     unknown_values: list = field(default_factory=list)
 
@@ -542,8 +544,12 @@ def load_shapes(shapes_dir: Path) -> ShapeSet:
                     raise ShapeError(f"{key}.{fkey}: atlas:rollUp is for the parts of a section of line "
                                      f"({', '.join(SECTION_PARTS)})")
             fc.unknown_values = sorted((_term(o) for o in r.objs(prop, ATLAS + "unknownValue")), key=str)
-            if fc.roll_up and not all(type(v) in (int, float) for v in fc.unknown_values):
-                raise ShapeError(f"{key}.{fkey}: atlas:unknownValue of a range facet must be a number")
+            if fc.unknown_values:
+                if kind != "range" or not all(type(v) in (int, float) for v in fc.unknown_values):
+                    raise ShapeError(f"{key}.{fkey}: atlas:unknownValue needs a range facet and numbers")
+                # The OGC API then names the property by its path, as before by its key (tt_store.known_values).
+                if not fc.simple or re.split(r"[/#]", fc.simple)[-1] != fkey:
+                    raise ShapeError(f"{key}.{fkey}: atlas:unknownValue needs a single property with the facet's name")
             if fc.color_by is not None and kind in ("text", "record"):
                 raise ShapeError(f"{key}.{fkey}: a {kind} facet cannot be used to colour the map")
             cc = r.one(prop, ATLAS + "colorClasses")
@@ -567,11 +573,11 @@ def load_shapes(shapes_dir: Path) -> ShapeSet:
 
 
 def rolled_up(shapes: ShapeSet) -> list[tuple[ClassShape, Facet]]:
-    """The facets with atlas:rollUp, each once, with a class of the section's parts that has it. These
-    must all say the same: a section has one value."""
+    """The facets of a section's parts with atlas:rollUp or atlas:unknownValue, each once, with a class that has
+    it. The parts must all say the same: a section has one value."""
     out = []
     parts = [c for c in shapes.classes if c.key in SECTION_PARTS]
-    for key in dict.fromkeys(f.key for c in parts for f in c.facets if f.roll_up):
+    for key in dict.fromkeys(f.key for c in parts for f in c.facets if f.roll_up or f.unknown_values):
         found = [(c, f) for c in parts for f in c.facets if f.key == key]
         same = {repr((f.roll_up, f.unknown_values, f.path, f.datatype, f.unit, f.color_classes, c.geometry_from))
                 for c, f in found}
@@ -598,7 +604,6 @@ def position_rules(cs: ClassShape) -> dict:
 
 def compact_path(path: str) -> str:
     """A SPARQL property path with prefixed names, without redundant outer parentheses."""
-    import re
     out = re.sub(r"<([^>]+)>", lambda m: compact_iri(m.group(1)), path)
     while out.startswith("(") and out.endswith(")") and out.count("(") == 1:
         out = out[1:-1]

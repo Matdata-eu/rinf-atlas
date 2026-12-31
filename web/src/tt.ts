@@ -263,9 +263,11 @@ export async function extent(st: QueryState, signal?: AbortSignal): Promise<{ bb
   return { bbox: (others.length && others.length < all.length ? await box(others) : null) ?? await box(all) };
 }
 
-/** How many elements of the query state, without its own filter on `key`, RINF gives no value of it for. */
+/** How many elements of the query state, without its own filter on `key`, RINF gives no value of it for.
+ *  For the property of one class (`class/key`): of that class. */
 export async function countNoData(st: QueryState, key: string, signal?: AbortSignal): Promise<number> {
-  return countWith({ ...st, filters: { ...st.filters, [key]: [NODATA] } }, {}, signal);
+  const [cls] = splitKey(key);
+  return countWith({ ...st, classes: cls ? [cls] : st.classes, filters: { ...st.filters, [key]: [NODATA] } }, {}, signal);
 }
 
 /** Low-zoom tiles number their features; this gives the IRI back. */
@@ -471,15 +473,18 @@ export function gisUrls(st: QueryState, queryables: Set<string> | null): TTGis {
     const label = facetMeta(st.env, k)?.label ?? key;
     if (!one || (c && c !== one) || !queryables?.has(key)) { out.dropped.push(label); continue; }
     const id = cqlIdent(key);
+    // The OGC API has the published values, also those that the map takes as none.
+    const unknown = facetMeta(st.env, `${one}/${key}`)?.unknown_values ?? [];
     if (Array.isArray(f)) {
       if (!f.length) continue;
-      const none = f.includes(NODATA) ? `${id} IS NULL` : null;
+      const none = f.includes(NODATA) ? (unknown.length ? `(${[`${id} IS NULL`, ...unknown.map((v) => `${id} = ${v}`)].join(' OR ')})` : `${id} IS NULL`) : null;
       const vals = f.filter((v) => v !== NODATA).map((v) => (typeof v === 'boolean' ? String(v) : typeof v === 'number' ? String(v) : cqlString(termOut(k, v))));
       const given = !vals.length ? null : vals.length === 1 ? `${id} = ${vals[0]}` : `${id} IN (${vals.join(', ')})`;
       parts.push(none && given ? `(${given} OR ${none})` : (given ?? none)!);
     } else {
       if (f.min != null) parts.push(`${id} >= ${f.min}`);
       if (f.max != null) parts.push(`${id} <= ${f.max}`);
+      for (const v of unknown) if ((f.min == null || f.min <= v) && (f.max == null || f.max >= v)) parts.push(`${id} <> ${v}`);
     }
   }
   if (st.validity && st.validity !== 'all' && metas.get(st.env)?.validity) {

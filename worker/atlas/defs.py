@@ -24,14 +24,15 @@ def defs(shapes: ShapeSet, quality: bool = True) -> dict:
     facets, seen = [], set()
 
     def add(key, cls, label, kind, datatype=None, position=None, path=None, unit=None, color_by=None,
-            color_classes=None, fields=None, identifier=False, roll_up=None):
+            color_classes=None, fields=None, identifier=False, roll_up=None, unknown_values=None):
         if (key, cls) in seen:
             return
         seen.add((key, cls))
         facets.append({"key": key, "class": cls, "label": label, "kind": kind, "datatype": datatype,
                        "position": position, "path": path, "unit": unit, "color_by": color_by,
                        "color_classes": color_classes or None, "fields": fields or None,
-                       **({"identifier": True} if identifier else {}), **({"roll_up": roll_up} if roll_up else {})})
+                       **({"identifier": True} if identifier else {}), **({"roll_up": roll_up} if roll_up else {}),
+                       **({"unknown_values": unknown_values} if unknown_values else {})})
 
     for c in shapes.classes:
         shown = {f.path for f in c.facets if f.kind != "text"}
@@ -39,7 +40,8 @@ def defs(shapes: ShapeSet, quality: bool = True) -> dict:
             if f.kind == "text" and f.path in shown:
                 continue  # only makes that other facet searchable: not a value of its own (#283)
             add(f.key, c.key, f.label, f.kind, f.datatype, f.order, f.path, f.unit, f.color_by, f.color_classes,
-                f.fields if f.kind == "record" else None, f.identifier, f.roll_up)
+                f.fields if f.kind == "record" else None, f.identifier, f.roll_up,
+                f.unknown_values)
     for f in shapes.shared:
         add(f.key, "*", f.label, f.kind, f.datatype, f.order, f.path, f.unit, f.color_by, f.color_classes,
             f.fields if f.kind == "record" else None, f.identifier)

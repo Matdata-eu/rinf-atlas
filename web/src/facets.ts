@@ -54,7 +54,9 @@ const openClasses = new Set<string>();
 
 interface Block { root: HTMLElement; body: HTMLElement; reach: HTMLElement; filter?: HTMLInputElement; min?: HTMLInputElement; max?: HTMLInputElement;
   /** What is wrong with the range as typed, and the filter there was then: it is not applied. */
-  problem?: HTMLElement; refused?: { filter: FilterValue | undefined } }
+  problem?: HTMLElement; refused?: { filter: FilterValue | undefined };
+  /** "Not given in RINF" below a range that has unknown values. */
+  none?: { root: HTMLElement; box: HTMLInputElement; count: HTMLElement } }
 const blocks = new Map<string, Block>();
 
 const key = (v: TermValue) => String(v);
@@ -221,9 +223,12 @@ async function loadAbsent(s: AppState, a: Absent, signal: AbortSignal) {
 
 const hasNoData = (v: FilterValue | undefined) => Array.isArray(v) && v.includes(NODATA);
 
+const hasUnknown = (f: FacetMeta) => f.kind === 'range' && f.class !== '*' && !!f.unknown_values?.length;
+
 /** A request of its own per filter: with these counts, the one for all facets takes many times as long. */
 async function loadNoData(s: AppState, signal: AbortSignal) {
   const keys = new Set([...sharedFacets(s).map((f) => f.key).filter((k) => OFFERS_NODATA.has(k)),
+    ...[...openClasses].flatMap((c) => classFacets(s, c)).filter(hasUnknown).map(filterKey),
     ...Object.keys(s.filters).filter((k) => hasNoData(s.filters[k]))]);
   await Promise.all([loadGap(s, signal), ...[...keys].map(async (k) => {
     const before = noData.get(k);
@@ -457,12 +462,25 @@ function blockFor(f: FacetMeta): Block {
       const wrong = r.min != null && r.max != null && r.min > r.max;
       b!.refused = wrong ? { filter: store.get().filters[k] } : undefined;
       if (wrong) renderFacets();
+      else if (r.min == null && r.max == null && hasNoData(store.get().filters[k])) return; // no range, and none asked for
       else setFilter(k, r.min == null && r.max == null ? undefined : r);
     };
     const problem = `range-${blockId(f).replace(/\W/g, '-')}`;
     b.problem = h('p', { class: 'range-problem small', id: problem, role: 'alert', hidden: true });
     b.min = h('input', { type: 'number', inputmode: 'decimal', 'aria-label': `${f.label} minimum`, onchange: commit, 'aria-describedby': problem });
     b.max = h('input', { type: 'number', inputmode: 'decimal', 'aria-label': `${f.label} maximum`, onchange: commit, 'aria-describedby': problem });
+    if (hasUnknown(f)) {
+      const unit = f.unit ? ` ${unitLabel(f.unit)}` : '';
+      const values = f.unknown_values!.map((v) => `${fmt.format(v)}${unit}`);
+      const note = h('p', { class: 'muted small', id: `${problem}-unknown` },
+        `${values.join(' and ')} mean${values.length > 1 ? '' : 's'} unknown in RINF, and count${values.length > 1 ? '' : 's'} as not given.`);
+      // Either a range or this: ticking it empties the fields, and a number in a field unticks it.
+      const box = h('input', { type: 'checkbox', 'data-value': NODATA, 'aria-describedby': note.id,
+        onchange: () => { b!.refused = undefined; setFilter(filterKey(f), box.checked ? [NODATA] : undefined); } });
+      const count = h('span', { class: 'count' });
+      b.none = { box, count, root: h('div', { class: 'range-none' },
+        h('label', { class: 'check', title: `Elements for which RINF gives no ${f.label.toLowerCase()}` }, box, h('span', { class: 'lbl' }, NODATA_LABEL), count), note) };
+    }
   }
   blocks.set(id, b);
   return b;
@@ -565,8 +583,14 @@ function renderRange(f: FacetMeta, b: Block, r: FacetResult | undefined) {
   for (const i of [b.min!, b.max!]) i.setAttribute('aria-invalid', String(!!text));
   b.min!.placeholder = dom?.min != null ? `min ${fmt.format(dom.min)}` : 'min';
   b.max!.placeholder = dom?.max != null ? `max ${fmt.format(dom.max)}` : 'max';
+  if (b.none) {
+    b.none.box.checked = hasNoData(store.get().filters[filterKey(f)]);
+    const n = noData.get(filterKey(f));
+    b.none.count.textContent = n === undefined ? '' : fmt.format(n);
+  }
   if (!b.body.childElementCount) {
     b.body.append(h('div', { class: 'range' }, b.min!, h('span', { 'aria-hidden': 'true' }, '–'), b.max!), b.problem!);
+    if (b.none) b.body.append(b.none.root);
   }
 }
 

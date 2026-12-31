@@ -325,8 +325,8 @@ body.side-resizing { cursor: col-resize; user-select: none; }
   display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 8px;
   padding: 4px 6px; margin: 0 -6px; border-radius: 6px; cursor: pointer;
 }
-.terms .check { grid-template-columns: auto 1fr auto; }
-.term-nodata .lbl { font-style: italic; }
+.terms .check, .range-none .check { grid-template-columns: auto 1fr auto; }
+.term-nodata .lbl, .range-none .lbl { font-style: italic; }
 .check:hover { background: var(--surface-2); }
 .check.zero { color: var(--muted); }
 .check input { margin: 0; accent-color: var(--accent); }
@@ -351,6 +351,8 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .facet-filter { width: 100%; margin-bottom: 6px; }
 .range { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; }
 .range input { width: 100%; min-width: 0; }
+.range-none { margin-top: 8px; }
+.range-none p { margin: 2px 0 0; }
 
 /* ---------- buttons ---------- */
 .btn {

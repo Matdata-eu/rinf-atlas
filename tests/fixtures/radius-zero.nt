@@ -1,0 +1,7 @@
+<http://data.europa.eu/949/functionalInfrastructure/tracks/atlas-test-radius-0> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/RunningTrack> .
+<http://data.europa.eu/949/functionalInfrastructure/tracks/atlas-test-radius-0> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://data.europa.eu/949/InfrastructureElement> .
+<http://data.europa.eu/949/functionalInfrastructure/tracks/atlas-test-radius-0> <http://www.w3.org/2000/01/rdf-schema#label> "Atlas radius 0" .
+<http://data.europa.eu/949/functionalInfrastructure/tracks/atlas-test-radius-0> <http://data.europa.eu/949/trackId> "Atlas radius 0" .
+<http://data.europa.eu/949/functionalInfrastructure/tracks/atlas-test-radius-0> <http://data.europa.eu/949/minimumHorizontalRadius> "0"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://data.europa.eu/949/functionalInfrastructure/tracks/atlas-test-radius-0> <http://www.opengis.net/ont/geosparql#hasGeometry> <http://data.europa.eu/949/functionalInfrastructure/tracks/atlas-test-radius-0/geometry> .
+<http://data.europa.eu/949/functionalInfrastructure/tracks/atlas-test-radius-0/geometry> <http://www.opengis.net/ont/geosparql#asWKT> "LINESTRING (5.95 50.05, 5.96 50.06)"^^<http://www.opengis.net/ont/geosparql#wktLiteral> .

@@ -96,13 +96,14 @@ def quality_facet(classes: list[str]) -> str:
 def roll_up_facets(shapes: ShapeSet) -> str:
     """Turtle that gives the section of line the lowest value of its tracks for each facet with
     `atlas:rollUp "lowest"`, without its `atlas:unknownValue`s (planning/decisions/0011). TripleTrail rolls
-    up the highest value, and only for a facet that the section lacks: this one takes its place."""
+    up the highest value, and only for a facet that the section lacks: this one takes its place. A facet
+    with only `atlas:unknownValue` needs it too, with the highest: TripleTrail rolls up no computed facet."""
     if not any(c.key == SECTION_CLASS for c in shapes.classes):
         return ""
     out = []
     for cls, f in rolled_up(shapes):
         known = "".join(f" FILTER(?v != {v})" for v in f.unknown_values)
-        select = (f"{{ SELECT $this (MIN(?v) AS ?value) {{ ?part {'|'.join(cls.geometry_from)} $this . "
+        select = (f"{{ SELECT $this ({'MIN' if f.roll_up else 'MAX'}(?v) AS ?value) {{ ?part {'|'.join(cls.geometry_from)} $this . "
                   f"?part {f.path} ?v{known} }} GROUP BY $this }}")
         lines = [f"sh:path <urn:atlas:roll-up:{f.key}>", f"tts:key {_text(f.key)}", f"sh:name {_text(f.label)}",
                  f"sh:order {f.order}", "tts:facet tts:Facet-Range", "tts:onlyFor tts:Reader-Map"]

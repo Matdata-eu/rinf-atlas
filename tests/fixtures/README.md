@@ -46,3 +46,6 @@ infrastructure element classes, 38 triples), version 3.3.4, graph
 `http://data.europa.eu/949/graph/ontology` on the mirror. Used by the worker's
 export tests to generate the Full RINF export profile from `era-shacl.nt.gz`.
 Same source and licence (EUPL-1.2) as the shapes above.
+
+`radius-zero.nt`: a made-up running track with a minimum curve radius of 0, which means that
+the radius is unknown, to show that the map takes it as a track without one.
