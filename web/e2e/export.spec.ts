@@ -2,7 +2,7 @@
 // are jobs the worker runs (tests/smoke.sh runs one through to the download).
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, table, test } from './fixtures';
 
 async function openApp(page: Page, hash = '') {
   const results = page.waitForResponse((r) => r.url().includes('/tt/prod/tiles/features') && r.ok());
@@ -12,17 +12,6 @@ async function openApp(page: Page, hash = '') {
 }
 
 const resultCount = async (page: Page) => Number((await page.locator('#result-count').textContent())?.replace(/\D/g, '') || 0);
-
-/** The cells of a CSV file: quoted ones can hold a comma, a doubled quote or a line break. */
-function table(csv: string): string[][] {
-  const rows: string[][] = [[]];
-  for (const [, quoted, plain, end] of csv.replace(/^\uFEFF/, '').trim().matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/g)) {
-    rows[rows.length - 1].push(quoted?.replaceAll('""', '"') ?? plain);
-    if (!end) break;
-    if (end !== ',') rows.push([]);
-  }
-  return rows;
-}
 
 test('quick CSV export downloads the current results', async ({ page, errors: _ }) => {
   await openApp(page, 'c=tunnel&side=results');

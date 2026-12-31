@@ -43,3 +43,14 @@ export const resultCount = async (page: Page) => Number((await page.locator('#re
 
 /** The class's checkbox in the side panel. */
 export const classBox = (page: Page, cls: string) => page.locator(`#class-list input[data-class="${cls}"]`);
+
+/** The cells of a CSV file: quoted ones can hold a comma, a doubled quote or a line break. */
+export function table(csv: string): string[][] {
+  const rows: string[][] = [[]];
+  for (const [, quoted, plain, end] of csv.replace(/^\uFEFF/, '').trim().matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/g)) {
+    rows[rows.length - 1].push(quoted?.replaceAll('""', '"') ?? plain);
+    if (!end) break;
+    if (end !== ',') rows.push([]);
+  }
+  return rows;
+}
