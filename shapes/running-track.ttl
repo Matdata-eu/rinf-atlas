@@ -170,6 +170,8 @@ shape:running-track
         atlas:kind "range" ;
         sh:datatype xsd:integer ;
         atlas:unit "M" ;
+        atlas:rollUp "lowest" ;
+        atlas:unknownValue 0 ;
         atlas:colorClasses (
             [ atlas:upTo 150 ]
             [ atlas:upTo 200 ]
@@ -365,6 +367,7 @@ shape:running-track
         atlas:kind "range" ;
         sh:datatype xsd:double ;
         atlas:unit "M" ;
+        atlas:rollUp "lowest" ;
         sh:order 380 ;
     ] ;
     sh:property [  # RINF 1.1.1.2.3.1, 89996 instances in data

@@ -16,6 +16,7 @@ const open = async (page: Page, hash: string) => {
 
 for (const [property, sections] of [
   ['maximumPermittedSpeed', 'Section Of Line: the highest value of its running track parts.'],
+  ['minimumHorizontalRadius', 'Section Of Line: the lowest value of its running track parts.'],
   ['gaugingProfile', 'Section Of Line: the value its running track parts share'],
 ]) {
   test(`${property}: the legend names sections of line only when they are drawn`, async ({ page, errors: _ }) => {
@@ -44,4 +45,20 @@ test('"Show at every zoom" puts the tracks on the map', async ({ page, errors: _
   await tile;
   await expect(notes(page).filter({ hasText: 'Running track' })).toHaveText('Running track: shown at every zoom. Only from zoom 10');
   await expect(page).toHaveURL(/[&#]az=running-track/);
+});
+
+test('the tooltip says which value of its tracks a section has', async ({ page, errors: _ }) => {
+  for (const [property, end] of [['minimumHorizontalRadius', 'lowest'], ['maximumPermittedSpeed', 'highest']]) {
+    await open(page, `c=section-of-line&col=running-track/${property}`);
+    const tip = page.locator('.map-tip').filter({ hasText: `(${end} of its parts)` });
+    const box = (await page.locator('canvas.maplibregl-canvas').boundingBox())!;
+    await expect(async () => {
+      // Down the middle of the map: somewhere it crosses a section.
+      for (let i = 8; i < 32 && !await tip.count(); i++) {
+        await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * i / 40);
+        await page.waitForTimeout(60);
+      }
+      await expect(tip).toHaveCount(1, { timeout: 500 });
+    }).toPass();
+  }
 });

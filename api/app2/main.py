@@ -389,7 +389,7 @@ def meta(env: str):
                      "count": None if counts is None else counts.get(c["class"], 0)} for c in d["classes"]],
         "facets": [{"key": f["key"], "class": f["class"], "label": f["label"], "kind": f["kind"],
                     "datatype": f["datatype"], "unit": f["unit"], "position": f["position"],
-                    "color_by": f.get("color_by")}
+                    "color_by": f.get("color_by"), **({"roll_up": f["roll_up"]} if f.get("roll_up") else {})}
                    for f in d["facets"] if f["kind"] not in HIDDEN_KINDS and f["key"] != validity2.KEY],
         "views": d["views"],
         "check_results": CHECK_RESULTS,

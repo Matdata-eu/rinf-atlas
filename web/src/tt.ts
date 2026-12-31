@@ -373,7 +373,7 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
   const total = r.features + r.unlocated;
   const base = {
     key, label: fm?.label ?? f?.title ?? key, unit: fm?.unit ?? f?.unit ?? null, classes: cls ? [cls] : [], rollup,
-    rollupDiffer: 'mixed' as const, total, unlocated: r.unlocated, ...(key === QA_KEY ? { absent: absentQuality(q, r) } : {}),
+    rollupDiffer: 'mixed' as const, rollupEnd: fm?.roll_up ?? ('highest' as const), total, unlocated: r.unlocated, ...(key === QA_KEY ? { absent: absentQuality(q, r) } : {}),
   };
   // The elements without a value, as `missing` counts them: those with a position, and as if there
   // were no filter on this property. Else `countThemeNoData` asks for all of them.

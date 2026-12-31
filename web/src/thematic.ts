@@ -193,7 +193,7 @@ export function describeValue(props: Record<string, unknown>): [string, string] 
   if (t.kind === 'range') {
     const n = Number(v);
     const i = Math.min(binOf(t, n), t.bins.length - 1);
-    const rolled = t.rollup.includes(String(props.class)) ? ' (highest of its parts)' : '';
+    const rolled = t.rollup.includes(String(props.class)) ? ` (${t.rollupEnd ?? 'highest'} of its parts)` : '';
     const name = t.upper && t.bins[i]?.label ? ` (${t.bins[i].label})` : '';
     return [binColors(t.bins.length)[i] ?? neutral().other, `${t.label}: ${numFmt.format(n)}${unitOf(t)}${name}${rolled}`];
   }
@@ -373,7 +373,7 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
     const r = rollup.map(classLabel).join(', ');
     const o = own.join(', ').toLowerCase();
     out.push(h('p', { class: 'lg-note' }, t.kind === 'range'
-      ? `${r}: the highest value of its ${o} parts.`
+      ? `${r}: the ${t.rollupEnd ?? 'highest'} value of its ${o} parts.`
       : t.rollupDiffer === 'least'
         ? `${r}: the value its ${o} parts share; the first of their values when they differ.`
         : `${r}: the value its ${o} parts share; “Mixed” when they differ, or when one of them has several values.`));

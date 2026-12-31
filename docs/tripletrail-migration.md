@@ -250,7 +250,8 @@ one of two forms:
    of line are coloured by their tracks' values, as in 1.x, through TripleTrail's
    `tts:rollsUpTo` (which `import-atlas` writes for running tracks and tracks): the tiles ask for
    `color.section-of-line={key}` too, and the legend names the sections. A range facet gives the
-   highest value of the tracks, and a terms facet "mixed" when they differ or when one of them has
+   highest value of the tracks (the lowest for a facet with `atlas:rollUp "lowest"`, which the worker
+   installs as a computed facet of the sections), and a terms facet "mixed" when they differ or when one of them has
    several values, as 1.x. The legend counts the tracks only.
 
    Tests: CI's `End-to-end 2.0` job starts `tripletrail`, `api` and `web` from
