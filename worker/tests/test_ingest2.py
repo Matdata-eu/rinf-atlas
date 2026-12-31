@@ -566,7 +566,7 @@ def test_a_skipped_dataset_has_no_elements(server, st, tmp_path, monkeypatch):
     ing = ingest.Ingest(cfg, st, client_for=lambda env: TripleTrail(server, env.key))
     assert ing.sync(Env(quality=q))["validated"] == 2
     smaller = Env(quality=replace(q, max_triples=2))
-    assert quality2.validate_pending(cfg, st, prod, smaller, force=True) == 2
+    assert quality2.validate_pending(cfg, st, prod, smaller) == 1
     assert [st.datasets("prod")[g]["qa_status"] for g in (G1, G2)] == ["violations", "skipped"]
     assert not quality2.elements_path(cfg.report_dir, "prod", G2).exists()
     assert _count(server, quality2.COMBINED) == 2 * 2 + len(quality2.LABELS)
