@@ -7,13 +7,13 @@
 // filtering never repaints a value. Hiding legend entries and highlighting one are pure
 // style changes: no tile is fetched again.
 import type { ExpressionSpecification } from 'maplibre-gl';
-import { api, isAbort, MIXED, type FacetMeta, type RangeBin, type RangeTheme, type TermsTheme, type Theme } from './api';
-import { changed, debounce, fmt, h, isQualityKey, leftOutNote, qualityName, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
+import { api, isAbort, MIXED, type FacetMeta, type RangeBin, type RangeTheme, type TermsTheme, type Absent, type Theme } from './api';
+import { changed, debounce, fmt, h, isFilterEmpty, isQualityKey, leftOutNote, NOT_LISTED, qualityName, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
 import { askAgain, stopAsking } from './ask-again';
 import { checkColour, checkLabel, viewFacets } from './checks';
 import { QA_COLORS } from './map-layers';
 import { isDark, onThemeChange } from './theme';
-import { NODATA, NotComputed } from './tt';
+import { NODATA, NotComputed, qualityTerm } from './tt';
 
 type Expr = ExpressionSpecification;
 
@@ -225,6 +225,10 @@ async function load(quiet = false) {
   try {
     const t = await api.theme(queryState(s), key, ctl.signal);
     if (store.get().colorBy !== key) return;
+    // What the legend already names stays, without a number until it is counted again.
+    const before = store.get().theme;
+    const kept = before?.key === key ? before.added?.filter((v) => t.absent?.values.includes(v.value)) : undefined;
+    if (kept?.length) t.added = kept.map((v) => ({ ...v, count: null }));
     stopAsking('colours');
     loading = askingAgain = false;
     error = null;
@@ -232,6 +236,7 @@ async function load(quiet = false) {
     store.set({ theme: t });
     if (failed) onBack?.(key);
     if (t.nodata === null) void countNoData(s, t, ctl.signal);
+    if (t.absent) void countAbsent(s, t, t.absent, ctl.signal);
   } catch (e) {
     if (isAbort(e)) return;
     loading = false;
@@ -254,6 +259,15 @@ async function countNoData(s: AppState, t: Theme, signal: AbortSignal) {
     t.leftOut = null;
     console.error(e);
   }
+  if (store.get().theme === t) renderLegend();
+}
+
+/** The data quality results that only elements without a position have (rinf-atlas#452). */
+async function countAbsent(s: AppState, t: Theme, a: Absent, signal: AbortSignal) {
+  const counts = await api.countAbsent(queryState(s), a);
+  if (signal.aborted) return;
+  t.added = counts.filter((v) => v.count !== 0).map((v) => ({ ...v, label: qualityName(v.value) ?? v.value }));
+  t.absent = undefined;
   if (store.get().theme === t) renderLegend();
 }
 
@@ -302,6 +316,7 @@ function entries(t: Theme): { main: Entry[]; others: Entry[]; extra: Entry[] } {
       const e: Entry = { key: v.value, label: checkLabel(v.value) ?? v.label, color: fixed ?? (v.slot != null ? slotColor(v.slot) : n.other), count: v.count, line: 'strong', title: v.value };
       (v.slot != null || fixed ? main : others).push(e);
     }
+    for (const v of t.added ?? []) main.push({ key: v.value, label: v.label, color: fixedColour(t, v.value) ?? n.other, count: v.count, line: 'strong', title: 'No element with this result has a position in RINF, so none is on the map' });
     if (t.other > 0) main.push({ key: OTHER, label: `Other values (${others.length}${t.more ? '+' : ''})`, color: n.other, count: t.other, line: 'normal' });
     if (t.mixed > 0 || t.mixedUncounted) main.push({ key: MIXED, label: 'Mixed (several values)', color: n.mixed, count: t.mixed > 0 ? t.mixed : null, line: 'strong' });
   }
@@ -328,6 +343,26 @@ function row(e: Entry, allKeys: string[]) {
   return h('li', {}, b);
 }
 
+/** Says how many elements without a position the numbers of the values leave out. */
+function leftOutText(t: Theme, s: AppState): string | null {
+  if (t.absent) return null; // still counting which values have them
+  const added = t.added ?? [];
+  if (added.length && t.kind !== 'range') {
+    const own = s.filters[t.key];
+    const matches = (v: string) => isFilterEmpty(own) || (Array.isArray(own) && own.includes(qualityTerm(v)));
+    const unknown = t.leftOut == null || added.some((v) => v.count === null);
+    const n = unknown ? null : t.leftOut! - added.reduce((sum, v) => sum + (matches(v.value) ? v.count! : 0), 0);
+    if (t.leftOut === undefined || (n !== null && n <= 0) || !t.values.length) return null;
+    const names = t.values.map((v) => `“${v.label}”`);
+    const listed = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+    return `The number${names.length > 1 ? 's' : ''} of ${listed} leave${names.length > 1 ? '' : 's'} out ${n === null ? 'elements' : n === 1 ? '1 element' : `${fmt.format(n)} elements`} without a position in RINF.`;
+  }
+  const numbers = t.leftOut === null && t.unlocated ? 'The numbers of the values leave out elements without a position in RINF.'
+    : t.leftOut === 1 ? '1 element has a value but no position in RINF. The numbers of the values leave it out.'
+    : t.leftOut ? `${fmt.format(t.leftOut)} elements have a value but no position in RINF. The numbers of the values leave them out.` : null;
+  return numbers && t.kind !== 'range' && !isQualityKey(t.key) ? `${numbers} ${NOT_LISTED}.` : numbers;
+}
+
 function notes(t: Theme, s: AppState): HTMLElement[] {
   const out: HTMLElement[] = [];
   const own = t.classes.map(classLabel);
@@ -345,9 +380,7 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
   }
   const okNote = isQualityKey(s.colorBy) ? leftOutNote(s) : null;
   if (okNote) out.push(h('p', { class: 'lg-note' }, okNote));
-  const gone = t.leftOut === null && t.unlocated ? 'The numbers of the values leave out elements without a position in RINF.'
-    : t.leftOut === 1 ? '1 element has a value but no position in RINF. The numbers of the values leave it out.'
-    : t.leftOut ? `${fmt.format(t.leftOut)} elements have a value but no position in RINF. The numbers of the values leave them out.` : null;
+  const gone = leftOutText(t, s);
   if (gone) out.push(h('p', { class: 'lg-note muted', 'data-note': 'no-position' }, gone));
   const meta = s.meta?.classes ?? [];
   const below = t.classes.filter(drawn).map((c) => meta.find((m) => m.class === c)).filter((m) => m && m.min_zoom > s.view.zoom);

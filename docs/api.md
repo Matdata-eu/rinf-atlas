@@ -281,6 +281,10 @@ a range and `missing`; `unlocated` has the number of the others per collection. 
 where a selection has such elements, the app counts "No data" with
 `/tiles/features?{key}.missing=true`, and the legend and the filter panel say how many
 elements the numbers of the values leave out.
+A value that only such elements have is not in `values` at all, and the panel says so.
+Data quality has a fixed list of values: there the app counts each one that is missing with
+`/tiles/features?quality=…&limit=0`, only in the classes with such elements, and offers those that
+an element has.
 
 ## Views
 

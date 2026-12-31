@@ -1,9 +1,9 @@
 // Left panel: class list, facets, active filter chips.
-import { api, isAbort, type FacetMeta, type FacetResult, type FacetsResponse, type FilterValue, type RangeFilter, type TermCount, type TermValue, type Validity } from './api';
+import { api, isAbort, type Absent, type FacetMeta, type FacetResult, type FacetsResponse, type FilterValue, type RangeFilter, type TermCount, type TermValue, type Validity } from './api';
 import { datasetLabel } from './datasets';
 import { setResultClasses } from './export';
-import { changed, debounce, fmt, h, isFilterEmpty, isQualityKey, leftOutNote, preparing, PREPARING_TEXT, qualityName, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
-import { NODATA, rollupOf } from './tt';
+import { changed, debounce, fmt, h, isFilterEmpty, isQualityKey, leftOutNote, NOT_LISTED, preparing, PREPARING_TEXT, qualityName, queryState, store, toggleAllZoom, unitLabel, type AppState } from './state';
+import { NODATA, qualityTerm, rollupOf } from './tt';
 import { onColoursBack, PALETTE_ICON, setColorBy } from './thematic';
 import { CHECK_COLOURS, checkLabel, checkResult, viewFacets } from './checks';
 
@@ -12,6 +12,7 @@ const TOP_N = 10;
  *  operational points, so a filter on a manager leaves these out (#352). In a link it works on every terms facet. */
 const MANAGER = 'infrastructureManager';
 const OFFERS_NODATA = new Set([MANAGER]);
+const QUALITY = 'quality';
 const NODATA_LABEL = 'Not given in RINF';
 const classList = document.getElementById('class-list') as HTMLUListElement;
 const sharedNote = document.getElementById('facets-no-position') as HTMLParagraphElement;
@@ -34,6 +35,9 @@ let data: FacetsResponse | null = null;
 let answered = new Set<string>();
 /** Filter key -> elements of this selection without a value, for the filters that offer or have that value. */
 const noData = new Map<string, number>();
+/** The data quality results that only elements without a position have, as filter values (rinf-atlas#452):
+ *  their number, NaN when it is not known (yet). Without those that no element has. */
+let absent = new Map<string, number>();
 /** What the filter on a manager leaves out: the elements without one in the datasets of that manager. */
 let gap: { of: string; graphs: string[]; classes: [string, number][] } | null = null;
 /** facet key -> value -> label, so chips can show labels for values not in the current response. */
@@ -171,6 +175,9 @@ async function load() {
     const facets = wantedFacetKeys(s);
     data = await api.facets({ ...queryState(s), facets }, ctl.signal);
     answered = new Set(facets);
+    // What the filter already offers stays, without a number until it is counted again.
+    const may = new Set(data.absent?.values.map(qualityTerm));
+    absent = new Map([...absent.keys()].filter((v) => may.has(v)).map((v) => [v, NaN]));
     setResultClasses(data.by_class);
     for (const [k, r] of Object.entries(data.facets)) {
       if (r.kind === 'range' || r.kind === 'failed') continue;
@@ -180,6 +187,7 @@ async function load() {
     }
     render();
     void loadNoData(s, ctl.signal);
+    if (data.absent) void loadAbsent(s, data.absent, ctl.signal);
   } catch (e) {
     if (!isAbort(e)) { console.error(e); facetsEl.replaceChildren(preparing() ? h('p', { class: 'muted small' }, PREPARING_TEXT) : h('p', { class: 'error' }, `Could not load facets: ${(e as Error).message}`)); }
   } finally {
@@ -201,6 +209,14 @@ async function loadNames(s: AppState) {
   if (store.get().env !== s.env) return;
   for (const i of iris) names.set(i, labels[i] ?? null);
   render();
+}
+
+async function loadAbsent(s: AppState, a: Absent, signal: AbortSignal) {
+  const counts = await api.countAbsent(queryState(s), a);
+  if (signal.aborted) return;
+  absent = new Map(counts.filter((v) => v.count !== 0).map((v) => [qualityTerm(v.value), v.count ?? NaN]));
+  if (data?.absent === a) data.absent = undefined; // no value is waiting for its number any more
+  renderFacet(QUALITY);
 }
 
 const hasNoData = (v: FilterValue | undefined) => Array.isArray(v) && v.includes(NODATA);
@@ -467,7 +483,7 @@ function renderBlock(s: AppState, f: FacetMeta): HTMLElement {
   paint.title = painted ? 'The map is coloured by this; click for class colours' : `Colour the map by ${f.label.toLowerCase()}`;
   paint.setAttribute('aria-label', painted ? `Stop colouring the map by ${f.label}` : `Colour the map by ${f.label}`);
   const r = data?.facets[filterKey(f)];
-  const notes = notesOn(s, filterKey(f));
+  const notes = [...notesOn(s, filterKey(f)), absentNote(filterKey(f))].filter((n) => n !== null);
   if (b.reach.textContent !== notes.map((n) => n.textContent).join('')) b.reach.replaceChildren(...notes);
   if (f.kind === 'range') renderRange(f, b, r);
   else renderTerms(f, b, r);
@@ -478,7 +494,9 @@ function renderBlock(s: AppState, f: FacetMeta): HTMLElement {
 function noPositionText(s: AppState, classes: string[] | null, where: string): string {
   const of = (s.meta?.classes ?? []).filter((c) => !classes || classes.includes(c.class))
     .map((c): [string, number] => [c.label, data?.unlocated_by_class[c.class] ?? 0]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
-  return of.length ? `The numbers of the ${where} leave out elements without a position in RINF. ${listClasses(of)}.` : '';
+  if (!of.length) return '';
+  const except = !classes && where === 'filter values below' && s.meta?.quality?.enabled ? ', except in the data quality filter' : '';
+  return `The numbers of the ${where} leave out elements without a position in RINF. ${listClasses(of)}. ${NOT_LISTED}${except}.`;
 }
 /** The same element each time: the filters around it keep the focus. */
 function setNote(el: HTMLElement, text: string) {
@@ -487,6 +505,15 @@ function setNote(el: HTMLElement, text: string) {
 }
 
 const notesOn = (s: AppState, k: string) => [reachNote(s, k), gapNote(s, k), okNote(s, k)].filter((n) => n !== null);
+
+/** Says why the map has nothing for a value that is offered. */
+function absentNote(k: string): HTMLElement | null {
+  if (k !== QUALITY || !absent.size) return null;
+  const names = [...absent.keys()].map((v) => `“${nameOf(k, v) ?? v}”`);
+  const several = names.length > 1;
+  return h('p', { class: 'muted small', 'data-note': 'absent' },
+    `No element with ${several ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0]} has a position in RINF: they are in the results, not on the map.`);
+}
 
 function okNote(s: AppState, k: string): HTMLElement | null {
   const text = isQualityKey(k) ? leftOutNote(s) : null;
@@ -562,10 +589,14 @@ function renderTerms(f: FacetMeta, b: Block, r: FacetResult | undefined) {
     const by = new Map(values.map((v) => [key(v.value), v]));
     values = [true, false].map((v) => ({ value: v, label: v ? 'Yes' : 'No', count: by.get(String(v))?.count ?? 0 }));
   }
+  if (fk === QUALITY && !waiting && !failed) {
+    values = [...values, ...[...absent].map(([v, count]) => ({ value: v, label: nameOf(fk, v), count }))];
+  }
+  const pending = new Set(fk === QUALITY ? data?.absent?.values.map(qualityTerm) : []);
   // Selected values that the server no longer returns stay visible (with 0).
   for (const sv of selected) if (!values.some((v) => key(v.value) === sv)) {
     const orig = (filt as TermValue[]).find((x) => key(x) === sv)!;
-    values.unshift({ value: orig, label: nameOf(fk, orig), count: waiting || failed ? NaN : 0 });
+    values.unshift({ value: orig, label: nameOf(fk, orig), count: waiting || failed || pending.has(sv) ? NaN : 0 });
   }
   values = values.map((v) => ({ ...v, label: checkLabel(v.value) ?? v.label }));
   const needle = b.filter?.value.trim().toLowerCase() ?? '';
@@ -682,7 +713,7 @@ export function initFacets() {
   limitView.addEventListener('change', () => store.set({ limitToView: limitView.checked }));
   store.subscribe((s, prev) => {
     limitView.checked = s.limitToView;
-    if (changed(s, prev, 'env')) { data = null; noData.clear(); gap = null; answered.clear(); blocks.clear(); rows.clear(); labelCache.clear(); names.clear(); openClasses.clear(); }
+    if (changed(s, prev, 'env')) { data = null; noData.clear(); absent.clear(); gap = null; answered.clear(); blocks.clear(); rows.clear(); labelCache.clear(); names.clear(); openClasses.clear(); }
     if (changed(s, prev, 'meta')) {
       rows.clear(); // class colours, labels and facet lists may differ
       for (const [i, name] of names) if (name === null) names.delete(i); // TripleTrail may not have answered yet
