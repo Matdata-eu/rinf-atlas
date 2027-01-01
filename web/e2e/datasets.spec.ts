@@ -72,3 +72,32 @@ test('Issues on map shows only the features of the dataset with violations or wa
   expect(n).toBeGreaterThan(0);
   await expect.poll(() => resultCount(page)).toBe(n);
 });
+
+test('the elements with issues are those that the report of the dataset names', async ({ page }) => {
+  const report = await page.request.get(`/api/quality/report?${new URLSearchParams({ env: 'prod', graph: GRAPH, format: 'ttl' })}`);
+  expect(report.ok()).toBe(true);
+  // The worst result of each element: a result is a block of Turtle with one focus node and one severity.
+  const named = new Map<string, string>();
+  for (const block of (await report.text()).split(/\s\.\s*\n/)) {
+    const iri = /shacl#focusNode>\s+<([^>]+)>/.exec(block)?.[1];
+    const severity = /shacl#resultSeverity>\s+<[^>]*#(\w+)>/.exec(block)?.[1].toLowerCase();
+    if (iri && severity && named.get(iri) !== 'violation') named.set(iri, severity);
+  }
+  expect(named.size).toBeGreaterThan(0);
+
+  const classes = ((await (await page.request.get('/api/meta?env=prod')).json()).classes as { class: string; count: number }[])
+    .filter((c) => c.count > 0).map((c) => ['collection', c.class]);
+  let withIssue = 0;
+  for (const quality of ['violation', 'warning', 'ok']) {
+    for (let offset = 0, total = 1; offset < total; offset += 500) {
+      const r = await page.request.get(`/tt/prod/tiles/features?${new URLSearchParams([
+        ...classes, ['graph', GRAPH], ['quality', quality], ['limit', '500'], ['offset', String(offset)],
+      ])}`);
+      const d = await r.json() as { total: number; features: { iri: string }[] };
+      total = d.total;
+      for (const f of d.features) expect(named.get(f.iri) ?? 'ok', f.iri).toBe(quality);
+      if (quality !== 'ok') withIssue += d.features.length;
+    }
+  }
+  expect(withIssue).toBeGreaterThan(0);
+});
