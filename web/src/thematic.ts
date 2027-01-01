@@ -368,7 +368,9 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
   const own = t.classes.map(classLabel);
   // Only what is on the map: a class that isn't ticked is not drawn, whatever its parts have (#435).
   const drawn = (c: string) => !s.classes.length || s.classes.includes(c);
-  const rollup = t.rollup.filter(drawn);
+  // Only sections of line have parts. Sidings can be coloured by a requirement check of running tracks too, but
+  // then have a result of their own.
+  const rollup = t.rollup.filter((c) => c === 'section-of-line' && drawn(c));
   if (rollup.length && own.length) {
     const r = rollup.map(classLabel).join(', ');
     const o = own.join(', ').toLowerCase();

@@ -57,6 +57,26 @@ test('the legend names no class whose elements have no value (#457)', async ({ p
   await expect(legend(page)).not.toContainText('Tunnel');
 });
 
+test('coloured by a requirement check, the legend does not say that sidings have parts', async ({ page, errors: _ }) => {
+  let listed = 0;
+  await page.route('**/tt/prod/tiles/facets?*', async (route) => {
+    const r = await route.fetch();
+    const d = await r.json();
+    // as on all of PROD: sidings have a result of their own
+    const c = d.collections.find((x: { collection: string }) => x.collection === 'siding');
+    if (c) {
+      const own = { key: 'tent.all', title: 'TEN-T requirements', values: [{ value: 'https://rinf-atlas.matdata.eu/ns#NoData', count: 5 }] };
+      c.facets = [...c.facets.filter((f: { key: string }) => f.key !== 'tent.all'), own];
+      listed++;
+    }
+    await route.fulfill({ response: r, json: d });
+  });
+  await open(page, 'col=running-track/tent.all');
+  await expect(notes(page).filter({ hasText: 'drawn from zoom' })).toHaveText('Running track: drawn from zoom 10. Show at every zoom');
+  expect(listed).toBeGreaterThan(0);
+  await expect(notes(page).filter({ hasText: 'parts' })).toHaveCount(0);
+});
+
 /** Whether the tiles on the map bring the sections of line a colour. */
 const sectionsColoured = (url: string) => new URL(url).searchParams.has('color.section-of-line');
 /** Moves down the middle of the map, where it crosses a section, until the tooltip has the text. */
