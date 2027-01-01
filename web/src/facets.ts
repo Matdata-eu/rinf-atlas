@@ -227,7 +227,7 @@ async function loadCounts(s: AppState, failed: string[], signal: AbortSignal) {
       // The filters can have the values of these classes now too.
       if (failed.length && failed.every((c) => counts?.by.has(c))) { loadSoon(); return; }
     }
-    if (!missing().length || wait > 160_000) return;
+    if (!missing().length || wait > 320_000) return; // after about 10 minutes
     await new Promise((r) => { setTimeout(r, wait); });
     if (signal.aborted) return;
     ask = missing();
