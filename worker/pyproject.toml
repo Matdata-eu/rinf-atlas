@@ -6,9 +6,9 @@ requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
     "tripletrail==0.7.2",
-    "httpx==0.28.1",
-    "PyYAML==6.0.4",
-    "XlsxWriter==3.3.4",
+    "httpx==0.29.0",
+    "PyYAML==6.0.5",
+    "XlsxWriter==3.3.7",
 ]
 
 [project.scripts]
