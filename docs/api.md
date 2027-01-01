@@ -132,7 +132,21 @@ the border points that two infrastructure managers each publish count as one
 place when they have the same `era:referenceBorderPoint`, or the same EU code
 (`EU00090`) as UOPID. They are never joined by name or distance. Such a point
 has `same_as: {iri, label, period}`, the other manager's border point, and the
-kilometres go on over it. Without a route, or when start and end are the same place, the answer is `404`. Lengths are `lengthOfSectionOfLine`, else the geometry's length
+kilometres go on over it. Without a route, or when start and end are the same place, the answer is `404`.
+
+A point of a route (`from`, `to`, `via`) that is outside `validity` is replaced by the same station as it is in
+that scope: the operational point with the same `era:uopid` in the same dataset, when there is exactly one.
+DB InfraGO gives every station another address each year, so links would stop working at New Year otherwise.
+`replaced` says so, and is `[]` when nothing was replaced:
+
+```json
+"replaced": [{"iri": ".../operationalPoint/6988c6bc3a", "label": "Köln Hbf", "status": "no_longer",
+              "period": {"from": "2026-01-01", "until": "2026-12-31"},
+              "by": {"iri": ".../operationalPoint/2ca1bd0b91", "label": "Köln Hbf",
+                     "period": {"from": "2027-01-01", "until": null}}}]
+```
+
+Lengths are `lengthOfSectionOfLine`, else the geometry's length
 (`length_estimated: true`).
 
 Parameters are read from the section itself and from every track (running

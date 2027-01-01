@@ -441,6 +441,9 @@ export interface ProfileResponse {
   line: { id: string; graph_iri: string | null; provider: string | null; alternatives: { graph_iri: string; provider: string | null; sections: number }[] } | null;
   params: ProfileParam[]; length_km: number; gaps: number;
   sections: ProfileSection[]; points: ProfilePoint[]; missing: string[]; truncated: boolean;
+  /** Points of a route that are outside `validity`, and the same station in it, which the route uses instead. */
+  replaced?: { iri: string; label: string; period: Period | null; status: 'today' | 'not_yet' | 'no_longer';
+    by: { iri: string; label: string; period: Period | null } }[];
 }
 
 export interface RdfTerm { type: 'uri' | 'literal' | 'bnode'; value: string; datatype?: string; lang?: string }
