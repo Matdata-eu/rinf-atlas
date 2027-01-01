@@ -118,6 +118,11 @@ def client(tmp_path_factory):
     {_sol2("E1", "P1", "M1", 10, 1.0, 1.2)} {_sol2("E2", "M1", "Q1", 11, 1.2, 1.1)}
     {_sol2("E3", "P2", "M2", 12, 1.0, 1.2)} {_sol2("E4", "M2", "Q2", 13, 1.2, 1.1)} }}
   GRAPH <{ERA}graph/0076> {{ {_op("V2", 1.5)} <http://ex/V2> <{ERA}uopid> "DEV" . }}
+  # the same by their canonical address (#469); E3 has P's too, but is another class
+  GRAPH <{G}> {{ {"".join(f'<http://ex/{n}> <{ERA}canonicalURI> <http://ex/canonical/{c}> . ' for n, c in
+                         {"P1": "P", "P2": "P", "E3": "P", "E1": "E", "E4": "E", "R1": "R", "V1": "V", "D": "D", "A": "D",
+                          "U1": "U", "U2": "U", "U3": "U"}.items())} }}
+  GRAPH <{ERA}graph/0076> {{ <http://ex/V2> <{ERA}canonicalURI> <http://ex/canonical/V> }}
   GRAPH <urn:atlas:validity> {{ {"".join(f"<http://ex/{n}> <{ATLAS}validity> <{ATLAS}NoLongerValid> . "
                                          for n in "P1 Q1 M1 R1 U1 V1 E1 E2".split())} }}
   GRAPH <urn:atlas:quality:{G}> {{ <http://ex/S2> a <http://www.w3.org/ns/shacl#ValidationResult> }} }}""")
@@ -274,9 +279,24 @@ def test_only_what_is_valid_today_unless_asked(client):
 def test_the_validity_of_a_feature(client):
     f = client.get("/api/feature", params={"env": "prod", "iri": "http://ex/D"}).json()
     assert f["label"] == "D"
-    assert f["validity"] == {"status": "not_yet", "periods": [{"from": "2999-01-01", "until": None}]}
+    assert f["validity"] == {"status": "not_yet", "periods": [{"from": "2999-01-01", "until": None}], "successor": None}
     f = client.get("/api/feature", params={"env": "prod", "iri": "http://ex/A"}).json()
-    assert f["validity"] == {"status": "today", "periods": []}
+    assert f["validity"] == {"status": "today", "periods": [], "successor": None}
+
+
+def test_the_element_of_today_for_one_that_ended(client, monkeypatch):
+    """rinf-atlas#469: by era:canonicalURI in the same dataset, only when exactly one is valid today."""
+    from app2 import validity2
+
+    def successor(name):
+        return client.get("/api/feature", params={"env": "prod", "iri": f"http://ex/{name}"}).json()["validity"]["successor"]
+    assert successor("P1") == {"iri": "http://ex/P2", "label": "P2", "period": None}
+    assert successor("E1")["iri"] == "http://ex/E4"
+    # none, two, and one in another dataset only
+    assert [successor(x) for x in ("R1", "U1", "V1")] == [None] * 3
+    # valid today and not valid yet: not even asked
+    monkeypatch.setattr(validity2, "successor", lambda *_: pytest.fail("asked"))
+    assert [successor(x) for x in ("P2", "D")] == [None] * 2
 
 
 def test_no_extra_layers_configured(client):

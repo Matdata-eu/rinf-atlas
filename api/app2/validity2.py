@@ -97,8 +97,23 @@ def _date(day: str | None, stamp: str | None) -> str | None:
         return None
 
 
+def successor(env: str, iri: str) -> dict | None:
+    """{iri, label, period} of the element that is valid today for one that is no longer valid
+    (rinf-atlas#469): of the same class, with the same era:canonicalURI in the same dataset. DB InfraGO gives
+    every element another address each year. None when there is none, or more than one."""
+    canonical = "<http://data.europa.eu/949/canonicalURI>"
+    rows = m.select(env, f"""SELECT DISTINCT ?y WHERE {{ GRAPH ?g {{ <{iri}> {canonical} ?u ; a ?c . ?y {canonical} ?u ; a ?c }} }}""")
+    out = outside(env)
+    found = [y for y in (r["y"]["value"] for r in rows) if y != iri and in_scope(out, y, "today")]
+    if len(found) != 1:
+        return None
+    from .profile2 import _name, full_labels  # it imports this module
+    return {"iri": found[0], **_name(full_labels(env, set(found)).get(found[0]), found[0])}
+
+
 def of_feature(env: str, iri: str) -> dict:
-    """{status: "today" | "not_yet" | "no_longer", periods: [{from, until}]} of one element."""
+    """{status: "today" | "not_yet" | "no_longer", periods: [{from, until}], successor} of one element
+    (`successor`: for one that is no longer valid only, else None)."""
     t = "http://www.w3.org/2006/time#"
     opt = " ".join(f"OPTIONAL {{ ?v <{t}{side}>/<{t}{p}> ?{side}{i} }}"
                    for side in ("hasBeginning", "hasEnd") for i, p in enumerate(("inXSDDate", "inXSDDateTimeStamp")))
@@ -111,4 +126,5 @@ def of_feature(env: str, iri: str) -> dict:
     st = m.select(env, f"SELECT ?s WHERE {{ GRAPH <{GRAPH}> {{ <{iri}> <{PROPERTY}> ?s }} }}")
     status = SCOPE_OF.get(st[0]["s"]["value"], "today") if st else "today"
     return {"status": status, "periods": sorted((p for p in periods.values() if p["from"] or p["until"]),
-                                                key=lambda p: p["from"] or "")}
+                                                key=lambda p: p["from"] or ""),
+            "successor": successor(env, iri) if status == "no_longer" else None}

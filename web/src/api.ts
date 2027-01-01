@@ -385,7 +385,9 @@ export interface Feature {
   geometry: GeoJSON.Geometry | null;
   quality?: FeatureQuality;
   /** Its validity period(s) in RINF; a missing side is open. */
-  validity?: { status: Exclude<Validity, 'all'>; periods: Period[] };
+  validity?: { status: Exclude<Validity, 'all'>; periods: Period[];
+    /** For an element that is no longer valid: the same one as it is valid today, under another address. */
+    successor?: { iri: string; label: string; period: Period | null } | null };
   /** How the map position was found: `path` (the element's own coordinates in RINF), `from`
    *  (copied from the elements it belongs to), `line` (straight line between two elements), or null. */
   geometry_source?: GeometrySource | null;

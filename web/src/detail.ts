@@ -129,6 +129,14 @@ function kicker(): HTMLElement {
 
 const VALIDITY_WORDS = { today: '', not_yet: 'Not valid yet', no_longer: 'No longer valid' };
 
+/** Offers today's element for one that is no longer valid (rinf-atlas#469). */
+function successorLine(): HTMLElement | null {
+  const next = feature?.validity?.successor;
+  if (!next) return null;
+  const period = next.period ? ` (${periodText(next.period).replace(/^[A-Z]/, (c) => c.toLowerCase())})` : '';
+  return h('div', { class: 'successor' }, 'Valid today: ',
+    h('button', { class: 'link', type: 'button', title: next.iri, onclick: () => store.set({ selected: next.iri }) }, next.label + period));
+}
 
 function render() {
   const s = store.get();
@@ -153,6 +161,7 @@ function render() {
         h('h2', {}, title),
         feature?.validity && feature.validity.status !== 'today'
           ? h('div', { class: 'validity-badge' }, VALIDITY_WORDS[feature.validity.status]) : null,
+        successorLine(),
         h('div', { class: 'iri-line' },
           h('a', { class: 'iri', href: s.selected, target: '_blank', rel: 'noopener', title: 'Open IRI' }, s.selected),
           copyButton(s.selected, 'IRI'))),
