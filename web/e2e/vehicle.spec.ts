@@ -69,6 +69,29 @@ test('a section of line explains its colour per track', async ({ page, errors: _
   await expect(block).toContainText('1435');
 });
 
+test('the values of a track have their own unit, not that of the vehicle (#463)', async ({ page, errors: _ }) => {
+  const profile = { brakingDeceleration: 0.5, maxSpeed: 100, minimumHorizontalRadius: 100 };
+  const { features } = await (await page.request.get('/tt/prod/tiles/features?collection=section-of-line&limit=100')).json();
+  let iri = '';
+  let values: Record<string, number> = {};
+  for (const f of features as { iri: string }[]) {
+    const { tracks } = await (await page.request.post('/api/compatibility/explain', { data: { env: 'prod', profile, iri: f.iri } })).json();
+    const results: { key: string; values: { value: number }[] }[] = tracks[0]?.results ?? [];
+    values = Object.fromEntries(results.filter((r) => r.values.length).map((r) => [r.key, r.values[0].value]));
+    if (values.brakingDeceleration && values.minimumHorizontalRadius) { iri = f.iri; break; }
+  }
+  expect(iri).not.toBe('');
+  await openApp(page, `c=section-of-line&veh=${Object.entries(profile).map(([k, v]) => `${k}:${v}`).join(';')}&sel=${encodeURIComponent(iri)}`);
+  const panel = page.locator('#vehicle-panel');
+  await panel.getByText('I have read this disclaimer').click();
+  await panel.getByRole('button', { name: 'Accept and continue' }).click();
+  const block = page.locator('section.compat-detail');
+  const track = (label: string) => block.locator('.compat-track').first().locator('tr').filter({ has: page.getByRole('rowheader', { name: label }) }).getByText(/^Track: /);
+  const m = (n: number) => `Track: ${n.toLocaleString('en')} m`;
+  await expect(track('Braking distance')).toHaveText(m(values.brakingDeceleration));
+  await expect(track('Minimum horizontal curve radius')).toHaveText(m(values.minimumHorizontalRadius));
+});
+
 test('the rules list the values the infrastructure has', async ({ page }) => {
   const rules = await (await page.request.get('/api/compatibility/rules?env=prod')).json();
   const gauge = rules.rules.find((r: { key: string }) => r.key === 'wheelSetGauge');

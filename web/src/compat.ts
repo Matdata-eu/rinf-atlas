@@ -1190,9 +1190,19 @@ function checksTable(checks: CompatCheck[]): HTMLElement {
     ...cs.map((c) => checkRow(c, byKey)))));
 }
 
+/** The unit that RINF has for the track's (or section's) value: not always that of the vehicle's value, such as a
+ *  braking distance next to a deceleration. None when it is not known. */
+function trackUnit(r: CompatRule | undefined): string {
+  const of = r?.applies_to === 'track' ? rules?.track_classes ?? [] : [sectionClass()];
+  const facets = (store.get().meta?.facets ?? []).filter((f) => of.includes(f.class) && r?.facets.includes(f.key));
+  const units = new Set(facets.map((f) => f.unit ?? ''));
+  const [u] = units;
+  return units.size === 1 && u ? ` ${unitLabel(u)}` : '';
+}
+
 function checkRow(c: CompatCheck, byKey: Map<string, CompatRule>): HTMLElement {
   const r = byKey.get(c.key);
-  const unit = r?.unit ? ` ${unitLabel(r.unit)}` : '';
+  const unit = trackUnit(r);
   // a record row (e.g. raised pantographs per speed) comes labelled by the API
   const vals = c.values.map((v) => typeof v.value === 'number' ? `${fmt.format(v.value)}${unit}`
     : v.value !== null && typeof v.value === 'object' ? v.label : RETIRED.test(v.label ?? '') ? v.label : valueLabel(v.value, v.label));
