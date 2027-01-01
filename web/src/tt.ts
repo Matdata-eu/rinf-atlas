@@ -305,7 +305,11 @@ function rollupCandidates(env: string, key: string): string[] {
   return m.classes.map((x) => x.class).filter((x) => x !== c && line(x) && !owns(x));
 }
 
-/** The candidates TripleTrail does give the facet (one facets request per environment and key). */
+/** The classes whose values the sections of line take (`SECTION_PARTS` in worker/atlas/shapes.py). A section
+ *  has the value of its running tracks too when the map is coloured by the same property of sidings. */
+const SECTION_PARTS = ['running-track', 'track'];
+
+/** The candidates with a value of the facet in TripleTrail (one facets request per environment and key). */
 const rollupCache = new Map<string, Promise<string[]>>();
 export function rollupOf(env: string, key: string): Promise<string[]> {
   const cand = rollupCandidates(env, key);
@@ -315,8 +319,12 @@ export function rollupOf(env: string, key: string): Promise<string[]> {
   if (!p) {
     const k = splitKey(key)[1];
     // without the caller's abort signal: the answer is shared with the callers that follow
-    p = rawFacets({ env, classes: cand, filters: {} })
-      .then((r) => cand.filter((c) => r.collections.find((x) => x.collection === c)?.facets.some((f) => f.key === k)));
+    p = rawFacets({ env, classes: cand, filters: {} }).then((r) => {
+      if (r.collections.some((x) => x.counted === false)) rollupCache.delete(ck); // asked again next time
+      // TripleTrail can list a facet without any value, as for tunnels and bridges (#457).
+      return cand.filter((c) => r.collections.find((x) => x.collection === c)?.facets
+        .some((f) => f.key === k && (!!f.values?.length || !!f.withValue || f.min != null)));
+    });
     p.catch(() => rollupCache.delete(ck));
     rollupCache.set(ck, p);
   }
@@ -382,9 +390,11 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
   // Without an answer there are no colours: 0 for every value would read as "no data" (#350).
   if (failure(r, key)) throw new NotComputed();
   const total = r.features + r.unlocated;
+  const part = SECTION_PARTS.map((c) => facetMeta(st.env, `${c}/${splitKey(key)[1]}`)).find(Boolean);
   const base = {
     key, label: fm?.label ?? f?.title ?? key, unit: fm?.unit ?? f?.unit ?? null, classes: cls ? [cls] : [], rollup,
-    rollupDiffer: 'mixed' as const, rollupEnd: fm?.roll_up ?? ('highest' as const), total, unlocated: r.unlocated, ...(key === QA_KEY ? { absent: absentQuality(q, r) } : {}),
+    rollupDiffer: 'mixed' as const, rollupOwn: !!cls && SECTION_PARTS.includes(cls),
+    rollupEnd: part?.roll_up ?? ('highest' as const), total, unlocated: r.unlocated, ...(key === QA_KEY ? { absent: absentQuality(q, r) } : {}),
   };
   // The elements without a value, as `missing` counts them: those with a position, and as if there
   // were no filter on this property. Else `countThemeNoData` asks for all of them.
