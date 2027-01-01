@@ -111,6 +111,15 @@ def client(tmp_path_factory):
     <http://ex/N1> <{ERA}uopid> "EU00001" . <http://ex/N3> <{ERA}uopid> "EU00009" . <http://ex/N4> <{ERA}uopid> "LU00002" .
     <http://ex/N5> <{ERA}referenceBorderPoint> <http://ex/border/7> .
     {_sol2("X1", "N1", "N2", 1.5, 6.2, 6.3)} {_sol2("X2", "N3", "N4", 1, 6.4, 6.1)} {_sol2("X3", "N5", "N6", 2, 5.9, 5.8)} }}
+  # stations of two editions (#462): P and Q have a successor, R has none, U has two, V only in another dataset
+  GRAPH <{G}> {{ {_op("P1", 1.0)} {_op("P2", 1.0)} {_op("Q1", 1.1)} {_op("Q2", 1.1)} {_op("M1", 1.2)} {_op("M2", 1.2)}
+    {_op("R1", 1.3)} {_op("U1", 1.4)} {_op("U2", 1.4)} {_op("U3", 1.4)} {_op("V1", 1.5)}
+    {"".join(f'<http://ex/{n}> <{ERA}uopid> "DE{n[0]}" . ' for n in "P1 P2 Q1 Q2 M1 M2 R1 U1 U2 U3 V1".split())}
+    {_sol2("E1", "P1", "M1", 10, 1.0, 1.2)} {_sol2("E2", "M1", "Q1", 11, 1.2, 1.1)}
+    {_sol2("E3", "P2", "M2", 12, 1.0, 1.2)} {_sol2("E4", "M2", "Q2", 13, 1.2, 1.1)} }}
+  GRAPH <{ERA}graph/0076> {{ {_op("V2", 1.5)} <http://ex/V2> <{ERA}uopid> "DEV" . }}
+  GRAPH <urn:atlas:validity> {{ {"".join(f"<http://ex/{n}> <{ATLAS}validity> <{ATLAS}NoLongerValid> . "
+                                         for n in "P1 Q1 M1 R1 U1 V1 E1 E2".split())} }}
   GRAPH <urn:atlas:quality:{G}> {{ <http://ex/S2> a <http://www.w3.org/ns/shacl#ValidationResult> }} }}""")
     mp = pytest.MonkeyPatch()
     mp.setenv("ATLAS_TRIPLETRAIL_URL", base)
@@ -202,6 +211,36 @@ def test_a_route_names_the_points_that_do_not_exist(client):
     # a point that is not valid today does exist, and so do two points that nothing connects
     assert "D is not valid yet" in says("A", "D")
     assert "no connected sections" in says("A", "N4")
+
+
+def test_a_route_uses_the_same_station_in_its_scope(client):
+    """rinf-atlas#462: a station of last year's edition is replaced by this year's."""
+    def asked(a, b, **kw):
+        r = _route(client, a, b, **kw)
+        assert r.status_code == 200, r.text
+        p = r.json()
+        return [s["iri"][-2:] for s in p["sections"]], {x["iri"][-2:]: x["by"]["iri"][-2:] for x in p["replaced"]}
+    new, old = ["E3", "E4"], ["E1", "E2"]
+    assert asked("P2", "Q2") == (new, {})
+    assert asked("P1", "Q2") == (new, {"P1": "P2"})
+    assert asked("P2", "Q1") == (new, {"Q1": "Q2"})
+    assert asked("P1", "Q1", via=["http://ex/M1"]) == (new, {"P1": "P2", "M1": "M2", "Q1": "Q2"})
+    assert asked("P1", "Q1", validity="all") == (old, {})
+    assert asked("P2", "Q1", validity="no_longer") == (old, {"P2": "P1"})
+    (x,) = _route(client, "P1", "Q2").json()["replaced"]
+    assert x == {"iri": "http://ex/P1", "label": "P1", "period": None, "status": "no_longer",
+                 "by": {"iri": "http://ex/P2", "label": "P2", "period": None}}
+
+
+def test_a_route_from_a_station_without_one_successor(client):
+    """None, two, or only in another dataset: nothing is guessed, and the message says what to do."""
+    for a in ("R1", "U1", "V1"):
+        r = _route(client, a, "Q2")
+        assert (r.status_code, r.json()["detail"]) == (404, f"no route: {a} is no longer valid. "
+                                                       "Choose another operational point, or show everything.")
+    # last year's and this year's address of one station
+    r = _route(client, "P1", "P2")
+    assert (r.status_code, r.json()["detail"]) == (404, "start and end are the same operational point")
 
 
 def test_a_border_is_joined_by_its_code_only(client):

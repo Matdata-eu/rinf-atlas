@@ -132,6 +132,43 @@ test('a border point of a route shows the names of both countries', async ({ pag
   await expect(panel.getByLabel('From operational point')).toHaveValue(from.label);
 });
 
+test('a route says that it uses the same stations as they are valid today', async ({ page, errors: _ }) => {
+  const { from, to, route } = await sampleRoute(page);
+  // the addresses of last year's edition, which the sample doesn't have
+  const old = (n: number) => `http://data.europa.eu/949/operationalPoint/old${n}`;
+  const replaced = [from, to].map((by, i) => ({ iri: old(i), label: by.label, status: 'no_longer',
+    period: { from: '2026-01-01', until: '2026-12-31' }, by: { ...by, period: { from: '2027-01-01', until: null } } }));
+  let some = replaced;
+  const named: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/api/feature') && r.url().includes('old')) named.push(r.url()); });
+  await page.route('**/api/profile', (r) => r.fulfill({ json: { ...route, replaced: some } }));
+  const lp = `lp=route,${old(0)},${old(1)}`;
+  const panel = page.locator('#profile');
+  const note = panel.locator('.profile-summary[aria-live] .profile-replaced');
+  await openApp(page, lp);
+  await expect(note).toHaveText(`Uses ${from.label} and ${to.label} as they are valid today.`);
+  await expect(note).toHaveAttribute('title', new RegExp(`^${from.label}: From 2027-01-01, instead of 2026-01-01 to 2026-12-31`));
+  await expect(panel.getByLabel('From operational point')).toHaveValue(from.label);
+  await expect(panel.getByLabel('To operational point')).toHaveValue(to.label);
+  expect(decodeURIComponent(page.url())).toContain('lp=route,era:operationalPoint/old0,era:operationalPoint/old1');
+  expect(named).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(note).toBeVisible();
+  const wide = await note.evaluate((e) => e.scrollWidth - e.clientWidth);
+  expect(wide).toBeLessThanOrEqual(0);
+
+  some = [replaced[0]];
+  await page.reload();
+  await expect(note).toHaveText(`Uses ${from.label} as it is valid today.`);
+  some = [...replaced, replaced[0]];
+  await page.reload();
+  await expect(note).toHaveText('Uses 3 operational points as they are valid today.');
+  some = [];
+  await page.reload();
+  await expect(panel.locator('.profile-summary')).toContainText('km');
+  await expect(note).toHaveCount(0);
+});
+
 test('the CSV of a line profile holds the sections of the strip, also in reverse', async ({ page, errors: _ }) => {
   const SPEED = 'Maximum permitted speed';
   const lines: { line: string; graph_iri: string; sections: number }[] =

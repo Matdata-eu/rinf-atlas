@@ -497,6 +497,32 @@ def _unknown_points(env: str, d: dict, stops: list[str]) -> str | None:
             + ", ".join(f"{x} ({n})" for n, x in gone) + ". They may have been removed or renamed in RINF.")
 
 
+def same_station(env: str, d: dict, stops: list[str], scope: Validity) -> dict[str, str]:
+    """{operational point: the same station as it is in the scope} for the stops outside the scope
+    (planning/decisions/0013): the point with the same era:uopid in the same dataset, when exactly one is
+    in the scope. DB InfraGO gives every station another address each year (rinf-atlas#462)."""
+    out = validity2.outside(env)
+    gone = [x for x in dict.fromkeys(stops) if not validity2.in_scope(out, x, scope)]
+    if not gone or not _class(d, OP_CLASS):
+        return {}
+    uopid = f"<{PREFIXES['era']}uopid>"
+    found: dict[str, set[str]] = defaultdict(set)
+    for r in m.select(env, f"""SELECT DISTINCT ?x ?y WHERE {{ {_values_block('x', gone)}
+  GRAPH ?g {{ ?x {uopid} ?u . ?y {uopid} ?u ; a <{_class_iri(d, OP_CLASS)}> }} }}"""):
+        if validity2.in_scope(out, r["y"]["value"], scope):
+            found[r["x"]["value"]].add(r["y"]["value"])
+    return {x: next(iter(ys)) for x, ys in found.items() if len(ys) == 1}
+
+
+def _replaced(env: str, by: dict[str, str]) -> list[dict]:
+    """What the answer says of the points of a route that `same_station` replaced."""
+    if not by:
+        return []
+    lab, out = full_labels(env, {*by, *by.values()}), validity2.outside(env)
+    return [{"iri": x, **_name(lab.get(x), x), "status": out.get(x, "today"),
+             "by": {"iri": y, **_name(lab.get(y), y)}} for x, y in by.items()]
+
+
 @router.post("/api/profile")
 def profile(req: ProfileRequest):
     """Sections of a national line, a list of sections, or a route between operational points,
@@ -520,6 +546,7 @@ def profile(req: ProfileRequest):
 
     line_info = None
     missing: list[str] = []
+    instead: dict[str, str] = {}  # points of the route outside the scope -> the same station in it
     same_place: dict[str, str] = {}  # border points of the route -> the other country's one
     if req.line:
         rows = sections(env, d, sections_of_line(env, d, req.line, req.validity), extra)
@@ -538,7 +565,9 @@ def profile(req: ProfileRequest):
         missing = [s for s in req.sections if s not in rows]
         mode = "sections"
     elif req.from_ and req.to:
-        stops = [req.from_, *req.via, req.to]
+        asked = [req.from_, *req.via, req.to]
+        instead = same_station(env, d, asked, req.validity)
+        stops = [instead.get(x, x) for x in asked]
         steps = pf.route(route_edges(env, d, req.validity), stops, border_joins(env, req.validity))
         if not steps and (unknown := _unknown_points(env, d, stops)):  # a point without sections gives no route either
             raise HTTPException(404, unknown)
@@ -547,7 +576,7 @@ def profile(req: ProfileRequest):
             for op in stops:
                 if not validity2.in_scope(out, op, req.validity) and op in out:
                     raise HTTPException(404, f"no route: {labels(env, {op}).get(op) or m._local(op)} is "
-                                             f"{validity2.WORDS[out[op]]}")
+                                             f"{validity2.WORDS[out[op]]}. Choose another operational point, or show everything.")
             raise HTTPException(404, "no connected sections of line between these operational points. At a border, "
                                      "RINF may lack the link between the border points of the two countries")
         for s in steps:
@@ -555,7 +584,7 @@ def profile(req: ProfileRequest):
                 same_place |= {s.start: s.end, s.end: s.start}
         steps = [s for s in steps if not s.edge.key.startswith("border:")]
         if not steps:
-            raise HTTPException(404, "start and end are the same operational point" if req.from_ == req.to
+            raise HTTPException(404, "start and end are the same operational point" if stops[0] == stops[-1]
                                 else "start and end are the same border point, as two countries have it")
         rows = sections(env, d, [s.edge.key for s in steps], extra)
         mode = "route"
@@ -646,4 +675,5 @@ def profile(req: ProfileRequest):
         km += length
         point(s.end, km)
     return {"env": env, "mode": mode, "line": line_info, "params": params, "length_km": round(km, 3),
-            "gaps": gaps, "sections": sections_out, "points": points, "missing": missing, "truncated": truncated}
+            "gaps": gaps, "sections": sections_out, "points": points, "missing": missing, "truncated": truncated,
+            "replaced": _replaced(env, instead)}

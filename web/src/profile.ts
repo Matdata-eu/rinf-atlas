@@ -2,8 +2,8 @@
 // a route between two operational points, laid out along cumulative distance with one
 // row per parameter (taken from the tracks of each section). POST /api/profile.
 import {
-  api, isAbort, type CompatPoint, type FacetMeta, type LineHit, type ProfileCell, type ProfileParam, type ProfilePoint, type ProfileResponse,
-  type ProfileSection, type ProfileSpec, type SearchItem,
+  api, isAbort, type CompatPoint, type FacetMeta, type LineHit, type Period, type ProfileCell, type ProfileParam, type ProfilePoint, type ProfileResponse,
+  type ProfileSection, type ProfileSpec, type SearchItem, type Validity,
 } from './api';
 import { compatView, onCompatResult } from './compat';
 import { fitBbox, onProfileHover, resizeMap, setClickHook, setProfileData, setProfileHover, type ClickedFeature } from './map';
@@ -296,7 +296,9 @@ async function load() {
     // Opened from a link or with Back: the fields get their names from the route, or one by one when there is none.
     const at = data?.points.flatMap((p) => (p.same_as ? [p, p.same_as] : [p]));
     // A point without a name stays empty: the message names its address, which the field would cut off.
-    const end = async (iri: string) => ({ iri, label: at?.find((p) => p.iri === iri)?.label
+    // A point that the route uses another edition of keeps its own address, as the link does.
+    const end = async (iri: string) => ({ iri, label: data?.replaced?.find((p) => p.iri === iri)?.by.label
+      ?? at?.find((p) => p.iri === iri)?.label
       ?? (await api.feature(s.env, iri).catch(() => null))?.label ?? '' });
     const [from, to] = await Promise.all([end(spec.from), end(spec.to)]);
     if (store.get().profile !== spec) return; // another one was asked for in the meantime
@@ -382,6 +384,20 @@ function title(d: ProfileResponse): string {
   return `${d.sections.length} selected section${d.sections.length === 1 ? '' : 's'}`;
 }
 
+const AS_THEY_ARE: Record<Validity, string> = {
+  today: 'are valid today', not_yet: 'will be later', no_longer: 'were before', all: 'are',
+};
+/** Says that the route uses the same stations of another edition (planning/decisions/0013). */
+function replacedNote(all: NonNullable<ProfileResponse['replaced']>): HTMLElement {
+  const names = all.map((r) => r.by.label);
+  const one = all.length === 1;
+  const what = all.length > 2 ? `${all.length} operational points` : names.join(' and ');
+  const as = AS_THEY_ARE[store.get().validity];
+  const period = (p: { period: Period | null }) => (p.period ? periodText(p.period) : 'no period');
+  return h('div', { class: 'muted small profile-replaced', title: all.map((r) => `${r.by.label}: ${period(r.by)}, instead of ${period(r)}`).join('\n') },
+    `Uses ${what} as ${one ? `it ${as.replace(/^are/, 'is').replace(/^were/, 'was')}` : `they ${as}`}.`);
+}
+
 function renderStatus() {
   const parts: (Node | string)[] = [];
   if (loading) parts.push(h('span', { class: 'loading-text muted' }, 'Loading…'));
@@ -392,6 +408,7 @@ function renderStatus() {
     if (data.gaps) parts.push(' · ', h('span', { class: 'gap-note' }, `${data.gaps} gap${data.gaps === 1 ? '' : 's'}`));
     if (data.missing.length) parts.push(' · ', h('span', { class: 'error' }, `${data.missing.length} not found`));
     if (data.truncated) parts.push(' · ', h('span', { class: 'error' }, 'cut off (too many sections)'));
+    if (data.replaced?.length) parts.push(replacedNote(data.replaced));
   } else if (mode === 'route' && routeDraft.from && !routeDraft.to) parts.push(h('span', { class: 'muted' }, `From ${routeDraft.from.label}: now pick where to go.`));
   summary.replaceChildren(...parts);
 }

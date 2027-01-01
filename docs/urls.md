@@ -129,7 +129,8 @@ Examples: `'50` is the text "50", and `'era:x` is the literal text "era:x".
 `lp` is one of:
 - `line,<line id>[,<dataset IRI>]`: a national line, optionally from one dataset.
 - `sec,<section IRI>,<section IRI>,...`: a list of sections of line.
-- `route,<from operational point IRI>,<to IRI>`: a route.
+- `route,<from operational point IRI>,<to IRI>`: a route. A point that is not valid in the chosen
+  `validity` is replaced by the same station that is, and the profile says so. The link keeps its address.
 
 The mode gets `-r` when the sequence is reversed (`line-r,0500`).
 
