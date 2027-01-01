@@ -298,6 +298,8 @@ body.side-resizing { cursor: col-resize; user-select: none; }
 .validity-row { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; }
 .validity-row select { flex: 1; min-width: 0; }
 .validity-badge { display: inline-block; margin: 2px 0 4px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 10px; font-size: 12px; }
+.successor { margin: 0 0 4px; font-size: 13px; }
+.successor .link { text-align: left; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
 .chip {

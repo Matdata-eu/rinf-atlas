@@ -35,3 +35,32 @@ test('the period is a property of the element, not part of its name', async ({ p
   await expect(panel).toContainText('Not valid yet');
   await expect(page.locator('.kv tr', { hasText: 'Valid' })).toContainText('From 2999-01-01');
 });
+
+test('an element that is no longer valid offers the one that is valid today', async ({ page, errors: _ }) => {
+  // the sample has no element of last year's edition: one of its points gets one here
+  const [{ line: id }] = await (await page.request.get('/api/lines?env=prod&q=Luxembourg')).json();
+  const { points: [now] } = await (await page.request.post('/api/profile', { data: { env: 'prod', line: id } })).json();
+  const feature = await (await page.request.get(`/api/feature?env=prod&iri=${encodeURIComponent(now.iri)}`)).json();
+  const old = 'http://data.europa.eu/949/operationalPoint/old';
+  let successor: object | null = { iri: now.iri, label: feature.label, period: { from: '2027-01-01', until: null } };
+  await page.route((u) => u.pathname === '/api/feature' && u.searchParams.get('iri') === old, (r) => r.fulfill({ json: { ...feature, iri: old,
+    validity: { status: 'no_longer', periods: [{ from: '2026-01-01', until: '2026-12-31' }], successor } } }));
+  const panel = page.locator('#detail');
+  const line = panel.locator('.successor');
+  await openApp(page, 'sel=era:operationalPoint/old');
+  await expect(panel.locator('.validity-badge')).toHaveText('No longer valid');
+  await expect(line).toHaveText(`Valid today: ${feature.label} (from 2027-01-01)`);
+  await line.getByRole('button').click();
+  await expect(panel.locator('a.iri')).toHaveText(now.iri);
+  await expect(panel.locator('.validity-badge')).toHaveCount(0);
+  await expect(line).toHaveCount(0);
+  await expect(page).not.toHaveURL(/operationalPoint\/old/); // written a moment after the click
+  await page.goBack();
+  await expect(panel.locator('a.iri')).toHaveText(old);
+  await expect(line).toBeVisible();
+
+  successor = null;
+  await page.reload();
+  await expect(panel.locator('.validity-badge')).toHaveText('No longer valid');
+  await expect(line).toHaveCount(0);
+});
