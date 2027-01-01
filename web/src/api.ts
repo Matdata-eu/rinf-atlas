@@ -319,9 +319,6 @@ interface ThemeBase {
   rollupDiffer?: 'mixed' | 'least';
   /** A range facet: which value of the parts a rolled-up class has. */
   rollupEnd?: 'highest' | 'lowest';
-  /** The `rollup` classes have the value of `classes`. false: of other parts, as the sections of line that
-   *  have the value of their running tracks when the map is coloured by sidings. */
-  rollupOwn?: boolean;
   /** Coloured features matching the query state, and how many of them have no value. */
   total: number;
   /** null: not counted yet, or the count failed (`countThemeNoData`). */
