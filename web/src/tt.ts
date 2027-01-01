@@ -292,6 +292,12 @@ function colouredClasses(st: QueryState, key: string): string[] {
   return c ? [c] : classesOf(st);
 }
 
+/** The classes whose values the sections of line take (`SECTION_PARTS` in worker/atlas/shapes.py). */
+const SECTION_PARTS = ['running-track', 'track'];
+/** A section has the value of its running tracks, so it gets no colour when the map is coloured by the same
+ *  property of sidings (#467). */
+const givesColour = (key: string) => SECTION_PARTS.includes(splitKey(key)[0] ?? '');
+
 /** Line classes that may be coloured by `key` of their parts: TripleTrail rolls a part's facets
  *  up to its parent (`tts:rollsUpTo`, sections of line from their tracks) when the parent has no
  *  facet of that key. Candidates only: TripleTrail ignores a colour key a collection lacks. */
@@ -304,10 +310,6 @@ function rollupCandidates(env: string, key: string): string[] {
   const owns = (x: string) => m.facets.some((f) => f.key === k && (f.class === x || f.class === '*'));
   return m.classes.map((x) => x.class).filter((x) => x !== c && line(x) && !owns(x));
 }
-
-/** The classes whose values the sections of line take (`SECTION_PARTS` in worker/atlas/shapes.py). A section
- *  has the value of its running tracks too when the map is coloured by the same property of sidings. */
-const SECTION_PARTS = ['running-track', 'track'];
 
 /** The candidates with a value of the facet in TripleTrail (one facets request per environment and key). */
 const rollupCache = new Map<string, Promise<string[]>>();
@@ -335,7 +337,7 @@ export function tilesUrl(st: QueryState, color?: string | null): string {
   const p = params(st, { bbox: false, tiles: true });
   if (color) {
     const k = splitKey(color)[1];
-    for (const c of [...colouredClasses(st, color), ...rollupCandidates(st.env, color)]) p.set(`color.${c}`, k);
+    for (const c of [...colouredClasses(st, color), ...(givesColour(color) ? rollupCandidates(st.env, color) : [])]) p.set(`color.${c}`, k);
   }
   // Each feature's data quality (`quality`) for the halo, whatever the map is coloured by.
   if (metas.get(st.env)?.quality?.enabled) for (const c of p.getAll('collection')) p.set(`prop.${c}`, QA_KEY);
@@ -385,16 +387,14 @@ export async function theme(st: QueryState, key: string, signal?: AbortSignal): 
   const q: QueryState = { ...st, classes: colouredClasses(st, key) };
   // One facets request gives the legend's counts: each colour class of a range facet
   // (tripletrail#590) and the features without a value (`missing`, #591).
-  const [r, rollup] = await Promise.all([facetsWith(q, { missing: 'true' }, signal), rollupOf(st.env, key)]);
+  const [r, rollup] = await Promise.all([facetsWith(q, { missing: 'true' }, signal), givesColour(key) ? rollupOf(st.env, key) : []]);
   let f = find(r, key);
   // Without an answer there are no colours: 0 for every value would read as "no data" (#350).
   if (failure(r, key)) throw new NotComputed();
   const total = r.features + r.unlocated;
-  const part = SECTION_PARTS.map((c) => facetMeta(st.env, `${c}/${splitKey(key)[1]}`)).find(Boolean);
   const base = {
     key, label: fm?.label ?? f?.title ?? key, unit: fm?.unit ?? f?.unit ?? null, classes: cls ? [cls] : [], rollup,
-    rollupDiffer: 'mixed' as const, rollupOwn: !!cls && SECTION_PARTS.includes(cls),
-    rollupEnd: part?.roll_up ?? ('highest' as const), total, unlocated: r.unlocated, ...(key === QA_KEY ? { absent: absentQuality(q, r) } : {}),
+    rollupDiffer: 'mixed' as const, rollupEnd: fm?.roll_up ?? ('highest' as const), total, unlocated: r.unlocated, ...(key === QA_KEY ? { absent: absentQuality(q, r) } : {}),
   };
   // The elements without a value, as `missing` counts them: those with a position, and as if there
   // were no filter on this property. Else `countThemeNoData` asks for all of them.

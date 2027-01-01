@@ -57,11 +57,44 @@ test('the legend names no class whose elements have no value (#457)', async ({ p
   await expect(legend(page)).not.toContainText('Tunnel');
 });
 
-test('coloured by sidings, the legend does not say that the sections have their value (#457)', async ({ page, errors: _ }) => {
-  await open(page, 'col=siding/minimumHorizontalRadius');
-  await expect(notes(page).filter({ hasText: 'drawn from zoom' })).toHaveText('Siding track: drawn from zoom 11. Show at every zoom');
+/** Whether the tiles on the map bring the sections of line a colour. */
+const sectionsColoured = (url: string) => new URL(url).searchParams.has('color.section-of-line');
+/** Moves down the middle of the map, where it crosses a section, until the tooltip has the text. */
+async function tooltip(page: Page, text: string) {
+  const tip = page.locator('.map-tip:visible').filter({ hasText: text });
+  const box = (await page.locator('canvas.maplibregl-canvas').boundingBox())!;
+  await expect(async () => {
+    for (let i = 8; i < 32 && !await tip.count(); i++) {
+      await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * i / 40);
+      await page.waitForTimeout(60);
+    }
+    await expect(tip).toHaveCount(1, { timeout: 500 });
+  }).toPass();
+  return tip;
+}
+
+test('coloured by sidings, the sections of line are faded, and the legend does not name them (#457, #467)', async ({ page, errors: _ }) => {
+  const tiles: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/tiles/all/')) tiles.push(r.url()); });
+  await open(page, 'c=siding,section-of-line&col=siding/minimumHorizontalRadius');
+  await expect(notes(page)).toHaveText(['Siding track: drawn from zoom 11. Show at every zoom']);
+  await expect(await tooltip(page, 'Section Of Line')).not.toContainText('radius');
+  expect(tiles.length).toBeGreaterThan(0);
+  expect(tiles.filter(sectionsColoured)).toEqual([]);
+
+  // To a property of running tracks and back, without a reload.
+  const colourBy = async (property: string, coloured: boolean) => {
+    const drawn = page.waitForResponse((r) => r.url().includes('/tiles/all/') && sectionsColoured(r.url()) === coloured && r.ok());
+    await page.mouse.move(0, 0); // no tooltip of the colours before
+    await page.evaluate((p) => { location.hash = location.hash.replace(/col=[^&]*/, `col=${p}`); }, property);
+    await drawn;
+  };
+  await colourBy('running-track/minimumHorizontalRadius', true);
+  await expect(notes(page).filter({ hasText: 'parts' })).toHaveText('Section Of Line: the lowest value of its running track parts.');
+  await tooltip(page, '(lowest of its parts)');
+  await colourBy('siding/minimumHorizontalRadius', false);
   await expect(notes(page).filter({ hasText: 'parts' })).toHaveCount(0);
-  await expect(legend(page)).not.toContainText('Section Of Line');
+  await expect(await tooltip(page, 'Section Of Line')).not.toContainText('radius');
 });
 
 test('"Show at every zoom" puts the tracks on the map', async ({ page, errors: _ }) => {
@@ -76,15 +109,6 @@ test('"Show at every zoom" puts the tracks on the map', async ({ page, errors: _
 test('the tooltip says which value of its tracks a section has', async ({ page, errors: _ }) => {
   for (const [property, end] of [['minimumHorizontalRadius', 'lowest'], ['maximumPermittedSpeed', 'highest']]) {
     await open(page, `c=section-of-line&col=running-track/${property}`);
-    const tip = page.locator('.map-tip').filter({ hasText: `(${end} of its parts)` });
-    const box = (await page.locator('canvas.maplibregl-canvas').boundingBox())!;
-    await expect(async () => {
-      // Down the middle of the map: somewhere it crosses a section.
-      for (let i = 8; i < 32 && !await tip.count(); i++) {
-        await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * i / 40);
-        await page.waitForTimeout(60);
-      }
-      await expect(tip).toHaveCount(1, { timeout: 500 });
-    }).toPass();
+    await tooltip(page, `(${end} of its parts)`);
   }
 });

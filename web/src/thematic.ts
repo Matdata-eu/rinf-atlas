@@ -368,8 +368,7 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
   const own = t.classes.map(classLabel);
   // Only what is on the map: a class that isn't ticked is not drawn, whatever its parts have (#435).
   const drawn = (c: string) => !s.classes.length || s.classes.includes(c);
-  const takers = t.rollupOwn === false ? [] : t.rollup;
-  const rollup = takers.filter(drawn);
+  const rollup = t.rollup.filter(drawn);
   if (rollup.length && own.length) {
     const r = rollup.map(classLabel).join(', ');
     const o = own.join(', ').toLowerCase();
@@ -397,7 +396,7 @@ function notes(t: Theme, s: AppState): HTMLElement[] {
         `Only from zoom ${Math.min(...below.map((m) => m!.min_zoom))}`)));
   }
   if (s.classes.length && coloured(t) && !coloured(t)!.some((c) => s.classes.includes(c))) {
-    out.push(h('p', { class: 'lg-note warn' }, `None of the coloured classes is selected. Select ${[...takers, ...t.classes].map(classLabel).join(' or ')} in the class list.`));
+    out.push(h('p', { class: 'lg-note warn' }, `None of the coloured classes is selected. Select ${[...t.rollup, ...t.classes].map(classLabel).join(' or ')} in the class list.`));
   }
   return out;
 }
