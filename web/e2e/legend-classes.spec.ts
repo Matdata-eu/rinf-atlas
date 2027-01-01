@@ -38,6 +38,32 @@ for (const [property, sections] of [
   });
 }
 
+test('the legend names no class whose elements have no value (#457)', async ({ page, errors: _ }) => {
+  let listed = 0;
+  await page.route('**/tt/prod/tiles/facets?*', async (route) => {
+    const r = await route.fetch();
+    const d = await r.json();
+    // as on all of PROD: the facet is there for tunnels, without a value
+    const c = d.collections.find((x: { collection: string }) => x.collection === 'tunnel');
+    if (c && !c.facets.some((f: { key: string }) => f.key === 'maximumPermittedSpeed')) {
+      c.facets.push({ key: 'maximumPermittedSpeed', title: 'Maximum permitted speed', values: [], range: true, withValue: 0 });
+      listed++;
+    }
+    await route.fulfill({ response: r, json: d });
+  });
+  await open(page, 'col=running-track/maximumPermittedSpeed');
+  expect(listed).toBeGreaterThan(0);
+  await expect(notes(page).filter({ hasText: 'parts' })).toHaveText('Section Of Line: the highest value of its running track parts.');
+  await expect(legend(page)).not.toContainText('Tunnel');
+});
+
+test('coloured by sidings, the legend does not say that the sections have their value (#457)', async ({ page, errors: _ }) => {
+  await open(page, 'col=siding/minimumHorizontalRadius');
+  await expect(notes(page).filter({ hasText: 'drawn from zoom' })).toHaveText('Siding track: drawn from zoom 11. Show at every zoom');
+  await expect(notes(page).filter({ hasText: 'parts' })).toHaveCount(0);
+  await expect(legend(page)).not.toContainText('Section Of Line');
+});
+
 test('"Show at every zoom" puts the tracks on the map', async ({ page, errors: _ }) => {
   await open(page, 'c=running-track&col=running-track/maximumPermittedSpeed');
   const tile = page.waitForResponse((r) => r.url().includes('/tiles/') && new URL(r.url()).searchParams.getAll('allZoom').includes('running-track') && r.ok());
