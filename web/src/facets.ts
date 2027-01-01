@@ -31,6 +31,9 @@ const VALIDITY: Record<Validity, string> = {
 };
 
 let data: FacetsResponse | null = null;
+/** What the class list says: the elements that match, per class, also of classes that are not ticked. They
+ *  hold for one selection (`of`), whichever classes are ticked. A class that is not there has no number (yet). */
+let counts: { of: string; meta: AppState['meta']; by: Map<string, { n: number; unlocated: number }> } | null = null;
 /** The facets that `data` was asked for: another one has no values *yet*. */
 let answered = new Set<string>();
 /** Filter key -> elements of this selection without a value, for the filters that offer or have that value. */
@@ -181,6 +184,7 @@ async function load() {
     const may = new Set(data.absent?.values.map(qualityTerm));
     absent = new Map([...absent.keys()].filter((v) => may.has(v)).map((v) => [v, NaN]));
     setResultClasses(data.by_class);
+    addCounts(s, data);
     for (const [k, r] of Object.entries(data.facets)) {
       if (r.kind === 'range' || r.kind === 'failed') continue;
       const m = labelCache.get(k) ?? new Map<string, string>();
@@ -189,6 +193,7 @@ async function load() {
     }
     render();
     void loadNoData(s, ctl.signal);
+    void loadCounts(s, data.uncounted, ctl.signal);
     if (data.absent) void loadAbsent(s, data.absent, ctl.signal);
   } catch (e) {
     if (!isAbort(e)) { console.error(e); facetsEl.replaceChildren(preparing() ? h('p', { class: 'muted small' }, PREPARING_TEXT) : h('p', { class: 'error' }, `Could not load facets: ${(e as Error).message}`)); }
@@ -197,6 +202,37 @@ async function load() {
   }
 }
 const loadSoon = debounce(load, 50);
+
+function addCounts(s: AppState, r: FacetsResponse) {
+  const of = JSON.stringify({ ...queryState(s), classes: [] });
+  if (counts?.of !== of || counts.meta !== s.meta) counts = { of, meta: s.meta, by: new Map() };
+  for (const [c, n] of Object.entries(r.by_class)) counts.by.set(c, { n, unlocated: r.unlocated_by_class[c] ?? 0 });
+}
+
+/** Counts the classes that are not ticked, for what ticking them would add (#461). Those that TripleTrail
+ *  could not count (`failed`) are asked for again a few times: after a load it needs some minutes (#460). */
+async function loadCounts(s: AppState, failed: string[], signal: AbortSignal) {
+  const missing = () => (s.meta?.classes ?? []).filter((c) => c.count !== 0 && !counts?.by.has(c.class)).map((c) => c.class);
+  let ask = missing().filter((c) => !failed.includes(c));
+  for (let wait = 10_000; ; wait *= 2) {
+    if (ask.length) {
+      try {
+        addCounts(s, await api.facets({ ...queryState(s), classes: ask, facets: [] }, signal));
+      } catch (e) {
+        if (isAbort(e)) return;
+        console.error(e);
+      }
+      if (signal.aborted) return;
+      renderClasses();
+      // The filters can have the values of these classes now too.
+      if (failed.length && failed.every((c) => counts?.by.has(c))) { loadSoon(); return; }
+    }
+    if (!missing().length || wait > 160_000) return;
+    await new Promise((r) => { setTimeout(r, wait); });
+    if (signal.aborted) return;
+    ask = missing();
+  }
+}
 
 
 /** Asks for the names of the chosen values that have none yet, as in a link. The filters do not wait for it. */
@@ -382,19 +418,19 @@ function rowFor(c: NonNullable<AppState['meta']>['classes'][number]): ClassRow {
 
 function renderClasses() {
   const s = store.get();
-  const counts = data?.by_class ?? {};
   // Classes with nothing indexed in this environment are hidden; ones the current
   // filters empty stay (greyed) so the list does not jump around.
   const shown = (s.meta?.classes ?? []).filter((c) => c.count !== 0 || s.classes.includes(c.class));
   const els = shown.map((c) => {
     const r = rowFor(c);
-    // by_class leaves out classes with no match (e.g. none in view): those count 0, not the total.
-    const n = data ? counts[c.class] ?? 0 : c.count;
+    const known = counts?.by.get(c.class);
+    // null: not known (yet), which is not 0.
+    const n = counts ? known?.n ?? null : c.count;
     r.label.classList.toggle('zero', n === 0);
     r.box.checked = s.classes.includes(c.class);
     r.count.textContent = n === null ? '' : fmt.format(n);
     // Features without geometry are counted but never drawn; say so when they are a noticeable share.
-    const u = data?.unlocated_by_class?.[c.class] ?? 0;
+    const u = known?.unlocated ?? 0;
     // An idle eye keeps its slot (invisible, inert), so counts and filter buttons line up on every row.
     const idle = s.view.zoom >= (c.min_zoom ?? 0) || (!!n && u === n);
     r.hint.classList.toggle('idle', idle);
@@ -737,7 +773,7 @@ export function initFacets() {
   limitView.addEventListener('change', () => store.set({ limitToView: limitView.checked }));
   store.subscribe((s, prev) => {
     limitView.checked = s.limitToView;
-    if (changed(s, prev, 'env')) { data = null; noData.clear(); absent.clear(); gap = null; answered.clear(); blocks.clear(); rows.clear(); labelCache.clear(); names.clear(); openClasses.clear(); }
+    if (changed(s, prev, 'env')) { data = null; counts = null; noData.clear(); absent.clear(); gap = null; answered.clear(); blocks.clear(); rows.clear(); labelCache.clear(); names.clear(); openClasses.clear(); }
     if (changed(s, prev, 'meta')) {
       rows.clear(); // class colours, labels and facet lists may differ
       for (const [i, name] of names) if (name === null) names.delete(i); // TripleTrail may not have answered yet

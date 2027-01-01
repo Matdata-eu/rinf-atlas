@@ -62,7 +62,9 @@ interface TTFacet {
   error?: string;
 }
 interface TTFacets {
-  collections: { collection: string; facets: TTFacet[]; features: number; unlocated: number; counted?: boolean; error?: string }[];
+  collections: { collection: string; facets: TTFacet[]; features: number; unlocated: number;
+    /** false: it could not be counted, and both numbers are null. */
+    counted?: boolean; error?: string }[];
   shared: TTFacet[]; features: number; unlocated: number;
 }
 interface TTFeatures {
@@ -171,13 +173,20 @@ export async function facets(st: QueryState, signal?: AbortSignal): Promise<Face
     if (error && !some) out[key] = { kind: 'failed', error };
     else if (f && !f.text) out[key] = convert(key, f, facetMeta(st.env, key)?.kind);
   }
-  const by: Record<string, number> = {};
+  // A class without a match can be left out of the answer.
+  const by: Record<string, number> = Object.fromEntries(classesOf(st).map((c) => [c, 0]));
   const unl: Record<string, number> = {};
+  const uncounted: string[] = [];
   for (const c of r.collections) {
+    if (c.counted === false || c.features == null) {
+      delete by[c.collection];
+      uncounted.push(c.collection);
+      continue;
+    }
     by[c.collection] = c.features + c.unlocated;
     if (c.unlocated) unl[c.collection] = c.unlocated;
   }
-  return { total: r.features + r.unlocated, by_class: by, unlocated_by_class: unl, facets: out, absent: absentQuality(st, r) };
+  return { total: Object.values(by).reduce((a, b) => a + b, 0), by_class: by, uncounted, unlocated_by_class: unl, facets: out, absent: absentQuality(st, r) };
 }
 
 // ---------- data quality of elements without a position (#452) ----------

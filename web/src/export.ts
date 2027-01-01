@@ -37,12 +37,14 @@ let gzip = false;
 const custom = new Map<string, Set<string>>();
 
 export function setResultTotal(n: number | null) { total = n; }
-/** Matching elements per class, from the counts beside the classes. */
-let perClass: Record<string, number> = {};
+/** Matching elements per class, from the counts beside the classes. One that could not be counted is not there. */
+let perClass: Record<string, number | undefined> = {};
 export function setResultClasses(n: Record<string, number>) { perClass = n; }
 /** How many classes have matches; null while the counts and the results are not of the same filters. */
 function classesWithMatches(): number | null {
-  const n = classesInSelection().map((c) => perClass[c] ?? 0);
+  const classes = classesInSelection();
+  if (classes.some((c) => perClass[c] === undefined)) return null;
+  const n = classes.map((c) => perClass[c]!);
   return n.reduce((a, b) => a + b, 0) === total ? n.filter(Boolean).length : null;
 }
 
