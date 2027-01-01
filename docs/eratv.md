@@ -43,6 +43,7 @@ How a lookup works:
 - An uploaded file is not trusted, since anyone can send one. It never replaces a type
   fetched from ERATV or imported by the operator, it is not listed, and a later lookup
   of the same Type ID fetches the type from ERATV instead of answering with the upload.
+  A file with a document type declaration is refused: ERATV's exports have none.
 
 API: `POST /api/eratv/types/{Type ID}/fetch[?refresh=true]`, `POST
 /api/eratv/upload?filename=` (the XML as the body), `GET /api/eratv/requests/{id}`,

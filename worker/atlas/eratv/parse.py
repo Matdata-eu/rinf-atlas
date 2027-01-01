@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from xml.parsers import expat
 
 # Contact data: 1.3.2.x (manufacturer) and 3.1.3.N.2.2.x / 3.1.3.N.M.2.x (holder).
 _CONTACT = re.compile(r"^(1\.3\.2|3\.1\.3\.\d+\.2\.2|3\.1\.3\.\d+\.\d\.2)(\.\d+)?$")
@@ -181,11 +182,33 @@ class _Builder:
         flush()
 
 
+def _check_prolog(xml: bytes) -> None:
+    """Refuses a file with a document type declaration, which ERATV's exports never have. The
+    parser itself looks for it, in small steps up to the first element, so the encoding of the
+    file does not matter."""
+    found: list[str] = []
+    p = expat.ParserCreate()
+    p.StartDoctypeDeclHandler = lambda *_: found.append("doctype")
+    p.StartElementHandler = lambda *_: found.append("element")
+    try:
+        for i in range(0, len(xml), 512):
+            p.Parse(xml[i:i + 512], False)
+            if found:
+                break
+        else:
+            p.Parse(b"", True)      # expat can hold back a long comment until the end
+    except expat.ExpatError as e:
+        raise ValueError(f"not well-formed XML: {e}") from None
+    if found[:1] != ["element"]:
+        raise ValueError("it has a document type declaration, which ERATV's exports do not have")
+
+
 def parse(xml: bytes | str) -> Record:
     if isinstance(xml, str):
         xml = xml.encode("utf-8")
     if xml.startswith(b"\xef\xbb\xbf"):
         xml = xml[3:]
+    _check_prolog(xml)
     root = ET.fromstring(xml)
     if root.tag != "VehicleType":
         raise ValueError(f"not an ERATV vehicle type export (root element {root.tag!r})")

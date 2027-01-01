@@ -81,6 +81,18 @@ def test_parse_rejects_other_xml():
         parse(b"<html/>")
 
 
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "iso-8859-1"])
+@pytest.mark.parametrize("before", ["", "<!-- " + "x" * 2000 + " -->", "<!-- " + "x" * 300_000 + " -->"])
+def test_parse_rejects_a_document_type_declaration(encoding, before):
+    def file(doctype):
+        return (f'<?xml version="1.0" encoding="{encoding}"?>{before}{doctype}<VehicleType><GeneralInfo>'
+                f'<Type ID="{IORE}"/></GeneralInfo></VehicleType>').encode(encoding)
+    assert parse(file("")).type_id == IORE
+    for doctype in ("<!DOCTYPE VehicleType>", '<!DOCTYPE VehicleType [<!ENTITY a "b">]>'):
+        with pytest.raises(ValueError, match="document type declaration"):
+            parse(file(doctype))
+
+
 def test_state_from_filename():
     assert state_from_filename("attachment; filename=VehicleType_11-256-0001-3-002-001_PUBLISHED.xml") == \
         ("11-256-0001-3-002-001", "PUBLISHED")
