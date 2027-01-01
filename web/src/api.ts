@@ -279,8 +279,12 @@ export type FacetResult =
   | { kind: 'failed'; error: string };
 
 export interface FacetsResponse {
+  /** Without the classes in `uncounted`. */
   total: number;
+  /** The classes asked for, 0 included. */
   by_class: Record<string, number>;
+  /** Classes asked for that TripleTrail could not count: their number is not known, which is not 0. */
+  uncounted: string[];
   /** Per class, how many of by_class have no geometry (classes without any are left out). */
   unlocated_by_class: Record<string, number>;
   /** What the values of `quality` can leave out. */
