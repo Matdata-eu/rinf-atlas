@@ -1,7 +1,7 @@
 [
   {
     "version": "2.5.0",
-    "date": "2026-12-26",
+    "date": "2027-01-01",
     "new": [
       "The map, counts, results, exports and vehicle check show only what is valid today. Under Show in the filter panel you can pick what is not valid yet, no longer valid, or everything."
     ],
