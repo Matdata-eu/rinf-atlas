@@ -49,7 +49,9 @@ default graph), hop by hop:
   point, platforms of a track);
 - **concepts, countries, organisations** and other IRIs without triples in
   the graph are references with their `skos:prefLabel` / `rdfs:label` from the
-  vocabulary graphs.
+  vocabulary graphs. A concept (`skos:Concept`) stays a reference when the
+  dataset describes it itself, as Greece does with its codes; what the dataset
+  says about it is not in the file.
 
 Blank nodes are written as blank nodes again. Nothing is queried live: an
 export is reproducible from the datasets it names, and its **recipe**

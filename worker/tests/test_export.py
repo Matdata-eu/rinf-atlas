@@ -1,12 +1,28 @@
 """Resolved exports from the mirror, no database: `python -m pytest worker/tests/test_export.py`."""
+import csv
 import gzip
+import html
+import io
 import json
+import re
+import sqlite3
+import zipfile
 from pathlib import Path
 
 import pytest
 import tripletrail as ox
 from atlas import rdfout
-from atlas.exporter import LONG_HEADER, _long_rows
+from atlas.exporter import (
+    LONG_HEADER,
+    Job,
+    Request,
+    _long_rows,
+    write_csv,
+    write_geojson,
+    write_gpkg,
+    write_rdf,
+    write_xlsx,
+)
 from atlas.mirror import prepare
 from atlas.profiles import Column, cell, generate_profile, load_profiles, values_at, words
 from atlas.resolve import Lit, Node, Ref, Resolver, element_classes
@@ -183,3 +199,116 @@ def test_column_helpers():
     assert cell(n, c) == "1; 2; C"
     assert cell(n, c, values="iri") == "1; 2; http://ex/c"
     assert cell(n, c, values="both") == "1; 2; C (http://ex/c)"
+
+
+CONCEPTS = ERA + "concepts/"
+
+
+class _Job(Job):
+    """An export of one tunnel in a store, without TripleTrail's map API."""
+
+    def __init__(self, st: ox.Store, profiles: list, fmt: str, **options):
+        self.store, self.profiles, self.req = st, {p.key: p for p in profiles}, Request(env="prod", format=fmt, **options)
+        self._resolvers, self._supers, self.graphs, self.done = {}, None, set(), 0
+
+    def rows(self):
+        yield [{"iri": "http://ex/t", "label": "T", "class": "tunnel", "class_iri": ERA + "Tunnel", "graph_iri": GRAPH,
+                "title": "Test", "provider": None, "lon": None, "lat": None, "wkt": None, "geojson": None, "wkb": None}]
+
+    def class_defs(self):
+        return {"tunnel": {"class_iri": ERA + "Tunnel", "label": "Tunnel"}}
+
+    def present_classes(self):
+        return [("tunnel", ERA + "Tunnel")]
+
+    def element_labels(self, iris):
+        return {}
+
+    def extent(self, class_key):
+        return None
+
+    def progress(self, force=False):
+        pass
+
+
+@pytest.fixture(scope="module")
+def described(tmp_path_factory) -> tuple[ox.Store, list]:
+    """A dataset that describes its own codes (rinf-atlas#482): one with a label in the vocabulary, one
+    without any, and next to them a contact line system, which is a component."""
+    st = ox.Store()
+    st.load(f"""PREFIX era: <{ERA}> PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+<http://ex/t> a era:Tunnel ; era:inCountry <{CONCEPTS}DEU> ; era:tunnelType <{CONCEPTS}unnamed> ;
+  era:contactLineSystem <http://ex/cls> ; era:document <http://ex/doc> .
+<{CONCEPTS}DEU> a skos:Concept ; skos:inScheme <{CONCEPTS}countries> .
+<{CONCEPTS}unnamed> a skos:Concept ; skos:inScheme <{CONCEPTS}types> .
+<{CONCEPTS}AC> a skos:Concept ; skos:inScheme <{CONCEPTS}energy> .
+<http://ex/cls> a era:ContactLineSystem ; era:energySupplySystem <{CONCEPTS}AC> ; era:maxTrainCurrent 600 .
+<http://ex/doc> a era:Document .""".encode(), format=ox.RdfFormat.TURTLE, to_graph=ox.NamedNode(GRAPH))
+    st.load(f"""PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+<{CONCEPTS}DEU> skos:prefLabel "Germany"@en , "Deutschland"@de . <{CONCEPTS}countries> skos:prefLabel "Country"@en .
+<{CONCEPTS}types> skos:prefLabel "Tunnel types"@en . <{CONCEPTS}AC> skos:prefLabel "AC 15 kV"@en .""".encode(),
+            format=ox.RdfFormat.TURTLE, to_graph=ox.NamedNode(ERA + "graph/vocabulary"))
+    folder = tmp_path_factory.mktemp("profile")
+    (folder / "p.ttl").write_text("""PREFIX atlas: <https://rinf-atlas.matdata.eu/ns#> PREFIX xp: <http://ex/>
+PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX era: <http://data.europa.eu/949/> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+xp:p a atlas:ExportProfile ; atlas:key "full" .
+xp:Tunnel a sh:NodeShape ; atlas:profile xp:p ; sh:targetClass era:Tunnel ; sh:property
+  [ sh:path era:inCountry ], [ sh:path era:tunnelType ], [ sh:path era:document ],
+  [ sh:path era:contactLineSystem ; sh:node xp:Line ] .
+xp:Line a sh:NodeShape ; sh:property [ sh:path era:energySupplySystem ], [ sh:path era:maxTrainCurrent ] .
+""", encoding="utf-8")
+    return st, load_profiles(folder)
+
+
+def _table(job: _Job, tmp_path: Path) -> dict[str, str]:
+    """{column: value} of the one element in the file of a table or GIS format."""
+    keys = [c.key for c in job.columns(job.profile(), ERA + "Tunnel")]
+    path = tmp_path / f"{job.req.values}.{job.req.format}"
+    if job.req.format == "csv":
+        with open(path, "wb") as f:
+            write_csv(job, f, 1)
+        rows = list(csv.reader(path.read_text("utf-8-sig").splitlines()))
+        return dict(zip(keys, rows[1][-len(keys):], strict=True))
+    if job.req.format == "xlsx":
+        write_xlsx(job, path, 1)
+        with zipfile.ZipFile(path) as z:
+            text = z.read("xl/worksheets/sheet2.xml").decode()
+        cells = [html.unescape("".join(re.findall(r"<t[^>]*>(.*?)</t>", c)) or "".join(re.findall(r"<v>(.*?)</v>", c)))
+                 for c in re.findall(r"<c (.*?)(?:</c>|/>)", text.split("</row>")[1])]
+        return dict(zip(keys, cells[-len(keys):], strict=True))
+    if job.req.format == "geojson":
+        with open(path, "wb") as f:
+            write_geojson(job, f, 1)
+        props = json.loads(path.read_text())["features"][0]["properties"]
+        return {k: props.get(k, "") for k in keys}
+    write_gpkg(job, path, 1)
+    con = sqlite3.connect(path)
+    row = con.execute("SELECT * FROM tunnel").fetchone()
+    con.close()
+    return dict(zip(keys, row[-len(keys):], strict=True))
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx", "geojson", "gpkg"])
+def test_a_table_has_the_codes_that_the_dataset_describes(described, tmp_path, fmt):
+    st, profiles = described
+    rest = {"tunnelType": CONCEPTS + "unnamed", "document": "http://ex/doc", "contactLineSystem.maxTrainCurrent": "600"}
+    assert _table(_Job(st, profiles, fmt), tmp_path) == {
+        "inCountry": "Germany", "contactLineSystem.energySupplySystem": "AC 15 kV", **rest}
+    assert _table(_Job(st, profiles, fmt, values="iri"), tmp_path) == {
+        "inCountry": CONCEPTS + "DEU", "contactLineSystem.energySupplySystem": CONCEPTS + "AC", **rest}
+
+
+def test_rows_per_value_and_rdf_have_the_codes_that_the_dataset_describes(described):
+    st, profiles = described
+    out = io.BytesIO()
+    write_csv(_Job(st, profiles, "csv", shape="long"), out, 1)
+    rows = {r[3]: (r[4], r[5]) for r in csv.reader(out.getvalue().decode("utf-8-sig").splitlines())}
+    assert rows["inCountry"] == ("Germany", CONCEPTS + "DEU")
+    assert rows["tunnelType"] == ("", CONCEPTS + "unnamed")
+    assert rows["contactLineSystem.energySupplySystem"] == ("AC 15 kV", CONCEPTS + "AC")
+    assert rows["contactLineSystem.maxTrainCurrent"] == ("600", "")
+    assert not [p for p in rows if "inScheme" in p]
+    for fmt in ("ttl", "nt", "jsonld"):
+        out = io.BytesIO()
+        write_rdf(_Job(st, profiles, fmt), out, 1)
+        assert all(c in out.getvalue().decode() for c in ("concepts/DEU", "concepts/unnamed", "concepts/AC")), fmt
