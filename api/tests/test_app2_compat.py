@@ -61,7 +61,7 @@ INSERT DATA {{ GRAPH <{G}> {{
      era:gradientProfile "+1.0(0.745), -12.5(144.676)" ;
      era:contactLineSystem [ era:energySupplySystem <{AC25}> ; era:minimumContactWireHeight 5.0 ;
                              era:maxCurrentStandstillPantograph 80 ] ;
-     era:permittedContactForce "60-90" ; era:hasHotAxleBoxDetector true ;
+     era:permittedContactForce "60-90" ; era:hasHotAxleBoxDetector true ; era:hasSevereWeatherConditions true ;
      era:tracksideHabd [ era:hotAxleBoxDetectorTSICompliant false ] ;
      era:trackLoadCapability [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/D4> ; era:loadCapabilitySpeed 100 ] ,
                              [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/C2> ; era:loadCapabilitySpeed 160 ] .
@@ -1068,3 +1068,43 @@ def test_a_train_takes_the_most_demanding_vehicle_for_the_new_rules():
     profile, _ = cx.combine(rules, train)
     assert (profile["standstillCurrent"], profile["contactForce"]) == (150, 120)  # those with a pantograph raised
     assert profile["hotAxleBox"] == [ONBOARD, TRACKSIDE]
+
+
+SEVERE, ICE = "hasSevereWeatherConditions", C + "ice-conditions/"
+
+
+@pytest.mark.parametrize(("picked", "values", "want"), [
+    (["Severe"], [True], 0), (["Severe"], [False], 0),
+    (["Nominal"], [True], 2), (["S3"], [True], 2), (["Nominal"], [False], 0), (["S2"], [False], 0),
+    (["Nominal"], [True, False], 2),  # one part of the track with severe conditions is enough
+    (["Severe", "S1"], [True], 2), (["Severe", "S1"], [False], 0),  # a train with one nominal vehicle
+    (["Nominal"], None, 1), (["Severe"], None, 0)])
+def test_snow_ice_and_hail(picked, values, want):
+    """rinf-atlas#213: a track with severe conditions needs vehicles that are all designed for them."""
+    facets = {} if values is None else {SEVERE: values}
+    assert _run({"snowIceHail": [ICE + x for x in picked]}, facets) == {"snowIceHail": want}
+    assert _run({"snowIceHail": []}, facets) == {}  # left empty: not checked
+
+
+def test_snow_ice_and_hail_on_the_network(client):
+    got = client.post("/api/compatibility", json={"env": "prod", "profile": {"snowIceHail": [ICE + "Nominal"]}}).json()
+    # T1 has severe conditions: on request, so never red; T2 and T3 do not say
+    assert got["counts"] == {"green": 0, "yellow": 3, "orange": 0, "red": 0}
+    assert got["some_tracks"] == {"orange": ["http://ex/S1"]}
+    x = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1", "profile": {
+        "snowIceHail": [ICE + "Nominal"]}}).json()
+    res = {r["key"]: r for r in next(t for t in x["tracks"] if t["iri"] == "http://ex/T1")["results"]}
+    assert res["snowIceHail"]["result"] == "conditions"
+    rule = next(r for r in client.get("/api/compatibility/rules", params={"env": "prod"}).json()["rules"]
+                if r["key"] == "snowIceHail")
+    assert {o["label"]: o["count"] for o in rule["options"]} == {
+        "Nominal": 0, "Nominal, S1": 0, "Nominal, S2": 0, "Nominal, S3": 0, "Severe": 1}
+    said = " ".join(s["text"] for s in rule["explanation"]["steps"])
+    assert "“Nominal” is compatible with “No”" in said and "“Severe” is compatible with every track" in said
+
+
+def test_one_nominal_vehicle_decides_for_the_train():
+    from app import compat as cx
+    train = cx.Train(vehicles=[{"values": {"snowIceHail": [ICE + x]}} for x in ("Severe", "S1")])
+    profile, _ = cx.combine(_defs()["compat"]["rules"], train)
+    assert _run(profile, {SEVERE: [True]})["snowIceHail"] == 2
