@@ -12,7 +12,9 @@ from ERA's own SHACL shapes.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import tripletrail as ox
@@ -25,6 +27,11 @@ SKOS_CONCEPT = "http://www.w3.org/2004/02/skos/core#Concept"
 PROFILE_CLASS = ATLAS + "ExportProfile"
 EXPORT_NS = "https://rinf-atlas.matdata.eu/export/"
 MAX_NESTING = 5
+VALIDITY = ERA + "validity"
+TIME = "http://www.w3.org/2006/time#"
+XSD_DATE, XSD_STAMP = TIME + "inXSDDate", TIME + "inXSDDateTimeStamp"
+# The first and the last day an element is valid, each a column of its own (rinf-atlas#483).
+VALID_DAYS = {"Valid from": [VALIDITY, TIME + "hasBeginning", XSD_DATE], "Valid until": [VALIDITY, TIME + "hasEnd", XSD_DATE]}
 
 
 @dataclass
@@ -37,6 +44,12 @@ class Column:
     order: int = 100
     children: list[Column] = field(default_factory=list)   # from sh:node; a parent has a cell only when `named`
     named: bool = False          # the cell is the name of the value (resolve.NAMED), not the component as text
+    # paths below the value that other columns have: the component as text leaves them out
+    without: list[list[str]] = field(default_factory=list)
+
+    @property
+    def day(self) -> bool:
+        return self.path in VALID_DAYS.values()
 
     def leaves(self):
         if self.named or not self.children:
@@ -140,6 +153,10 @@ def _columns(r: _Reader, shape, prefix_key: str, prefix_label: str, prefix_path:
         if nested is not None and depth < MAX_NESTING and nested not in stack:
             col.children = _columns(r, nested, col.key, col.label, col.path, stack + (nested,), depth + 1)
         cols.append(col)
+    for c in cols:
+        if not c.children:
+            n = len(c.path)
+            c.without = [o.path[n:] for o in cols if len(o.path) > n and o.path[:n] == c.path]
     cols.sort(key=lambda c: (c.order, _rinf_key(c.rinf), c.label))
     return cols
 
@@ -213,33 +230,61 @@ def ref_text(v: Ref, values: str) -> str:
     return v.label
 
 
-def node_text(n: Node, values: str, depth: int = 0) -> str:
-    """A component without sub-columns, as compact text: `key: value; key: value`."""
+def node_text(n: Node, values: str, depth: int = 0, without: Sequence[list[str]] = ()) -> str:
+    """A component without sub-columns, as compact text: `key: value; key: value`. `without`: the paths
+    that have a column of their own; nothing is left when those are all there is."""
     parts = []
     for p, vals in n.props.items():
-        texts = [cell_text(v, values, depth + 1) for v in vals]
+        below = [w[1:] for w in without if w[0] == p]
+        if [] in below:
+            continue
+        texts = [cell_text(v, values, depth + 1, below) for v in vals]
+        if below and not any(texts):
+            continue
         parts.append(f"{local(p)}: {' | '.join(t for t in texts if t)}")
+    if not parts and without:
+        return ""
     if not parts and not n.bnode:
         return n.id   # only its type is known: the address is all there is to show
     return "{" + "; ".join(parts) + "}"
 
 
-def cell_text(v, values: str = "label", depth: int = 0) -> str:
+def cell_text(v, values: str = "label", depth: int = 0, without: Sequence[list[str]] = ()) -> str:
     if isinstance(v, Lit):
         return v.value
     if isinstance(v, Ref):
         return ref_text(v, values)
     if depth >= 3:
         return v.bnode and "_:" + v.bnode or v.id
-    return node_text(v, values, depth)
+    return node_text(v, values, depth, without)
+
+
+def _day(v) -> str:
+    """The day of a date, or of a date-time that stands for one: local midnight written in UTC, so the
+    nearest midnight (the Austrian 1999-12-31T22:00:00+00:00 is 2000-01-01)."""
+    text = v.value if isinstance(v, Lit) else ""
+    try:
+        if "T" in text:
+            return (datetime.fromisoformat(text) + timedelta(hours=12)).date().isoformat()
+        return date.fromisoformat(text[:10]).isoformat()
+    except (ValueError, OverflowError):
+        return text
+
+
+def days(node: Node, path: list[str]) -> list[str]:
+    """The days at a path of `VALID_DAYS`; a date-time counts only where there is no date."""
+    return [_day(v) for i in values_at(node, path[:-1]) if isinstance(i, Node)
+            for v in i.values(XSD_DATE) or i.values(XSD_STAMP)]
 
 
 def cell(node: Node, col: Column, values: str = "label", sep: str = "; ") -> str:
+    if col.day:
+        return sep.join(dict.fromkeys(days(node, col.path)))
     texts = []
     for v in values_at(node, col.path):
         if col.named and isinstance(v, Node) and not v.bnode:
             v = Ref(v.id, "concept", v.label)
-        t = cell_text(v, values)
+        t = cell_text(v, values, without=col.without)
         if t and t not in texts:
             texts.append(t)
     return sep.join(texts)
@@ -391,6 +436,14 @@ def generate_profile(store: ox.Store, shapes_graph: str, ontology_graphs: list[s
         items = sorted(merged[cls].values(), key=lambda i: (_rinf_key(i["rinf"]), i["preds"]))
         for i, info in enumerate(items, start=1):
             preds = info["preds"]
+            if is_class and preds == [VALIDITY]:
+                for n, (days_label, days_path) in enumerate(VALID_DAYS.items()):
+                    lines.append("    sh:property [\n"
+                                 f"        sh:path ( {' '.join(ttl_iri(p) for p in days_path)} ) ;\n"
+                                 f'        rdfs:label "{days_label}" ;\n'
+                                 "        sh:datatype xsd:date ;\n"
+                                 f"        sh:order {i * 10 + 5 * n} ;\n    ] ;")
+                continue
             plabel = " / ".join(LABELS.get(x) or labels.get(x) or words(x) for x in preds)
             path = ttl_iri(preds[0]) if len(preds) == 1 else "( " + " ".join(ttl_iri(p) for p in preds) + " )"
             body = [f"        sh:path {path} ;", f'        rdfs:label "{esc(plabel)}" ;']

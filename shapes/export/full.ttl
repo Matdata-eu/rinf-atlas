@@ -309,9 +309,16 @@ xp:full-Bridge
         sh:order 210 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 220 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 225 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -453,9 +460,16 @@ xp:full-HABD
         sh:order 220 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 230 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 235 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -616,9 +630,16 @@ xp:full-KilometricPost
         sh:order 210 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 220 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 225 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -726,9 +747,16 @@ xp:full-LevelCrossing
         sh:order 170 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 180 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 185 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -836,9 +864,16 @@ xp:full-NationalRailwayLine
         sh:order 170 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 180 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 185 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -1042,9 +1077,16 @@ xp:full-OperationalPoint
         sh:order 270 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 280 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 285 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -1212,9 +1254,16 @@ xp:full-PlatformEdge
         sh:order 260 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 270 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 275 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -1364,9 +1413,16 @@ xp:full-PrimaryLocation
         sh:order 240 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 250 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 255 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -1488,9 +1544,16 @@ xp:full-RadioBlockCenter
         sh:order 190 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 200 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 205 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -2882,9 +2945,16 @@ xp:full-RunningTrack
         sh:order 1320 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 1330 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 1335 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -3119,9 +3189,16 @@ xp:full-SectionOfLine
         sh:order 380 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 390 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 395 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -3389,9 +3466,16 @@ xp:full-Siding
         sh:order 380 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 390 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 395 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -3570,9 +3654,16 @@ xp:full-Signal
         sh:order 220 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 230 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 235 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -3686,9 +3777,16 @@ xp:full-SpecialArea
         sh:order 180 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 190 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 195 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -3802,9 +3900,16 @@ xp:full-SpecialTunnelArea
         sh:order 180 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 190 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 195 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -3912,9 +4017,16 @@ xp:full-Switch
         sh:order 170 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 180 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 185 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -4062,9 +4174,16 @@ xp:full-Track
         sh:order 230 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 240 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 245 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;
@@ -4375,9 +4494,16 @@ xp:full-Tunnel
         sh:order 430 ;
     ] ;
     sh:property [
-        sh:path era:validity ;
-        rdfs:label "Validity" ;
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasBeginning> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid from" ;
+        sh:datatype xsd:date ;
         sh:order 440 ;
+    ] ;
+    sh:property [
+        sh:path ( era:validity <http://www.w3.org/2006/time#hasEnd> <http://www.w3.org/2006/time#inXSDDate> ) ;
+        rdfs:label "Valid until" ;
+        sh:datatype xsd:date ;
+        sh:order 445 ;
     ] ;
     sh:property [
         sh:path <http://www.w3.org/2000/01/rdf-schema#label> ;

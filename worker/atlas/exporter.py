@@ -22,7 +22,7 @@ import sqlite3
 import struct
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import tripletrail as ox
@@ -244,6 +244,20 @@ def _row(job: Job, r: dict, node: Node, cols: list[Column]) -> list:
     return _base_cells(r, job.req.values) + [cell(node, c, job.req.values) for c in cols]
 
 
+def _dated(cells: list, cols: list[Column]) -> list:
+    """A row for Excel, with its days as dates; text where Excel has no such date (before 1900)."""
+    first = len(cells) - len(cols)
+    for i, c in enumerate(cols, start=first):
+        if c.day and cells[i]:
+            try:
+                d = date.fromisoformat(cells[i])
+            except ValueError:
+                continue  # several, or not a date
+            if d.year >= 1900:
+                cells[i] = d
+    return cells
+
+
 def union_columns(job: Job, prof: Profile) -> list[Column]:
     cols: list[Column] = []
     seen: set[str] = set()
@@ -333,7 +347,8 @@ def write_csv(job: Job, out, total: int) -> None:
 
 def write_xlsx(job: Job, path: Path, total: int) -> None:
     import xlsxwriter
-    wb = xlsxwriter.Workbook(str(path), {"constant_memory": True, "strings_to_urls": False})
+    wb = xlsxwriter.Workbook(str(path), {"constant_memory": True, "strings_to_urls": False,
+                                         "default_date_format": "yyyy-mm-dd"})
     try:
         wrap = wb.add_format({"bold": True})
         about = wb.add_worksheet("Export")
@@ -372,7 +387,7 @@ def write_xlsx(job: Job, path: Path, total: int) -> None:
             nodes = job.resolve(batch)
             for r in batch:
                 ws, cols, rowno = sheet(r)
-                rows = _long_rows(nodes[r["iri"]], r, job.req.values) if prof is None else [_row(job, r, nodes[r["iri"]], cols)]
+                rows = _long_rows(nodes[r["iri"]], r, job.req.values) if prof is None else [_dated(_row(job, r, nodes[r["iri"]], cols), cols)]
                 for cells in rows:
                     if rowno[0] > XLSX_MAX_ROWS:
                         break
@@ -448,7 +463,7 @@ def write_gpkg(job: Job, path: Path, total: int) -> None:
                         n += "_"
                     used.add(n.lower())
                     names.append(n)
-                defs = ", ".join(f'"{n}" TEXT' for n in names)
+                defs = ", ".join(f'"{n}" {"DATE" if c.day else "TEXT"}' for n, c in zip(names, cols, strict=True))
                 cur.execute(f'CREATE TABLE "{name}" (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom GEOMETRY, iri TEXT, label TEXT, '
                             f'class TEXT, dataset TEXT, provider TEXT{", " + defs if defs else ""})')
                 cur.execute("INSERT INTO gpkg_contents (table_name, data_type, identifier, description, srs_id) VALUES (?, 'features', ?, ?, 4326)",
