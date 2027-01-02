@@ -99,9 +99,10 @@ COMPAT_TERMS = {"hasValue", "in"}
 COMPAT_NUMERIC = {"minInclusive", "maxInclusive", "minExclusive", "maxExclusive"}
 # Constraints of the atlas: namespace (a vehicle profile is more than a SHACL constraint
 # here): requires (the track requires a capability, the vehicle has it or not), record
-# (rows of a record facet, e.g. raised pantographs), brakingDistance (computed per track).
+# (rows of a record facet, e.g. raised pantographs), brakingDistance (computed per track),
+# checkOnly (the track's value is text: nothing is compared, only the specific check counts).
 COMPAT_ATLAS = {ATLAS + "requires": "requires", ATLAS + "record": "record",
-                ATLAS + "brakingDistance": "brakingDistance"}
+                ATLAS + "brakingDistance": "brakingDistance", ATLAS + "checkOnly": "checkOnly"}
 
 
 @dataclass
@@ -174,7 +175,9 @@ class CompatRule:
     # Vehicle-side choices (atlas:option) of a rule compared by value: each stands for the
     # track values it is compatible with (matches) and those that make the result unknown
     # (maybe, e.g. "allowed under conditions"): [{"value": IRI, "label", "matches": [IRI],
-    # "maybe": [IRI], "path_value": value written on sh:path in Turtle or None, "order"}].
+    # "maybe": [IRI], "path_value": value written on sh:path in Turtle or None, "order",
+    # "no_check": such a vehicle is not concerned by the rule's check}]. On a yes/no facet the
+    # matches and maybe values are true or false.
     options: list[dict] = field(default_factory=list)
     # constraint "record": {"fields": [{"field", "constraint", "characteristic", "no_limit_for"}], "select":
     # {"field", "characteristic", "cap_facets", "unknown_values"} | None}: the rows of the record facet that apply
@@ -221,7 +224,8 @@ class CompatRule:
     # A specific check (atlas:checkFacet, rr:checkPath in rinf-routing): a track with a value on
     # one of these facets, other than the atlas:checkIgnore values, is unknown where it would be
     # compatible, with the atlas:checkMessage ({check}: the values). {"facets": [key],
-    # "ignore": [value], "message": str | None}
+    # "ignore": [value], "only": [value], "message": str | None}. With atlas:checkValue (only)
+    # just these values ask for the check.
     check: dict | None = None
     # What a failure means (atlas:category, atlas:derogable, as rr:category and rr:derogable in
     # rinf-routing; rinf-atlas#163): "technical" (default) means the vehicle cannot run there,
@@ -916,17 +920,22 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
             if want and known[fk].kind != want or not want and known[fk].kind in ("range", "record"):
                 raise ShapeError(f"compatibility.{key}: {constraint} does not fit the {known[fk].kind} facet {fk!r}")
         dt = _iri(r.one(prop, SH + "datatype"))
-        kind = ("terms" if constraint == "input" and r.one(prop, ATLAS + "option") is not None
+        kind = ("terms" if constraint in COMPAT_TERMS | {"input"} and r.one(prop, ATLAS + "option") is not None
                 else "boolean" if constraint == "input" and dt == XSD + "boolean"
-                else "number" if constraint in COMPAT_NUMERIC | {"record", "brakingDistance", "input"}
+                else "number" if constraint in COMPAT_NUMERIC | {"record", "brakingDistance", "checkOnly", "input"}
                 else "boolean" if constraint == "requires" or dt == XSD + "boolean" or known[facets[0]].kind == "boolean"
                 else "terms")
         options = []
         for on in r.objs(prop, ATLAS + "option"):
             o = {"value": _iri(r.one(on, ATLAS + "value")), "label": r.label(on, RDFS + "label"),
-                 "matches": sorted(x for x in (_iri(m) for m in r.objs(on, ATLAS + "matches")) if x),
-                 "maybe": sorted(x for x in (_iri(m) for m in r.objs(on, ATLAS + "maybe")) if x),
-                 "any": r.lit(on, ATLAS + "anyTrack") == "true", "order": int(r.lit(on, SH + "order", "100"))}
+                 "matches": sorted(_term(m) for m in r.objs(on, ATLAS + "matches")),
+                 "maybe": sorted(_term(m) for m in r.objs(on, ATLAS + "maybe")),
+                 "any": r.lit(on, ATLAS + "anyTrack") == "true", "order": int(r.lit(on, SH + "order", "100")),
+                 "no_check": r.lit(on, ATLAS + "noCheck") == "true"}
+            yes_no = not is_input and all(known[fk].kind == "boolean" for fk in facets)
+            if any(isinstance(x, bool) != yes_no for x in o["matches"] + o["maybe"]):
+                raise ShapeError(f"compatibility.{key}: atlas:matches and atlas:maybe are true or false on a yes/no "
+                                 f"facet, else IRIs")
             pv = r.one(on, ATLAS + "pathValue")
             o["path_value"] = _term(pv) if isinstance(pv, (ox.NamedNode, ox.Literal)) else None
             if not o["value"] or not o["label"] or kind != "terms" or not (o["any"] or o["matches"] or is_input):
@@ -1002,7 +1011,8 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
                                  f"on a sh:hasValue rule compared by value")
             may_match[a] = sorted({*may_match.get(a, []), *bs})
         maybe_message = r.label(prop, ATLAS + "messageWhenMaybe")
-        if bool(may_match) != bool(maybe_message):
+        if (may_match and not maybe_message
+                or maybe_message and not may_match and not any(o["maybe"] for o in options)):
             raise ShapeError(f"compatibility.{key}: atlas:mayMatch and atlas:messageWhenMaybe go together")
         combine_over = {None: "all", ATLAS + "AllVehicles": "all", ATLAS + "RaisedPantographs": "pantograph",
                         ATLAS + "LeadingCab": "leading", ATLAS + "TailVehicle": "tail",
@@ -1026,9 +1036,12 @@ def _load_compat(st: ox.Store, r: _Reader, shapes: ShapeSet) -> CompatSet | None
                 raise ShapeError(f"compatibility.{key}: atlas:checkFacet must name facets of the {applies} classes")
             check = {"facets": check_facets,
                      "ignore": sorted((_term(o) for o in r.objs(prop, ATLAS + "checkIgnore")), key=str),
+                     "only": sorted((_term(o) for o in r.objs(prop, ATLAS + "checkValue")), key=str),
                      "message": r.label(prop, ATLAS + "checkMessage")}
-        elif r.one(prop, ATLAS + "checkIgnore") is not None or r.one(prop, ATLAS + "checkMessage") is not None:
-            raise ShapeError(f"compatibility.{key}: atlas:checkIgnore and atlas:checkMessage need atlas:checkFacet")
+        elif (any(r.one(prop, ATLAS + p) is not None for p in ("checkIgnore", "checkValue", "checkMessage"))
+              or any(o["no_check"] for o in options) or constraint == "checkOnly"):
+            raise ShapeError(f"compatibility.{key}: atlas:checkOnly, atlas:checkIgnore, atlas:checkValue, "
+                             f"atlas:checkMessage and atlas:noCheck need atlas:checkFacet")
         section_facets = []
         if applies == "track" and not linked_class:
             on_section = facet_keys([section_class])

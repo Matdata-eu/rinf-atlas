@@ -52,6 +52,15 @@ shape:siding
         atlas:kind "terms" ;
         sh:order 40 ;
     ] ;
+    sh:property [  # RINF 1.1.1.2.2.3, 4743 instances on PROD (vehicle check)
+        sh:path ( era:contactLineSystem era:maxCurrentStandstillPantograph ) ;
+        atlas:facet "contactLineSystem.maxCurrentStandstillPantograph" ;
+        rdfs:label "Maximum current at standstill per pantograph (contact line system)" ;
+        atlas:kind "range" ;
+        sh:datatype xsd:integer ;
+        atlas:unit "A" ;
+        sh:order 45 ;
+    ] ;
     sh:property [  # RINF 1.1.1.2.2.4, 15087 instances in data
         sh:path ( era:contactLineSystem era:conditionalRegenerativeBrake ) ;
         atlas:facet "contactLineSystem.conditionalRegenerativeBrake" ;

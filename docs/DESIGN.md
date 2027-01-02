@@ -172,6 +172,12 @@ PostGIS is read.
   `feature.facets` (`?|`, `<@`, jsonpath comparisons), not pyshacl over the
   graph, so a Europe-wide check is one query (cached per profile and data
   version).
+- Some rules can ask for a specific check but never fail (#364). The permitted
+  contact force is text in RINF, so `atlas:constraint atlas:checkOnly` does not
+  compare it: a text other than `atlas:checkIgnore` makes the track unknown. For
+  hot axle box detection a detector that is not TSI compliant
+  (`atlas:checkValue false` on `atlas:checkFacet`) does so, except for the
+  options with `atlas:noCheck true` (on-board monitoring).
 - Per track and characteristic: compatible, not compatible, or unknown when
   the track has no value for the facet. A track is red if any characteristic
   fails, else yellow if any is unknown, else green. A section of line takes

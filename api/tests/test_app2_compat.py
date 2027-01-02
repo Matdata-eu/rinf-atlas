@@ -59,7 +59,10 @@ INSERT DATA {{ GRAPH <{G}> {{
      era:trainDetectionSystem [ era:trainDetectionSystemType <{C}train-detection/20> ] ;
      era:minimumHorizontalRadius 300 ; era:temperatureRange <{T1_RANGE}> ; era:automaticDroppingDeviceRequired true ;
      era:gradientProfile "+1.0(0.745), -12.5(144.676)" ;
-     era:contactLineSystem [ era:energySupplySystem <{AC25}> ; era:minimumContactWireHeight 5.0 ] ;
+     era:contactLineSystem [ era:energySupplySystem <{AC25}> ; era:minimumContactWireHeight 5.0 ;
+                             era:maxCurrentStandstillPantograph 80 ] ;
+     era:permittedContactForce "60-90" ; era:hasHotAxleBoxDetector true ;
+     era:tracksideHabd [ era:hotAxleBoxDetectorTSICompliant false ] ;
      era:trackLoadCapability [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/D4> ; era:loadCapabilitySpeed 100 ] ,
                              [ era:loadCapabilityLineCategory <{C}load-capability-line-categories/C2> ; era:loadCapabilitySpeed 160 ] .
   <http://ex/X1> a era:Tunnel ; era:isPartOf <http://ex/T1> ; era:rollingStockFireCategory <{C}rolling-stock-fire/30> .
@@ -973,3 +976,95 @@ def test_a_value_that_stands_for_several_matches_any_of_them():
     from app import compat as cx
     rule = {"aliases": {"a": ["b", "c"], "d": "e"}}
     assert [cx.stands_for(rule, x) for x in ("a", "d", "f")] == [["b", "c"], ["e"], ["f"]]
+
+
+STANDSTILL = "contactLineSystem.maxCurrentStandstillPantograph"
+HABD, HABD_TSI = "hasHotAxleBoxDetector", "tracksideHabd.hotAxleBoxDetectorTSICompliant"
+ABM = C + "axle-monitoring/eratv/"
+ONBOARD, TRACKSIDE, SPECIFIC = ABM + "Onboard", ABM + "Trackside", ABM + "SpecificCase"
+SLOW = ABM + "Not_applicable_due_to_low_travelling_speed_acc_to_iDeBo_Assessment"
+
+
+@pytest.mark.parametrize(("facets", "want"), [
+    ({STANDSTILL: [200]}, 0), ({STANDSTILL: [150]}, 0), ({STANDSTILL: [80]}, 2), ({STANDSTILL: [200, 80]}, 2),
+    ({"contactLineSystem.energySupplySystem": [AC25]}, 1), ({}, 1)])
+def test_current_at_standstill(facets, want):
+    """rinf-atlas#364: what each raised pantograph draws, against what the contact line allows."""
+    assert _run({"standstillCurrent": 150}, facets) == {"standstillCurrent": want}
+    # a bi-mode train does not need the contact line
+    assert _run({"standstillCurrent": 150, "energySupplySystem": [AC25, NONE]}, facets)["standstillCurrent"] == 0
+
+
+@pytest.mark.parametrize(("facets", "want", "note"), [
+    ({"permittedContactForce": ["N/A"]}, 0, None), ({"permittedContactForce": ["NOT APPLICABLE"]}, 0, None),
+    ({"permittedContactForce": ["60 N < Fm < 90 N"]}, 1, "contact force of 60 N < Fm < 90 N, which RINF gives as text"),
+    ({"permittedContactForce": ["N/A", "110"]}, 1, "contact force of 110,"), ({}, 1, None)])
+def test_a_contact_force_as_text_is_never_compared(facets, want, note):
+    """The track's value is text: it asks for a specific check, whatever the vehicle's number, and never fails."""
+    for force in (1, 90, 5000):
+        raw, why = _noted({"contactForce": force}, "contactForce", facets)
+        assert raw == want and (note in why if note else not why)
+    assert _run({"contactForce": 90, "energySupplySystem": [AC25, NONE]}, facets)["contactForce"] == 0
+
+
+@pytest.mark.parametrize(("picked", "facets", "want", "note"), [
+    ([TRACKSIDE], {HABD: [True], HABD_TSI: [True]}, 0, None),
+    ([TRACKSIDE], {HABD: [True], HABD_TSI: [False]}, 1, "detector that is not TSI compliant"),
+    ([TRACKSIDE], {HABD: [True], HABD_TSI: [True, False]}, 1, "detector that is not TSI compliant"),
+    ([ONBOARD], {HABD: [True], HABD_TSI: [False]}, 0, None),
+    ([SLOW], {HABD: [True], HABD_TSI: [False]}, 0, None),
+    ([ONBOARD, TRACKSIDE], {HABD: [True], HABD_TSI: [False]}, 1, "detector that is not TSI compliant"),  # a train of both
+    ([SPECIFIC], {HABD: [True]}, 1, "axle bearing monitoring is a specific case"),
+    ([ONBOARD, SPECIFIC], {HABD: [True]}, 1, "axle bearing monitoring is a specific case"),
+    ([SPECIFIC], {HABD: [False]}, 0, None),
+    ([SPECIFIC], {}, 1, None)])
+def test_hot_axle_box_detection(picked, facets, want, note):
+    """It never fails: a detector that is not TSI compliant or a specific case asks for a check."""
+    from app import compat as cx
+    raw, why = _noted({"hotAxleBox": picked}, "hotAxleBox", facets)
+    rules = {r["key"]: r for r in _defs()["compat"]["rules"]}
+    why = why or cx.check_note(rules["hotAxleBox"], {"facets": facets}, {"hotAxleBox": picked}, facets.get(HABD, []), raw, rules)
+    assert raw == want and (note in why if note else not why)
+
+
+def test_a_new_rule_left_empty_is_not_checked():
+    """A profile saved before the rules existed, or a field left empty, changes nothing."""
+    facets = {"wheelSetGauge": [STD], STANDSTILL: [1], "permittedContactForce": ["110"], HABD: [True], HABD_TSI: [False]}
+    for empty in ({}, {"standstillCurrent": None, "contactForce": "", "hotAxleBox": []}):
+        assert _run({"wheelSetGauge": [STD], **empty}, facets) == {"wheelSetGauge": 0}
+
+
+def test_the_new_rules_on_the_network(client):
+    got = client.post("/api/compatibility", json={"env": "prod", "profile": {"standstillCurrent": 100}}).json()
+    # T1 allows 80 A (orange: on request), T2 and T3 do not say
+    assert got["counts"] == {"green": 0, "yellow": 3, "orange": 0, "red": 0}
+    assert got["some_tracks"] == {"orange": ["http://ex/S1"]}
+    x = client.post("/api/compatibility/explain", json={"env": "prod", "iri": "http://ex/S1", "profile": {
+        "standstillCurrent": 80, "contactForce": 70, "hotAxleBox": [TRACKSIDE]}}).json()
+    res = {r["key"]: r for r in next(t for t in x["tracks"] if t["iri"] == "http://ex/T1")["results"]}
+    assert res["standstillCurrent"]["result"] == "ok"
+    assert res["contactForce"]["result"] == "unknown" and "60-90" in res["contactForce"]["note"]
+    assert res["hotAxleBox"]["result"] == "unknown" and "TSI compliant" in res["hotAxleBox"]["note"]
+    rules = {r["key"]: r for r in client.get("/api/compatibility/rules", params={"env": "prod"}).json()["rules"]}
+    assert rules["standstillCurrent"]["range"] == {"min": 80.0, "max": 80.0, "count": 1}
+    assert {o["label"]: o["count"] for o in rules["hotAxleBox"]["options"]} == {
+        "On-board monitoring": 1, "Not applicable, low speed": 1, "Detectable by trackside detectors": 1, "Specific case": 0}
+    said = {k: " ".join(s["text"] for s in rules[k]["explanation"]["steps"]) for k in ("contactForce", "hotAxleBox")}
+    assert "as text" in said["contactForce"] and "other than “N/A” or “NOT APPLICABLE”" in said["contactForce"]
+    assert "“Specific case” is compatible with “No”, unknown with “Yes”" in said["hotAxleBox"]
+    assert "never makes it not compatible" in said["hotAxleBox"] and "the value “No” for" in said["hotAxleBox"]
+    for k, derogable in (("standstillCurrent", True), ("contactForce", False), ("hotAxleBox", False)):
+        assert ("category" in [s["topic"] for s in rules[k]["explanation"]["steps"]]) is derogable  # cannot fail
+    assert "Not for a vehicle with “On-board monitoring” or “Not applicable, low speed”" in said["hotAxleBox"]
+
+
+def test_a_train_takes_the_most_demanding_vehicle_for_the_new_rules():
+    from app import compat as cx
+    rules = _defs()["compat"]["rules"]
+    v = lambda roles, **values: {"roles": roles, "values": values}  # noqa: E731
+    train = cx.Train(vehicles=[v(["leading", "pantograph"], standstillCurrent=80, contactForce=70, hotAxleBox=[ONBOARD]),
+                               v(["pantograph"], standstillCurrent=150, contactForce=120, hotAxleBox=[TRACKSIDE]),
+                               v([], standstillCurrent=900, contactForce=900, hotAxleBox=[ONBOARD])])
+    profile, _ = cx.combine(rules, train)
+    assert (profile["standstillCurrent"], profile["contactForce"]) == (150, 120)  # those with a pantograph raised
+    assert profile["hotAxleBox"] == [ONBOARD, TRACKSIDE]

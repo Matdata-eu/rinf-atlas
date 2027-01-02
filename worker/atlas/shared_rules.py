@@ -165,12 +165,8 @@ def _nested(st, r: _Reader, term) -> str:
 # whole rule (key -> reason), or terms of a rule (key -> {place: reason}, a place as in gaps()). A
 # term may only be left out when the result without it is the same or stricter: leaving it out must
 # never make a track compatible that is not, or that is unknown. Otherwise leave out the whole rule.
-_LATER = "a rule of its own, with facets Atlas does not have yet (rinf-atlas#364)"
 NOT_TAKEN: dict[str, str | dict[str, str]] = {
-    "snowIceHail": _LATER,
-    "standstillCurrent": _LATER,
-    "contactForce": _LATER,
-    "hotAxleBox": _LATER,
+    "snowIceHail": "a rule of its own, which comes next (rinf-atlas#213)",
     "trafficCode": "freight on high-speed lines: not asked for in Atlas yet",
     "wheelSetGauge": {
         "whenNotApplicable": "the same: a track without a value is unknown, whatever it says is not applicable",
@@ -191,12 +187,13 @@ _PLANNER_ONLY = {"mitigation", "group", "messageWhenMissing", "selectBy/messageW
 # every place this adapter reads: the terms on the path from the rule. A term rules.ttl gains
 # later, or uses in another place, is a gap (rinf-atlas#197, #278).
 _READ = {place for under, terms in {
-    "": "allOf alsoFits anyOf brakingDistance category checkIgnore checkMessage checkPath combineBy constraint "
+    "": "allOf alsoFits anyOf brakingDistance category checkIgnore checkMessage checkOnly checkPath checkWhere combineBy constraint "
         "datatype derogable edgePath estimateNote estimateWithout field fitsInCountry impliedValue key lengthFrom "
         "linked mayMatch messageWhenMaybe missingReason noneFrom noneValue notApplicableReason notApplicableWhen option order paramGroup requires "
         "scope selectBy technicalUnless trackNoneReason unit unknownValue valueAlias vehicleDefault vehiclePath "
         "whenMissing withoutLabel withoutMatches withoutValue",
     "alsoFits/": "fits value",
+    "checkWhere/": "path value",
     "brakingDistance/": "caveatPath declaredFrom gradientPath responseDefault responseFrom speedFrom speedPath "
                         "stoppingDistanceFrom stoppingSpeedFrom",
     "field/": "constraint edgePath factor key noLimitFor rank vehiclePath",
@@ -205,7 +202,7 @@ _READ = {place for under, terms in {
     "linked/": "featureClass path valuePath",
     "mayMatch/": "maybe value",
     "notApplicableWhen/": "key rule value",
-    "option/": "anyTrack choice matches maybe pathValue",
+    "option/": "anyTrack choice matches maybe noCheck pathValue",
     "selectBy/": "capPath constraint edgePath key unknownValue vehiclePath",
     "valueAlias/": "sameAs value",
 }.items() for place in (under + t for t in terms.split())}
@@ -292,8 +289,12 @@ def compat_turtle(rules_ttl: str, shapes, overlay_ttl: str) -> str:
             _record(rr, n, own, fields, put, tracks, what)
 
         # a specific check: a track value there turns a pass into "unknown" (rinf-atlas#183)
+        where = r.one(n, RR + "checkWhere")  # only where what the check path leads to has this value (a detector)
         for cp in r.objs(n, RR + "checkPath"):
-            put(ATLAS + "checkFacet", _lit(tracks.key(r.path(cp), what)))
+            path = r.path(cp) if where is None else f"({r.path(cp)}/{r.path(r.one(where, RR + 'path'))})"
+            put(ATLAS + "checkFacet", _lit(tracks.key(path, what)))
+        if where is not None:
+            put(ATLAS + "checkValue", _t(r.one(where, RR + "value")))
         for ci in r.objs(n, RR + "checkIgnore"):
             put(ATLAS + "checkIgnore", _t(ci))
         if (cm := r.label(n, RR + "checkMessage")) is not None:
@@ -368,7 +369,7 @@ def _constraint_of(p: dict) -> str:
 
 def _numeric(p: dict) -> bool:
     c = _constraint_of(p)
-    return (ATLAS + "input" in p and ATLAS + "option" not in p or c in (ATLAS + "brakingDistance", ATLAS + "record")
+    return (ATLAS + "input" in p and ATLAS + "option" not in p or c in (ATLAS + "brakingDistance", ATLAS + "record", ATLAS + "checkOnly")
             or c.startswith(SH) and c[len(SH):] in ("minInclusive", "maxInclusive", "minExclusive", "maxExclusive"))
 
 
@@ -427,6 +428,8 @@ def _compared(rr: _Rules, n, put, tracks: _Facets, shapes, class_of: dict, what:
             put(ATLAS + "responseDefault", _t(rd))
     elif r.lit(n, RR + "requires") == "true":
         put(ATLAS + "constraint", f"<{ATLAS}requires>")
+    elif r.lit(n, RR + "checkOnly") == "true":
+        put(ATLAS + "constraint", f"<{ATLAS}checkOnly>")
     else:
         put(ATLAS + "constraint", f"<{constraint.value}>")
 
@@ -486,6 +489,8 @@ def _options(r: _Reader, n, put) -> None:
         parts += [f"<{ATLAS}maybe> {_t(x)}" for x in r.objs(on, RR + "maybe")]
         if r.lit(on, RR + "anyTrack") == "true":
             parts.append(f"<{ATLAS}anyTrack> true")
+        if r.lit(on, RR + "noCheck") == "true":
+            parts.append(f"<{ATLAS}noCheck> true")
         if (pv := r.one(on, RR + "pathValue")) is not None:
             parts.append(f"<{ATLAS}pathValue> {_t(pv)}")
         put(ATLAS + "option", "[ " + " ; ".join(parts) + " ]")

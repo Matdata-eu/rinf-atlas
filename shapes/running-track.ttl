@@ -289,6 +289,13 @@ shape:running-track
         atlas:kind "boolean" ;
         sh:order 280 ;
     ] ;
+    sh:property [  # RINF 1.1.1.1.7.5, 1566 instances on PROD (vehicle check)
+        sh:path ( era:tracksideHabd era:hotAxleBoxDetectorTSICompliant ) ;
+        atlas:facet "tracksideHabd.hotAxleBoxDetectorTSICompliant" ;
+        rdfs:label "Trackside HABD TSI compliant" ;
+        atlas:kind "boolean" ;
+        sh:order 285 ;
+    ] ;
     sh:property [  # RINF 1.1.1.1.7.9, 61 instances in data
         sh:path era:hotAxleBoxDetectorDirection ;
         atlas:facet "hotAxleBoxDetectorDirection" ;
@@ -343,6 +350,15 @@ shape:running-track
         sh:datatype xsd:integer ;
         atlas:unit "A" ;
         sh:order 350 ;
+    ] ;
+    sh:property [  # RINF 1.1.1.2.2.3, 29790 instances on PROD (vehicle check)
+        sh:path ( era:contactLineSystem era:maxCurrentStandstillPantograph ) ;
+        atlas:facet "contactLineSystem.maxCurrentStandstillPantograph" ;
+        rdfs:label "Maximum current at standstill per pantograph (contact line system)" ;
+        atlas:kind "range" ;
+        sh:datatype xsd:integer ;
+        atlas:unit "A" ;
+        sh:order 355 ;
     ] ;
     sh:property [  # RINF 1.1.1.2.2.4, 112255 instances in data
         sh:path ( era:contactLineSystem era:conditionalRegenerativeBrake ) ;
@@ -435,6 +451,13 @@ shape:running-track
         rdfs:label "Automatic dropping device required" ;
         atlas:kind "boolean" ;
         sh:order 470 ;
+    ] ;
+    sh:property [  # RINF 1.1.1.2.5.2, 97679 instances on PROD, as text (vehicle check)
+        sh:path era:permittedContactForce ;
+        atlas:facet "permittedContactForce" ;
+        rdfs:label "Contact force permitted" ;
+        atlas:kind "terms" ;
+        sh:order 475 ;
     ] ;
     sh:property [  # era:notApplicable on the contact line system: e.g. its type does not apply
         # (RINF Routing reads "type not applicable" as not electrified, rinf-atlas#155)
