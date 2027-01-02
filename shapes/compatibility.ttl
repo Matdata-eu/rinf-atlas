@@ -184,6 +184,22 @@
         <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
     ] ,
     [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "standstillCurrent" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Maximum current at standstill per pantograph" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The contact line's maximum current at standstill per pantograph is not below the current each raised pantograph of the train draws at standstill (A), for heating and air conditioning." ;
+        <http://www.w3.org/ns/shacl#order> 69 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Energy" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "A" ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#integer> ;
+        <http://www.w3.org/ns/shacl#path> ( <http://data.europa.eu/949/configDependentParameter> <http://data.europa.eu/949/maxCurrentStandstillPantograph> ) ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "contactLineSystem.maxCurrentStandstillPantograph" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#minInclusive> ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
+        <https://rinf-atlas.matdata.eu/ns#noneFrom> "energySupplySystem" ;
+        <https://rinf-atlas.matdata.eu/ns#missingReason> "No contact line" ;
+    ] ,
+    [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "etcsLevel" ;
         <http://www.w3.org/2000/01/rdf-schema#label> "ETCS level on board" ;
         <http://www.w3.org/2000/01/rdf-schema#comment> "The track has one of the ETCS levels the on-board equipment supports, or one of the train's class B systems (rr:anyOf). Pick \"No ETCS installed\" for a vehicle without ETCS: it runs on its class B system, and is not compatible where ETCS is the only system on the track." ;
@@ -199,6 +215,26 @@
         <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#LeadingCab> ;
         <https://rinf-atlas.matdata.eu/ns#anyOf> "trainProtection" ;
         <https://rinf-atlas.matdata.eu/ns#allOf> "etcs" ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "contactForce" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Mean contact force" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The contact force the track permits is published as text, so it is not compared: a train with a stated mean contact force passes where RINF gives a value, and needs a specific check where that value is more than a placeholder. It never fails." ;
+        <http://www.w3.org/ns/shacl#order> 71 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Energy" ;
+        <https://rinf-atlas.matdata.eu/ns#unit> "N" ;
+        <http://www.w3.org/ns/shacl#path> ( <http://data.europa.eu/949/configDependentParameter> <http://data.europa.eu/949/vehicleContactForce> ) ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "permittedContactForce" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#checkOnly> ;
+        <https://rinf-atlas.matdata.eu/ns#checkFacet> "permittedContactForce" ;
+        <https://rinf-atlas.matdata.eu/ns#checkIgnore> "N/A", "NOT APPLICABLE" ;
+        <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the track permits a contact force of {check}, which RINF gives as text." ;
+        <https://rinf-atlas.matdata.eu/ns#combineOver> <https://rinf-atlas.matdata.eu/ns#RaisedPantographs> ;
+        <https://rinf-atlas.matdata.eu/ns#combineBy> <https://rinf-atlas.matdata.eu/ns#Max> ;
+        <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#double> ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
+        <https://rinf-atlas.matdata.eu/ns#noneFrom> "energySupplySystem" ;
+        <https://rinf-atlas.matdata.eu/ns#missingReason> "No contact line" ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "etcsSystemCompatibility" ;
@@ -572,6 +608,22 @@
         <https://rinf-atlas.matdata.eu/ns#compareTo> "isQuietRoute" ;
         <https://rinf-atlas.matdata.eu/ns#constraint> <https://rinf-atlas.matdata.eu/ns#requires> ;
         <https://rinf-atlas.matdata.eu/ns#category> <https://rinf-atlas.matdata.eu/ns#Operational> ;
+    ] ,
+    [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "hotAxleBox" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Hot axle box detection" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "The train's axle bearing condition monitoring suits the track's hot axle box detectors. It never fails: a detector that is not TSI compliant, or a specific case on a track with a detector, asks for a check." ;
+        <http://www.w3.org/ns/shacl#order> 345 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Equipment the track may require" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/axleBearingConditionMonitoring> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "hasHotAxleBoxDetector" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
+        <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/axle-monitoring/eratv/Onboard> ; <http://www.w3.org/2000/01/rdf-schema#label> "On-board monitoring" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#anyTrack> true ; <https://rinf-atlas.matdata.eu/ns#noCheck> true ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/axle-monitoring/eratv/Not_applicable_due_to_low_travelling_speed_acc_to_iDeBo_Assessment> ; <http://www.w3.org/2000/01/rdf-schema#label> "Not applicable, low speed" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#anyTrack> true ; <https://rinf-atlas.matdata.eu/ns#noCheck> true ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/axle-monitoring/eratv/Trackside> ; <http://www.w3.org/2000/01/rdf-schema#label> "Detectable by trackside detectors" ; <http://www.w3.org/ns/shacl#order> 3 ; <https://rinf-atlas.matdata.eu/ns#anyTrack> true ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/axle-monitoring/eratv/SpecificCase> ; <http://www.w3.org/2000/01/rdf-schema#label> "Specific case" ; <http://www.w3.org/ns/shacl#order> 4 ; <https://rinf-atlas.matdata.eu/ns#matches> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ; <https://rinf-atlas.matdata.eu/ns#maybe> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ] ;
+        <https://rinf-atlas.matdata.eu/ns#checkFacet> "tracksideHabd.hotAxleBoxDetectorTSICompliant" ;
+        <https://rinf-atlas.matdata.eu/ns#checkValue> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ;
+        <https://rinf-atlas.matdata.eu/ns#checkMessage> "Specific check needed: the track has a hot axle box detector that is not TSI compliant." ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
+        <https://rinf-atlas.matdata.eu/ns#messageWhenMaybe> "Specific check needed: the track has a hot axle box detector and the vehicle's axle bearing monitoring is a specific case." ;
     ] ,
     [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "fireCategory" ;

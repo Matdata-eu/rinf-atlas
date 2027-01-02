@@ -145,12 +145,22 @@ def option_sets(rule: dict, picked: list) -> tuple[list[str], list[str]]:
 
 def check_hits(rule: dict, facets: dict[str, list]) -> list:
     """The track's values on the facets of the rule's specific check (atlas:checkFacet), other
-    than the atlas:checkIgnore values: any of them makes a compatible track unknown."""
+    than the atlas:checkIgnore values (with atlas:checkValue: only those values): any of them makes a
+    compatible track unknown."""
     chk = rule.get("check")
     if not chk:
         return []
     ignore = {json.dumps(x) for x in chk.get("ignore") or []}
-    return [v for fk in chk["facets"] for v in facets.get(fk) or [] if json.dumps(v) not in ignore]
+    only = {json.dumps(x) for x in chk.get("only") or []}
+    return [v for fk in chk["facets"] for v in facets.get(fk) or []
+            if json.dumps(v) not in ignore and (not only or json.dumps(v) in only)]
+
+
+def no_check(rule: dict, v: Any) -> bool:
+    """Whether every choice of the vehicle is one the rule's specific check does not concern
+    (atlas:noCheck, e.g. on-board monitoring and a trackside detector)."""
+    free = {o["value"] for o in rule.get("options") or [] if o.get("no_check")}
+    return bool(free) and not is_empty(v) and set(v if isinstance(v, list) else [v]) <= free
 
 
 def maybe_message(rule: dict, edge: list, vehicle: Any) -> str:
@@ -312,6 +322,13 @@ def _local_name(iri: str) -> str:
     return iri.rstrip("/").rsplit("/", 1)[-1]
 
 
+def _said(v: Any, labels: dict[str, str]) -> str:
+    """A track value in words: its label, or yes and no."""
+    if isinstance(v, bool):
+        return "Yes" if v else "No"
+    return labels.get(v) or _local_name(v) if isinstance(v, str) else str(v)
+
+
 def _quote(text: str) -> str:
     return f"“{text}”"
 
@@ -354,7 +371,7 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
     def say(topic: str, text: str) -> None:
         steps.append({"topic": topic, "text": text})
 
-    c = rule["constraint"]
+    c, fails = rule["constraint"], rule["constraint"] != "checkOnly"
     pooled = f" The values of {names} are taken together." if len(compared) > 1 else ""
     linked = class_labels.get(rule.get("linked_class") or "", rule.get("linked_class") or "").lower()
     if linked:
@@ -374,13 +391,22 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
             if o.get("any"):
                 opts.append(f"{_quote(o['label'])} is compatible with every {where}")
                 continue
-            ok = _join([_quote(labels.get(x) or _local_name(x)) for x in o["matches"]], "or")
-            maybe = _join([_quote(labels.get(x) or _local_name(x)) for x in o["maybe"]], "or")
+            ok = _join([_quote(_said(x, labels)) for x in o["matches"]], "or")
+            maybe = _join([_quote(_said(x, labels)) for x in o["maybe"]], "or")
             opts.append(f"{_quote(o['label'])} is compatible with {ok}" + (f", unknown with {maybe}" if maybe else ""))
         every = "every value" if c == "in" else "one value"
-        say("compare", f"The vehicle picks what it does: {'; '.join(opts)}. On the {where}, {every} of {names} must "
-                       f"suit that choice; any other value is not compatible. Values that allow it only under "
-                       f"conditions make the result unknown.{pooled}")
+        # a choice that leaves no other value cannot fail (hot axle box detection)
+        fails = not all(o.get("any") or {True, False} <= {x for x in o["matches"] + o["maybe"] if isinstance(x, bool)}
+                        for o in rule["options"])
+        say("compare", f"The vehicle picks what it does: {'; '.join(opts)}. "
+                       + (f"On the {where}, {every} of {names} must suit that choice; any other value is not "
+                          f"compatible. Values that allow it only under conditions make the result unknown."
+                          if fails else f"It is compared with {names} on the {where}, and never makes it not "
+                                        f"compatible.") + pooled)
+    elif c == "checkOnly":
+        say("compare", f"RINF gives {names} as text, which cannot be compared with {own}. A {where} with a value is "
+                       f"compatible, unless that value asks for a specific check. It never makes a {where} not "
+                       f"compatible.{pooled}")
     elif c == "requires":
         say("compare", f"A {where} whose {names} is true requires it: a vehicle without it is not compatible "
                        f"there, and compatible where the value is false. A vehicle that has it is compatible with "
@@ -571,11 +597,14 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
     chk = rule.get("check")
     if chk:
         cf = _join([_quote(flabel.get(x, x)) for x in chk["facets"]], "or")
-        ign = [labels.get(v) or _local_name(v) if isinstance(v, str) else ("true" if v is True else "false" if v is False
-               else str(v)) for v in chk.get("ignore") or []]
-        but = f" other than {_join([_quote(x) for x in ign], 'or')}" if ign else ""
-        say("check", f"A {where} with a value for {cf}{but} needs a specific check: it is unknown where it would "
-                     f"be compatible, and the detail says why.")
+        shown = lambda vs: _join([_quote(labels.get(v) or _local_name(v) if isinstance(v, str) and v.startswith("http")  # noqa: E731
+                                         else v if isinstance(v, str) else _said(v, labels)) for v in vs], "or")
+        but = f" other than {shown(chk['ignore'])}" if chk.get("ignore") else ""
+        value = f"the value {shown(chk['only'])}" if chk.get("only") else "a value"
+        free = [o["label"] for o in rule.get("options") or [] if o.get("no_check")]
+        say("check", f"A {where} with {value} for {cf}{but} needs a specific check: it is unknown where it would "
+                     f"be compatible, and the detail says why."
+                     + (f" Not for a vehicle with {_join([_quote(x) for x in free], 'or')}." if free else ""))
 
     # a record filter (e.g. the load capability speed)
     rf = rule.get("record_filter")
@@ -638,7 +667,7 @@ def explain_rule(rule: dict, by_key: dict[str, dict], track_classes: list[str], 
         say("category", "Operational: when it fails, the vehicle can still run under a condition the railway "
                         "undertaking handles in its planning, so the track is compatible with conditions (orange), "
                         "not red.")
-    elif rule.get("derogable"):
+    elif rule.get("derogable") and fails:
         say("category", "Technical, but the infrastructure manager can accept it on request (an exceptional "
                         "transport): when it fails, the track is compatible with conditions (orange), not red.")
     say("train", f"In a train: {combine_phrase(rule)}.")
@@ -917,7 +946,7 @@ def check_note(rule: dict, row: dict, profile: dict[str, Any], vals: list, raw: 
     c = rule["constraint"]
     facets, sec = row.get("facets") or {}, row.get("section_facets") or {}
     hits = check_hits(rule, facets)
-    if hits and raw != FAIL:
+    if hits and raw != FAIL and not no_check(rule, profile.get(rule["key"])):
         return check_message(rule, hits)
     if raw == FAIL and rule.get("technical_unless"):
         return brake_note(rule, profile, {k: r.get("label") or k for k, r in rules.items()})
@@ -961,5 +990,5 @@ def check_note(rule: dict, row: dict, profile: dict[str, Any], vals: list, raw: 
                     else f"The row for a {f} up to {at:g} applies (the vehicle's is {n:g})")
         return None
     if rule.get("options") and raw == UNKNOWN and vals:
-        return "Allowed only under conditions"
+        return rule.get("maybe_message") or "Allowed only under conditions"
     return None

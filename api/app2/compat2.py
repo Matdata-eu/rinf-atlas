@@ -713,7 +713,7 @@ def compile_profile(rules: list[dict], profile: dict[str, Any]) -> tuple[list[Py
                 c = _with_other_rule(c, r, judged)
             elif c is not None and judged and r.get("term_values") and sorted(o["facets"]) == sorted(r["facets"]):
                 c = _either(judged, _compile_rule(r, v, profile, by_key, terms_allowed(but=o["key"])), c)
-        if c is not None and r.get("check") and not r.get("linked_class"):
+        if c is not None and r.get("check") and not r.get("linked_class") and not cx.no_check(r, v):
             c = _with_check(c, r)
         ew = r.get("estimate_without")
         if c is not None and ew and r.get("estimate_note") and cx.is_empty(profile.get(ew)):
@@ -1018,6 +1018,9 @@ def _compile_rule(r: dict, v: Any, profile: dict, by_key: dict, allowed: dict) -
             dist = cx.braking_distance(speed, d, resp)
             return FAIL if any(_is_num(y) and y < dist for y in vals) else OK
         return check(braking)
+    if c == "checkOnly":  # the track's value is text: only its specific check says something (_with_check)
+        cx._number(v, key)
+        return check(lambda vals, x: OK)
     if c in cx._VIOLATES and r.get("term_values"):
         ok = allowed[tuple(sorted(r["facets"]))]
         listed = set(r["term_values"])
@@ -1423,13 +1426,13 @@ def _rules(env: str, idx: Index) -> dict:
         item["combine_by"] = cx.combine_by(r)
         item["combine_text"] = cx.combine_phrase(r)
         if r.get("options"):
-            counts = {x["value"]: x["n"] for x in rows if isinstance(x["value"], str)}
+            counts = {_key(x["value"]): x["n"] for x in rows}
             for o in item["options"]:
-                o["count"] = sum(counts.values()) if o.get("any") else sum(counts.get(mm, 0) for mm in o["matches"])
-            iris |= {mm for o in r["options"] for mm in o["matches"] + o["maybe"]}
+                o["count"] = sum(counts.values()) if o.get("any") else sum(counts.get(_key(mm), 0) for mm in o["matches"])
+            iris |= {mm for o in r["options"] for mm in o["matches"] + o["maybe"] if isinstance(mm, str)}
             out.append(item)
             continue
-        if r["constraint"] in ("input", "record", "brakingDistance"):
+        if r["constraint"] in ("input", "record", "brakingDistance", "checkOnly"):
             item["range"] = None
             out.append(item)
             continue

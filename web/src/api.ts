@@ -550,7 +550,10 @@ export interface CompatOption {
   value: string; label: string; order: number;
   /** Suits any track value (e.g. not fitted). */
   any: boolean;
-  matches: string[]; maybe: string[];
+  /** Track values that suit it, and those it suits only under conditions: IRIs, or yes and no. */
+  matches: (string | boolean)[]; maybe: (string | boolean)[];
+  /** The rule's specific check (a value of another facet) does not concern it. */
+  no_check?: boolean;
   /** The boolean the rule's ERA property has for this option (Turtle export / import). */
   path_value?: boolean | null;
   /** Tracks whose values make this option compatible. */

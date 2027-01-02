@@ -301,3 +301,28 @@ test('axle load without mass per metre says it is only an estimate (rinf-atlas#1
   await mass.getByRole('spinbutton').fill('8');
   await expect(note).toBeHidden();
 });
+
+test('standstill current, contact force and axle bearing monitoring come from ERATV and can be edited (rinf-atlas#364)', async ({ page, errors: _ }) => {
+  const panel = await addType(page, ETR);
+  const ABM = 'http://data.europa.eu/949/concepts/axle-monitoring/eratv/';
+  const saved = async () => (await page.evaluate(() => JSON.parse(localStorage.getItem('atlas-vehicle-profiles')!).profiles) as
+    { name: string; values: Record<string, unknown> }[]).filter((p) => p.name.includes('1435mm /'));
+  for (const { name, values } of await saved()) {
+    expect(values.contactForce, name).toBe(70);
+    expect(values.hotAxleBox, name).toEqual([`${ABM}Trackside`]);
+    expect(values.standstillCurrent, name).toBe(name.includes('DC 3kV') ? 182 : undefined); // given for DC only
+  }
+  const open = async (key: string) => {
+    const block = panel.locator(`[data-rule="${key}"]`);
+    if (await block.evaluate((s) => s.classList.contains('collapsed'))) await block.locator('.facet-head').click();
+    return block;
+  };
+  await expect(panel.locator('[data-rule="contactForce"] .compat-filled')).toHaveText('70 N');
+  const current = await open('standstillCurrent');
+  await current.locator('input[type=number]').fill('150');
+  await current.locator('input[type=number]').blur();
+  await expect(current.locator('.compat-filled')).toHaveText('150 A');
+  const axle = await open('hotAxleBox');
+  await axle.getByLabel('On-board monitoring').check();
+  await expect(axle.locator('.compat-filled')).toHaveText('On-board monitoring');
+});

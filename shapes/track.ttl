@@ -271,6 +271,15 @@ shape:track
         atlas:unit "A" ;
         sh:order 290 ;
     ] ;
+    sh:property [  # RINF 1.1.1.2.2.3, 1864 instances on PROD (vehicle check)
+        sh:path ( era:contactLineSystem era:maxCurrentStandstillPantograph ) ;
+        atlas:facet "contactLineSystem.maxCurrentStandstillPantograph" ;
+        rdfs:label "Maximum current at standstill per pantograph (contact line system)" ;
+        atlas:kind "range" ;
+        sh:datatype xsd:integer ;
+        atlas:unit "A" ;
+        sh:order 295 ;
+    ] ;
     sh:property [  # RINF 1.1.1.2.2.4, 4016 instances in data
         sh:path ( era:contactLineSystem era:conditionalRegenerativeBrake ) ;
         atlas:facet "contactLineSystem.conditionalRegenerativeBrake" ;
@@ -346,6 +355,13 @@ shape:track
         rdfs:label "Current or power limitation on board required (contact line system)" ;
         atlas:kind "boolean" ;
         sh:order 390 ;
+    ] ;
+    sh:property [  # RINF 1.1.1.2.5.2, 7890 instances on PROD, as text (vehicle check)
+        sh:path era:permittedContactForce ;
+        atlas:facet "permittedContactForce" ;
+        rdfs:label "Contact force permitted" ;
+        atlas:kind "terms" ;
+        sh:order 395 ;
     ] ;
     sh:property [  # RINF 1.1.1.2.5.3, 4016 instances in data
         sh:path era:automaticDroppingDeviceRequired ;

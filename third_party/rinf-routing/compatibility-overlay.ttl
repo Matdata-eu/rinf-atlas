@@ -114,6 +114,10 @@
 #                      lowers the deceleration by g·i/1000. (atlas:caveatFacet, a boolean facet
 #                      that makes a true track unknown, is kept for older shapes:
 #                      use atlas:checkFacet)
+#   atlas:checkOnly    RINF gives the track's value as text, which cannot be compared
+#                      (the permitted contact force): a track with a value is compatible,
+#                      unless the value asks for a specific check (atlas:checkFacet), one
+#                      without is unknown, and the rule never fails
 #   atlas:input true   (no atlas:constraint, no atlas:compareTo) a value only
 #                      read by other rules, e.g. the maximum speed
 # and, with any constraint:
@@ -128,14 +132,19 @@
 #   atlas:checkFacet   facet key(s) of a specific check: a track with a value there
 #                      (other than the atlas:checkIgnore values) is unknown where
 #                      it would be compatible, with atlas:checkMessage ({check}:
-#                      the values). rr:checkPath in rinf-routing
+#                      the values). rr:checkPath in rinf-routing. With atlas:checkValue only
+#                      these values ask for the check (rr:checkWhere: a detector that is not
+#                      TSI compliant)
 #   atlas:option       [ atlas:value <IRI> ; rdfs:label ; sh:order ;
 #                      atlas:matches <track values> ; atlas:maybe <track values> ;
 #                      atlas:anyTrack true ; atlas:pathValue true|false ]: the
 #                      vehicle picks one of these instead of track values. It is
 #                      compatible with the matches, unknown with the maybe values
 #                      (allowed under conditions); anyTrack: with every value.
-#                      pathValue is the boolean ERA records at sh:path (Turtle)
+#                      pathValue is the boolean ERA records at sh:path (Turtle).
+#                      On a yes/no facet matches and maybe are true or false. noCheck true:
+#                      such a vehicle is not concerned by the atlas:checkFacet.
+#                      atlas:messageWhenMaybe says why such a track is unknown
 #   atlas:recordFilter [ atlas:facet <record facet> ; atlas:field <name> ;
 #                      atlas:selectBy [...] ]: with the vehicle's value for
 #                      selectBy, only the field of the rows that apply is
@@ -216,4 +225,11 @@ shape:vehicle-compatibility
             [ atlas:value atlas:SafeConsistLengthNone ; atlas:sameAs <http://data.europa.eu/949/concepts/safe-consist-length/00> ] ,
             [ atlas:value atlas:SafeConsistLengthSil2 ; atlas:sameAs <http://data.europa.eu/949/concepts/safe-consist-length/02> ] ,
             [ atlas:value atlas:SafeConsistLengthSil4 ; atlas:sameAs <http://data.europa.eu/949/concepts/safe-consist-length/04> ] ;
+    ] ;
+    # Atlas reads whether a track's detector is TSI compliant, not which detector it is, so the
+    # message does not name it as the shared one does
+    sh:property [
+        atlas:characteristic "hotAxleBox" ;
+        atlas:checkMessage "Specific check needed: the track has a hot axle box detector that is not TSI compliant." ;
+        atlas:messageWhenMaybe "Specific check needed: the track has a hot axle box detector and the vehicle's axle bearing monitoring is a specific case." ;
     ] .

@@ -133,6 +133,8 @@ def test_the_terms_that_make_atlas_less_strict_are_taken_over():
 
 
 @pytest.mark.parametrize("term, broken, message", [
+    ("rr:matches false ; rr:maybe true ]", "rr:matches abm:Onboard ; rr:maybe true ]", "are true or false on a yes/no"),
+    ("rr:checkPath era:permittedContactForce ;", "", "need atlas:checkFacet"),
     ("rr:messageWhenMaybe", "rdfs:seeAlso", "atlas:messageWhenMaybe go together"),
     ("[ rr:rule rule:lineCategory ]", "[ rr:rule rule:axleLoad ]", "must name another rule"),
 ])
@@ -148,3 +150,20 @@ def test_a_term_that_is_not_complete_is_an_error(tmp_path, term, broken, message
         (tmp_path / "shapes" / "compatibility.ttl").write_text(
             shared_rules.generate(tmp_path / "shapes", tmp_path / "vendor"))
         load_shapes(tmp_path / "shapes")
+
+
+def test_checks_that_rinf_gives_as_text_or_of_a_detector():
+    """rinf-atlas#364: rr:checkOnly, rr:checkWhere and rr:noCheck, and yes/no values of an option."""
+    shapes = load_shapes(ROOT / "shapes")
+    rules = {r.key: r for r in shapes.compat.rules}
+    force, hot = rules["contactForce"], rules["hotAxleBox"]
+    assert (force.constraint, force.kind, force.combine_by) == ("checkOnly", "number", "max")
+    assert force.check["ignore"] == ["N/A", "NOT APPLICABLE"] and force.check["only"] == []
+    assert hot.kind == "terms" and hot.check["only"] == [False] and hot.maybe_message
+    assert [(o["any"], o["no_check"], o["matches"], o["maybe"]) for o in hot.options] == [
+        (True, True, [], []), (True, True, [], []), (True, False, [], []), (False, False, [False], [True])]
+    # every class of track has the facets, whichever its own shape lists
+    by_key = {c.key: c for c in shapes.classes}
+    for c in shapes.compat.track_classes:
+        keys = {f.key for f in shapes.all_facets(by_key[c])}
+        assert {*force.facets, *hot.facets, *hot.check["facets"], *rules["standstillCurrent"].facets} <= keys
