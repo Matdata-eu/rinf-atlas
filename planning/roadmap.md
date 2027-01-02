@@ -32,58 +32,61 @@ changes to its scope or order. An issue's release is its milestone.
 - Edit RINF, or be another place to upload it to.
 - Be a general SPARQL workbench, or a map server for other data: that is TripleTrail.
 
-## Now: 2.5.0, right answers
+## Now: 2.6.0, clear for a first visit and for reuse
 
-**Goal:** what a user reads in Atlas 2.5.0 is what RINF says, on every opened link.
-
-| | Issues |
-|---|---|
-| Links and pages that open empty or broken | #271, #287, #288 |
-| Requirement views that count wrongly or can't be read | #273 (needs TripleTrail), #274, #275, #315 |
-| Vehicle check and vehicle profiles | #278, #301, #302, #303 |
-| Things that are not where, or what, the map says | #276, #285 (needs TripleTrail), #316 |
-
-**Exit criteria**
-
-- Shared links show their data at every load, also when a part of the link is no longer valid.
-- A country without contact line data reads "data missing", not "0 % electrified", and the
-  kilometres of a requirements table match the declared lengths.
-- A vehicle profile from ERATV or Turtle is never less strict than its source, and a track that
-  asks for no train protection refuses no vehicle for it.
-- Showing only what is valid today (#272, already on `main`) works in every view.
-
-If one of #273, #278, #285 or #287's Explore button still waits on another project when the rest is
-done, 2.5.0 ships without it.
-
-## Next: 2.6.0, clear for a first visit and for reuse
+2.5.0, right answers, is live since 1 January 2027.
 
 **Goal:** someone who opens Atlas for the first time finds a station or line, understands the values,
 and can reuse the data without asking.
 
-| | Issues |
-|---|---|
-| Values people can read: units, names, codes | #280, #281, #282, #286, #297 |
-| Finding things | #283, #293, #298 |
-| Reuse: exports, licence, GIS, docs | #284, #289, #290, #294, #295 |
-| Accessibility | #291, #292 |
-| Map colours and routes across borders | #277, #279 |
-| Safe updates from ERA | #251 |
+It is all on `main`: names, units and codes, the empty search, citing the data, keyboard and screen
+reader, routes across a border, links that outlive a yearly edition, stations drawn at their own
+position, and exports that say the same as the app. What is left is the release itself.
 
 **Exit criteria**
 
-- The searches of #298 and #283 find the station or line, or say why not.
+- A search says why it finds nothing, never shows the results of another search, and goes to where
+  the station is.
 - Every number in the details and exports has a unit, and column names in an export are unique.
 - The documented way into QGIS works as written, and an export says how to cite it.
 - An automated accessibility check finds no serious problem on the main screens.
+- A requirement check that could not be computed comes back by itself.
+
+2.6.0 ships with TripleTrail 0.7.2 and doesn't wait for a newer one. What needs one is in 2.7.0.
+
+## Next: 2.7.0, more of what the data says
+
+**Goal:** the map and the tables show every value a track or section has, with the declared lengths.
+
+| | Issues |
+|---|---|
+| Kilometres as declared | #273 (needs TripleTrail) |
+| Map colours for tracks with several values | #279 (needs TripleTrail) |
+| The station itself first in a search | #298 (needs TripleTrail) |
+| An OGC API with only what a GIS user needs | #290 (needs TripleTrail) |
+| Vehicle check: current at standstill, contact force, hot axle boxes, snow and ice | #364, #213 |
+| Requirement checks and counts right after a data load | #315, #379 (need TripleTrail) |
+| The Explore button on describe pages | #287 (needs TripleTrail) |
+| Links to an element that outlive a yearly edition | #480 |
+
+**Exit criteria**
+
+- The kilometres of a requirements table match the declared lengths.
+- A map of class B systems or gauging shows the most frequent combinations instead of "Mixed".
+- The searches of #298 give the station as the first result.
+
+- The four vehicle check rules answer "unknown" for a track or vehicle without the value.
+
+About one item in five that is ready to build is a clean-up. No release waits for those.
 
 ## Later
 
 Not scheduled, no order yet.
 
-- **The remaining TSI OPE Appendix D1 checks** in the vehicle check: #162 with #213, #215, #216 and
+- **The remaining TSI OPE Appendix D1 checks** in the vehicle check: #162 with #215, #216 and
   #217, and #166.
 - **Macro and meso levels** of the network: #67, parked until it is thought through.
-- **Small improvements**: #296, #299, #300, #304.
+- **Austria's sections of line**, drawn too long until its data is corrected: #316.
 - **New directions**, each needing an issue and Mathias's go first: what changed between two versions
   of a dataset, completeness per infrastructure manager, comparing PROD with UAT, and own data on top
   of RINF.
