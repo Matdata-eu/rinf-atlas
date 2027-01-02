@@ -1,7 +1,36 @@
 [
   {
+    "version": "2.6.0",
+    "date": "2027-01-02",
+    "new": [
+      "A line profile goes on across a border, where both countries give the same border point in RINF.",
+      "A link to a route keeps working when its stations get a new address or leave RINF, as German stations do every New Year.",
+      "An element that is no longer valid offers the same station, section or tunnel as it is valid today.",
+      "The details of an element start with its RINF code, such as the UOPID, with a copy button.",
+      "A filter on an infrastructure manager says which elements RINF gives no manager for, and can include them.",
+      "Full exports have the columns Valid from and Valid until, and one with the infrastructure manager's name.",
+      "Maps on other websites can show the map tiles and GeoJSON of Atlas."
+    ],
+    "improved": [
+      "The vehicle check says \"not compatible\" less often where that isn't certain, for example for tracks without class B train protection.",
+      "Lengths, radii and distances have fixed colour classes, and a section of line takes the colour of its tightest curve.",
+      "Data quality is judged on all results: every element has its worst severity, in red, orange or blue, or says \"Not checked\".",
+      "Results show the country and the infrastructure manager instead of a web address.",
+      "The graph of an element opens at a size you can read, with zoom buttons.",
+      "Atlas works better with the keyboard, a screen reader, on a phone and for people who prefer less motion.",
+      "Messages say what happened: why a search finds nothing, which filter does not apply, and what could not be computed."
+    ],
+    "fixed": [
+      "Paris-Nord and other French stations are found and drawn in France again, not in the desert.",
+      "Hot axle box detectors that don't exist are left out: 1,572 remain of 72,275.",
+      "A curve radius of 0 counts as not given, no longer as the tightest curve.",
+      "A class that you didn't tick keeps its number, instead of showing 0.",
+      "Coded values in full exports have their name again, for Greece, Germany and others."
+    ]
+  },
+  {
     "version": "2.5.0",
-    "date": "2026-12-26",
+    "date": "2027-01-01",
     "new": [
       "The map, counts, results, exports and vehicle check show only what is valid today. Under Show in the filter panel you can pick what is not valid yet, no longer valid, or everything."
     ],
