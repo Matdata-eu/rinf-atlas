@@ -1,6 +1,6 @@
 // RINF Atlas 2.0: the line profile, read from TripleTrail over SPARQL.
 import { readFile } from 'node:fs/promises';
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import type { PointCode, ProfileSpec } from '../src/api';
 import { store } from '../src/state';
 import { buildHash, parseHash } from '../src/url';
@@ -244,6 +244,11 @@ test('the link of a route gets the codes of its stations', async ({ page, errors
   const mode = (name: string) => panel.getByRole('button', { name, exact: true });
   const sent: unknown[] = [];
   page.on('request', (r) => { if (r.url().endsWith('/api/profile')) sent.push(r.postDataJSON().codes); });
+
+  // the metadata comes in while the route is still loading, which must not start it again
+  const slow = (ms: number) => async (r: Route) => { await new Promise((d) => setTimeout(d, ms)); await r.continue(); };
+  await page.route('**/api/meta?*', slow(300));
+  await page.route('**/api/profile', slow(700));
 
   // an older link opens as before, and then has them without another step for Back
   await openApp(page, lp);
