@@ -292,6 +292,8 @@ async function load() {
   } catch (e) {
     if (isAbort(e)) return;
     data = null;
+    // The metadata came in meanwhile: this may have failed because the data was still being prepared.
+    if (!s.meta && store.get().meta) { loadSoon(); return; }
     error = (e as Error).message;
   }
   loading = false;
@@ -866,7 +868,7 @@ export function initProfile(fromLink = false) {
     if (changed(s, prev, 'profile') && isApplyingUrl()) fittedFor = fitKey(s.profile);
     if (changed(s, prev, 'profile', 'profileOpen', 'env')) { renderForm(); loadSoon(); }
     else if (changed(s, prev, 'profileRows', 'validity') && s.profileOpen) loadSoon();
-    else if (changed(s, prev, 'meta') && s.profileOpen && !data) loadSoon();
+    else if (changed(s, prev, 'meta') && s.profileOpen && !data && !loading) loadSoon();
   });
   applyOpen();
   renderAll();
