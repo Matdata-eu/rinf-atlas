@@ -146,6 +146,13 @@ DB InfraGO gives every station another address each year, so links would stop wo
                      "period": {"from": "2027-01-01", "until": null}}}]
 ```
 
+The optional `codes` of a request say which point an address stood for, in case it is no longer in the data:
+`[{iri, uopid, graph}]`, at most 100 (`graph`, the dataset, can be null). They are used only for such an address.
+Atlas then takes the operational point in the scope with that `era:uopid` in that dataset or, when the dataset
+has none, in any dataset, and only when it is exactly one. `replaced` has it with the `status` `gone` and no period.
+Otherwise the `404` says whether no point has the code, or several. The answer to a route has `codes` too, in the same
+form, for the points that were asked for, so that a link can hold them ([urls.md](urls.md#line-profile)).
+
 Lengths are `lengthOfSectionOfLine`, else the geometry's length
 (`length_estimated: true`).
 

@@ -463,6 +463,13 @@ def lines(env: str, q: str = "", limit: int = Query(20, ge=1, le=100), validity:
     return out[:limit]
 
 
+class PointCode(BaseModel):
+    """An operational point of a route link by its UOPID and dataset, for when its address is gone."""
+    iri: str
+    uopid: str = Field(min_length=1, max_length=200)
+    graph: str | None = None
+
+
 class ProfileRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
     env: str
@@ -472,29 +479,83 @@ class ProfileRequest(BaseModel):
     from_: str | None = Field(None, alias="from")
     to: str | None = None
     via: list[str] = Field(default_factory=list)
+    codes: list[PointCode] = Field(default_factory=list, max_length=100)
     params: list[str] | None = None
     reverse: bool = False
     # The sections a line or a route is made of (a list of sections is taken as it is).
     validity: Validity = "today"
 
 
-def _unknown_points(env: str, d: dict, stops: list[str]) -> str | None:
-    """Which of a route's points (start, via points, end) no dataset has, as a sentence; None when all are known."""
-    cls = _class(d, OP_CLASS)
-    if not cls:
-        return None
-    known = {r["x"]["value"] for r in m.select(env, f"SELECT DISTINCT ?x WHERE {{ {_values_block('x', list(dict.fromkeys(stops)))} "
-                                                    f"?x a <{cls['class_iri']}> }}")}
+def _not_in_data(env: str, d: dict, stops: list[str]) -> list[str]:
+    """Which of a route's points no dataset has."""
+    if not _class(d, OP_CLASS):
+        return []
+    points = list(dict.fromkeys(stops))
+    known = {r["x"]["value"] for r in m.select(env, f"SELECT DISTINCT ?x WHERE {{ {_values_block('x', points)} "
+                                                    f"?x a <{_class_iri(d, OP_CLASS)}> }}")}
+    return [x for x in points if x not in known]
+
+
+# What a point found by its code would be in the scope, for the message that there is none.
+_IN_SCOPE = {"today": "is valid today", "not_yet": "will be valid later", "no_longer": "was valid before", "all": "is in RINF"}
+
+
+def _unknown_points(stops: list[str], gone: list[str], codes: dict[str, PointCode], several: set[str], scope: Validity) -> str:
+    """Says which points of a route no dataset has, by their place in it (start, via point, end), and why
+    the codes of the link didn't help: `several` are the points whose code fits more than one."""
     vias = len(stops) - 2
     names = ["start", *(f"via point {i + 1}" if vias > 1 else "via point" for i in range(vias)), "end"]
-    gone = [(n, x) for n, x in zip(names, stops, strict=True) if x not in known]
-    if not gone:
-        return None
-    if len(gone) == 1:
-        return (f"RINF Atlas has no operational point with the address of the {gone[0][0]}, {gone[0][1]}. "
+    at = [(n, x) for n, x in zip(names, stops, strict=True) if x in gone]
+    if len(at) == 1:
+        text = (f"RINF Atlas has no operational point with the address of the {at[0][0]}, {at[0][1]}. "
                 "It may have been removed or renamed in RINF.")
-    return ("RINF Atlas has no operational points with these addresses: "
-            + ", ".join(f"{x} ({n})" for n, x in gone) + ". They may have been removed or renamed in RINF.")
+    else:
+        text = ("RINF Atlas has no operational points with these addresses: "
+                + ", ".join(f"{x} ({n})" for n, x in at) + ". They may have been removed or renamed in RINF.")
+    for n, x in at:
+        if c := codes.get(x):
+            its, of = ("Its", "its") if len(at) == 1 else ("The", "the")
+            which = c.uopid if len(at) == 1 else f"{c.uopid} ({n})"
+            text += (f" {its} UOPID {which} fits several operational points. Choose one." if x in several
+                     else f" No operational point with {of} UOPID {which} {_IN_SCOPE[scope]}.")
+    return text
+
+
+def by_code(env: str, d: dict, codes: list[PointCode], scope: Validity) -> tuple[dict[str, str], set[str]]:
+    """({address that is no longer in the data: the operational point with its code}, the addresses whose
+    code fits several) (planning/decisions/0014): the one in the scope in the dataset of the link, or when
+    that has none, in any dataset. Never a guess between two (rinf-atlas#468)."""
+    if not codes:
+        return {}, set()
+    out = validity2.outside(env)
+    points: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))  # UOPID -> dataset -> points
+    values = " ".join(m.lit(u) for u in dict.fromkeys(c.uopid for c in codes))
+    for r in m.select(env, f"""SELECT DISTINCT ?u ?g ?y WHERE {{ VALUES ?u {{ {values} }}
+  GRAPH ?g {{ ?y <{PREFIXES['era']}uopid> ?u ; a <{_class_iri(d, OP_CLASS)}> }} }}"""):
+        if validity2.in_scope(out, r["y"]["value"], scope):
+            points[r["u"]["value"]][r["g"]["value"]].add(r["y"]["value"])
+    found, several = {}, set()
+    for c in codes:
+        per_graph = points.get(c.uopid, {})
+        ys = per_graph.get(c.graph) or set().union(*per_graph.values())
+        if len(ys) == 1:
+            found[c.iri] = next(iter(ys))
+        elif ys:
+            several.add(c.iri)
+    return found, several
+
+
+def codes_of(env: str, d: dict, stops: list[str], had: dict[str, PointCode]) -> list[dict]:
+    """The codes of a route's points, for its link: [{iri, uopid, graph}]. A point that is not in the data
+    keeps the one it came with. Of several datasets the first by address, so that a link stays the same."""
+    points = list(dict.fromkeys(stops))
+    found: dict[str, tuple[str, str]] = {}
+    for r in m.select(env, f"""SELECT DISTINCT ?x ?g ?u WHERE {{ {_values_block('x', points)}
+  GRAPH ?g {{ ?x <{PREFIXES['era']}uopid> ?u ; a <{_class_iri(d, OP_CLASS)}> }} }}""") if _class(d, OP_CLASS) else ():
+        x, at = r["x"]["value"], (r["g"]["value"], r["u"]["value"])
+        found[x] = min(at, found.get(x, at))
+    return [{"iri": x, "uopid": found[x][1], "graph": found[x][0]} if x in found else had[x].model_dump()
+            for x in points if x in found or x in had]
 
 
 def same_station(env: str, d: dict, stops: list[str], scope: Validity) -> dict[str, str]:
@@ -514,12 +575,12 @@ def same_station(env: str, d: dict, stops: list[str], scope: Validity) -> dict[s
     return {x: next(iter(ys)) for x, ys in found.items() if len(ys) == 1}
 
 
-def _replaced(env: str, by: dict[str, str]) -> list[dict]:
-    """What the answer says of the points of a route that `same_station` replaced."""
+def _replaced(env: str, by: dict[str, str], gone: set[str]) -> list[dict]:
+    """What the answer says of the points of a route that `same_station` replaced, or `by_code` (`gone`)."""
     if not by:
         return []
     lab, out = full_labels(env, {*by, *by.values()}), validity2.outside(env)
-    return [{"iri": x, **_name(lab.get(x), x), "status": out.get(x, "today"),
+    return [{"iri": x, **_name(lab.get(x), x), "status": "gone" if x in gone else out.get(x, "today"),
              "by": {"iri": y, **_name(lab.get(y), y)}} for x, y in by.items()]
 
 
@@ -547,6 +608,8 @@ def profile(req: ProfileRequest):
     line_info = None
     missing: list[str] = []
     instead: dict[str, str] = {}  # points of the route outside the scope -> the same station in it
+    gone: set[str] = set()  # those of them that are not in the data: found by their code
+    codes_job = None
     same_place: dict[str, str] = {}  # border points of the route -> the other country's one
     if req.line:
         rows = sections(env, d, sections_of_line(env, d, req.line, req.validity), extra)
@@ -569,8 +632,15 @@ def profile(req: ProfileRequest):
         instead = same_station(env, d, asked, req.validity)
         stops = [instead.get(x, x) for x in asked]
         steps = pf.route(route_edges(env, d, req.validity), stops, border_joins(env, req.validity))
-        if not steps and (unknown := _unknown_points(env, d, stops)):  # a point without sections gives no route either
-            raise HTTPException(404, unknown)
+        codes = {c.iri: c for c in req.codes if c.iri in asked}
+        if not steps and (unknown := _not_in_data(env, d, stops)):  # a point without sections gives no route either
+            found, several = by_code(env, d, [codes[x] for x in unknown if x in codes], req.validity)
+            if left := [x for x in unknown if x not in found]:
+                raise HTTPException(404, _unknown_points(stops, left, codes, several, req.validity))
+            gone = set(found)
+            instead |= found
+            stops = [instead.get(x, x) for x in asked]
+            steps = pf.route(route_edges(env, d, req.validity), stops, border_joins(env, req.validity))
         if steps is None:
             out = validity2.outside(env)
             for op in stops:
@@ -586,6 +656,7 @@ def profile(req: ProfileRequest):
         if not steps:
             raise HTTPException(404, "start and end are the same operational point" if stops[0] == stops[-1]
                                 else "start and end are the same border point, as two countries have it")
+        codes_job = _jobs.submit(codes_of, env, d, asked, codes)
         rows = sections(env, d, [s.edge.key for s in steps], extra)
         mode = "route"
     else:
@@ -676,4 +747,5 @@ def profile(req: ProfileRequest):
         point(s.end, km)
     return {"env": env, "mode": mode, "line": line_info, "params": params, "length_km": round(km, 3),
             "gaps": gaps, "sections": sections_out, "points": points, "missing": missing, "truncated": truncated,
-            "replaced": _replaced(env, instead)}
+            "replaced": _replaced(env, instead, gone),
+            "codes": codes_job.result() if codes_job else []}

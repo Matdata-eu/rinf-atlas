@@ -47,6 +47,7 @@ Back / Forward, every parameter that is absent is reset to its default.
 | `qa` | `1` = show data issues on the map | off |
 | `az` | Classes drawn at every zoom, ignoring their minimum zoom, `,` separated | none |
 | `lp` | Line profile open; its subject, see [Line profile](#line-profile). Present and empty = open with nothing chosen | closed |
+| `lpc` | Codes of the two ends of a route, see [Line profile](#line-profile) | none |
 | `lpr` | Line profile rows (facet keys), `,` separated; `-` = no rows | the user's own rows |
 | `veh` | Vehicle compatibility on the map with this vehicle, see [Vehicle](#vehicle) | off |
 | `vehn` | Name of that vehicle | `Shared vehicle` |
@@ -56,7 +57,7 @@ Back / Forward, every parameter that is absent is reset to its default.
 | `lyr` | ids of the instance's extra map layers that are on, `,` separated ([layers.md](layers.md)); unknown ids are dropped | none |
 
 `tab`, `nav` and `dir` are read only with `sel`; `colh` only with `col`;
-`lpr` only with `lp`; `vehn` only with `veh`.
+`lpr` only with `lp`, `lpc` only with a route in `lp`; `vehn` only with `veh`.
 
 ### Values that do not exist
 
@@ -131,6 +132,13 @@ Examples: `'50` is the text "50", and `'era:x` is the literal text "era:x".
 - `sec,<section IRI>,<section IRI>,...`: a list of sections of line.
 - `route,<from operational point IRI>,<to IRI>`: a route. A point that is not valid in the chosen
   `validity` is replaced by the same station that is, and the profile says so. The link keeps its address.
+
+`lpc` holds the codes of the two ends of a route, in the order of `lp`: `<UOPID>[,<dataset IRI>]` per end, with
+`;` between them, both [items](#items), as in
+`lpc=DE000KK,era:graph/0080;DE000MH,era:graph/0080`. An end without a code leaves its place empty
+(`;DE000MH,era:graph/0080`). The app adds it once it has the route. It is used only for an address that is no
+longer in the data: then the route goes to the operational point with that UOPID, in the dataset of the link
+or else in any, when that is exactly one.
 
 The mode gets `-r` when the sequence is reversed (`line-r,0500`).
 

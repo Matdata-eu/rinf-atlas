@@ -248,6 +248,71 @@ def test_a_route_from_a_station_without_one_successor(client):
     assert (r.status_code, r.json()["detail"]) == (404, "start and end are the same operational point")
 
 
+def _code(iri, uopid, graph=G):
+    return {"iri": f"http://ex/{iri}", "uopid": uopid, "graph": graph}
+
+
+def test_a_route_finds_a_station_that_left_the_data_by_its_code(client):
+    """rinf-atlas#468: the address is gone, the UOPID and dataset in the link are not."""
+    def asked(a, b, *codes, **kw):
+        r = _route(client, a, b, codes=list(codes), **kw)
+        assert r.status_code == 200, r.text
+        p = r.json()
+        return [s["iri"][-2:] for s in p["sections"]], {x["iri"][10:]: (x["by"]["iri"][10:], x["status"]) for x in p["replaced"]}, p
+    new, old = ["E3", "E4"], ["E1", "E2"]
+    x, y, v = _code("gone1", "DEP"), _code("gone2", "DEQ"), _code("gone3", "DEM")
+    assert asked("gone1", "Q2", x)[:2] == (new, {"gone1": ("P2", "gone")})
+    sections, replaced, p = asked("gone1", "gone2", x, v, y, via=["http://ex/gone3"])
+    assert (sections, replaced) == (new, {"gone1": ("P2", "gone"), "gone2": ("Q2", "gone"), "gone3": ("M2", "gone")})
+    assert p["codes"] == [x, v, y]  # as they came, in the order of the route
+    assert next(r for r in p["replaced"] if r["iri"] == "http://ex/gone1")["period"] is None
+    # without a dataset, and with one that no longer has it
+    assert asked("gone1", "Q2", _code("gone1", "DEP", None))[1] == {"gone1": ("P2", "gone")}
+    assert asked("gone1", "Q2", _code("gone1", "DEP", f"{ERA}graph/0076"))[1] == {"gone1": ("P2", "gone")}
+    # next to a station that is there, but of last year
+    assert asked("gone1", "Q1", x)[:2] == (new, {"gone1": ("P2", "gone"), "Q1": ("Q2", "no_longer")})
+    # in the scope that was asked for
+    assert asked("gone1", "Q1", x, validity="no_longer")[:2] == (old, {"gone1": ("P1", "gone")})
+    # one of two datasets: the border code EU00001 is C and C2 in one, N1 in the other
+    assert asked("gone1", "N2", _code("gone1", "EU00001", f"{ERA}graph/0076"))[1] == {"gone1": ("N1", "gone")}
+
+
+def test_a_code_that_finds_nothing_or_several(client):
+    def says(a, b, *codes, **kw):
+        r = _route(client, a, b, codes=list(codes), **kw)
+        assert r.status_code == 404, r.text
+        return r.json()["detail"]
+    plain = says("gone", "Q2")
+    assert plain == ("RINF Atlas has no operational point with the address of the start, http://ex/gone. "
+                     "It may have been removed or renamed in RINF.")
+    assert says("gone", "Q2", _code("gone", "DEX")) == f"{plain} No operational point with its UOPID DEX is valid today."
+    assert says("gone", "Q2", _code("gone", "DER")).endswith("No operational point with its UOPID DER is valid today.")
+    assert says("gone", "Q2", _code("gone", "DER"), validity="not_yet").endswith("UOPID DER will be valid later.")
+    assert says("gone", "Q2", _code("gone", "DEP"), validity="all").endswith(
+        "Its UOPID DEP fits several operational points. Choose one.")
+    assert says("gone", "Q2", _code("gone", "DEU")).endswith("Its UOPID DEU fits several operational points. Choose one.")
+    # several in different datasets, and none of them in the link's
+    assert says("gone", "Q2", _code("gone", "LU00002", None)).endswith("Its UOPID LU00002 fits several operational points. Choose one.")
+    # a code from a link can hold anything
+    assert says("gone", "Q2", _code("gone", 'DE" } #\\ö😀')).endswith('No operational point with its UOPID DE" } #\\ö😀 is valid today.')
+    # two that are gone, of which one is found: only the other is named
+    assert says("gone", "gone2", _code("gone", "DEU"), _code("gone2", "DEQ")).startswith(plain)
+    both = says("gone", "gone2", _code("gone", "DEU"), _code("gone2", "DEX"))
+    assert both.endswith("The UOPID DEU (start) fits several operational points. Choose one. "
+                         "No operational point with the UOPID DEX (end) is valid today.")
+    assert client.post("/api/profile", json={"env": "prod", "from": "http://ex/A", "to": "http://ex/C",
+                                             "codes": [_code("A", "x" * 201)]}).status_code == 422
+
+
+def test_the_codes_of_a_route(client):
+    """For its link: also of a point that the route replaced, and none where RINF has none."""
+    assert _route(client, "P1", "Q2").json()["codes"] == [_code("P1", "DEP"), _code("Q2", "DEQ")]
+    assert _route(client, "A", "C").json()["codes"] == [_code("C", "EU00001")]
+    # the code of the data counts, not the one of the link
+    assert _route(client, "P2", "Q2", codes=[_code("P2", "other")]).json()["codes"][0] == _code("P2", "DEP")
+    assert client.post("/api/profile", json={"env": "prod", "line": "L1"}).json()["codes"] == []
+
+
 def test_a_border_is_joined_by_its_code_only(client):
     # N4 has B's code, which is not an EU one; N3's EU code is nobody else's
     r = _route(client, "A", "N4")

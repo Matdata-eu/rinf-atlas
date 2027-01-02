@@ -245,7 +245,8 @@ def value(b: dict | None):
 
 
 def lit(s: str) -> str:
-    return json.dumps(s)  # a JSON string is a valid SPARQL string literal
+    # a JSON string is a valid SPARQL string literal, unless it escapes an emoji as two halves
+    return json.dumps(s, ensure_ascii=False)
 
 
 def iri_ok(iri: str) -> str:

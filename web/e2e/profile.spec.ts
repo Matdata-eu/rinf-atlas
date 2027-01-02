@@ -1,6 +1,9 @@
 // RINF Atlas 2.0: the line profile, read from TripleTrail over SPARQL.
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
+import type { PointCode, ProfileSpec } from '../src/api';
+import { store } from '../src/state';
+import { buildHash, parseHash } from '../src/url';
 import { expect, table, test } from './fixtures';
 
 async function openApp(page: Page, hash = '') {
@@ -209,4 +212,87 @@ test('the CSV of a line profile holds the sections of the strip, also in reverse
   const back = await wanted(true);
   expect(back.map((r: string[]) => r[0])).toEqual(there.map((r: string[]) => r[0]).reverse());
   await expect.poll(downloaded).toEqual(back);
+});
+
+test('the codes of the ends of a route in a link', () => {
+  const route: ProfileSpec = { mode: 'route', from: 'http://ex/a', to: 'http://ex/b' };
+  const graph = 'http://data.europa.eu/949/graph/0080';
+  const a = { iri: 'http://ex/a', uopid: 'DE Kö+1;2,%', graph };
+  const b = { iri: 'http://ex/b', uopid: '00123', graph: null };
+  const there = (codes: PointCode[]) => {
+    const hash = buildHash({ ...store.get(), env: 'prod', profileOpen: true, profile: route, profileCodes: codes });
+    return [new URLSearchParams(hash.slice(1)).get('lpc'), parseHash(hash).profileCodes];
+  };
+  expect(there([a, b])).toEqual(["DE Kö+1%3B2%2C%25,era:graph/0080;'00123", [a, b]]);
+  // an end without a code leaves its place empty
+  expect(there([b])).toEqual([";'00123", [b]]);
+  expect(there([a])[1]).toEqual([a]);
+  // the codes of another route stay out of the link
+  expect(there([{ ...a, iri: 'http://ex/c' }])).toEqual([null, undefined]);
+  // read only with a route, and not when it can't be a code
+  expect(parseHash('#lp=line,0500&lpc=X').profileCodes ?? null).toBeNull();
+  expect(parseHash(`#lp=route,a,b&lpc=${'x'.repeat(201)}`).profileCodes).toBeNull();
+});
+
+test('the link of a route gets the codes of its stations', async ({ page, errors: _ }) => {
+  const { from, to, route } = await sampleRoute(page);
+  expect(route.codes).toHaveLength(2);
+  const lp = `lp=route,${from.iri},${to.iri}`;
+  const [one, two] = route.codes.map((c: PointCode) => `${c.uopid},era:graph/0082`);
+  const lpc = () => new URLSearchParams(new URL(page.url()).hash.slice(1)).get('lpc');
+  const panel = page.locator('#profile');
+  const mode = (name: string) => panel.getByRole('button', { name, exact: true });
+  const sent: unknown[] = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/profile')) sent.push(r.postDataJSON().codes); });
+
+  // an older link opens as before, and then has them without another step for Back
+  await openApp(page, lp);
+  await expect(panel.locator('.profile-summary')).toContainText('km');
+  const steps = await page.evaluate(() => history.length);
+  await expect.poll(lpc).toBe(`${one};${two}`);
+  expect(await page.evaluate(() => history.length)).toBe(steps);
+  expect(sent).toEqual([undefined]); // and without asking the api again
+
+  // opened again, it sends them and keeps both
+  await page.reload();
+  await expect(panel.locator('.profile-summary')).toContainText('km');
+  expect(sent).toEqual([undefined, route.codes]);
+  expect(lpc()).toBe(`${one};${two}`);
+  expect(page.url()).toContain('lp=route,');
+
+  // another mode has none, and another station has its own
+  await mode('National line').click();
+  await expect.poll(lpc).toBeNull();
+  await mode('From → to').click();
+  await expect.poll(lpc).toBe(`${one};${two}`);
+  const other = route.points[1];
+  await panel.getByLabel('To operational point').fill(other.label);
+  await expect(page.locator(`#profile-ops option[value^="${other.label}"]`).first()).toBeAttached();
+  await panel.getByLabel('To operational point').press('Enter');
+  await expect.poll(lpc).toMatch(new RegExp(`^${one};(?!${two}$).+,era:graph/0082$`));
+});
+
+test('a route finds its stations by their codes when their addresses are gone', async ({ page, errors: _ }) => {
+  const { from, to, route } = await sampleRoute(page);
+  const codes = route.codes.map((c: PointCode) => `${c.uopid},era:graph/0082`);
+  const [lp, lpc] = ['lp=route,era:operationalPoint/gone0,era:operationalPoint/gone1', `lpc=${codes.join(';')}`];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, `${lp}&${lpc}`);
+  const panel = page.locator('#profile');
+  const note = panel.locator('.profile-summary[aria-live] .profile-replaced');
+  await expect(note).toHaveText(`Uses ${from.label} and ${to.label} as they are valid today.`);
+  await expect(note).toHaveAttribute('title', /instead of an address that is no longer in RINF/);
+  await expect(panel.getByLabel('From operational point')).toHaveValue(from.label);
+  await expect(panel.getByLabel('To operational point')).toHaveValue(to.label);
+  // the link keeps what it came with
+  await expect(page).toHaveURL(/lp=route,era:operationalPoint\/gone0,era:operationalPoint\/gone1/);
+  expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('lpc')).toBe(codes.join(';'));
+
+  // a code that no station has: the message says so, fits a phone, and the link keeps the code
+  await openApp(page, `${lp}&lpc=${codes[0]};NOWHERE,era:graph/0082`);
+  const said = panel.locator('.profile-summary[aria-live] .error');
+  await expect(said).toContainText('the address of the end');
+  await expect(said).toContainText('No operational point with its UOPID NOWHERE is valid today.');
+  expect(await panel.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  await expect(page).toHaveURL(/NOWHERE/);
 });
