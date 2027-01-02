@@ -50,7 +50,6 @@ position, and exports that say the same as the app. What is left is the release 
 - Every number in the details and exports has a unit, and column names in an export are unique.
 - The documented way into QGIS works as written, and an export says how to cite it.
 - An automated accessibility check finds no serious problem on the main screens.
-- A requirement check that could not be computed comes back by itself.
 
 2.6.0 ships with TripleTrail 0.7.2 and doesn't wait for a newer one. What needs one is in 2.7.0.
 
@@ -75,6 +74,7 @@ position, and exports that say the same as the app. What is left is the release 
 - A map of class B systems or gauging shows the most frequent combinations instead of "Mixed".
 - The searches of #298 give the station as the first result.
 
+- A requirement check that could not be computed comes back by itself.
 - The four vehicle check rules answer "unknown" for a track or vehicle without the value.
 
 About one item in five that is ready to build is a clean-up. No release waits for those.
