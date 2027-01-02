@@ -302,7 +302,7 @@ test('axle load without mass per metre says it is only an estimate (rinf-atlas#1
   await expect(note).toBeHidden();
 });
 
-test('standstill current, contact force and axle bearing monitoring come from ERATV and can be edited (rinf-atlas#364)', async ({ page, errors: _ }) => {
+test('standstill current, contact force, axle bearing monitoring and snow, ice and hail come from ERATV and can be edited (rinf-atlas#364, #213)', async ({ page, errors: _ }) => {
   const panel = await addType(page, ETR);
   const ABM = 'http://data.europa.eu/949/concepts/axle-monitoring/eratv/';
   const saved = async () => (await page.evaluate(() => JSON.parse(localStorage.getItem('atlas-vehicle-profiles')!).profiles) as
@@ -310,6 +310,7 @@ test('standstill current, contact force and axle bearing monitoring come from ER
   for (const { name, values } of await saved()) {
     expect(values.contactForce, name).toBe(70);
     expect(values.hotAxleBox, name).toEqual([`${ABM}Trackside`]);
+    expect(values.snowIceHail, name).toEqual(['http://data.europa.eu/949/concepts/ice-conditions/Severe']);
     expect(values.standstillCurrent, name).toBe(name.includes('DC 3kV') ? 182 : undefined); // given for DC only
   }
   const open = async (key: string) => {
@@ -325,4 +326,9 @@ test('standstill current, contact force and axle bearing monitoring come from ER
   const axle = await open('hotAxleBox');
   await axle.getByLabel('On-board monitoring').check();
   await expect(axle.locator('.compat-filled')).toHaveText('On-board monitoring');
+  // by keyboard
+  const snow = await open('snowIceHail');
+  await snow.getByLabel(/^Severe/).focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(snow.locator('.compat-filled')).toHaveText('Nominal, S3');
 });

@@ -166,7 +166,6 @@ def _nested(st, r: _Reader, term) -> str:
 # term may only be left out when the result without it is the same or stricter: leaving it out must
 # never make a track compatible that is not, or that is unknown. Otherwise leave out the whole rule.
 NOT_TAKEN: dict[str, str | dict[str, str]] = {
-    "snowIceHail": "a rule of its own, which comes next (rinf-atlas#213)",
     "trafficCode": "freight on high-speed lines: not asked for in Atlas yet",
     "wheelSetGauge": {
         "whenNotApplicable": "the same: a track without a value is unknown, whatever it says is not applicable",

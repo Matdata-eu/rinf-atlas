@@ -444,6 +444,18 @@
         <https://rinf-atlas.matdata.eu/ns#derogable> true ;
     ] ,
     [
+        <https://rinf-atlas.matdata.eu/ns#characteristic> "snowIceHail" ;
+        <http://www.w3.org/2000/01/rdf-schema#label> "Snow, ice and hail" ;
+        <http://www.w3.org/2000/01/rdf-schema#comment> "A track with severe snow, ice and hail conditions needs a train whose vehicles are all designed for severe conditions (ERATV 4.3.3 against RINF 1.1.1.1.2.8, TSI OPE Appendix D1)." ;
+        <http://www.w3.org/ns/shacl#order> 132 ;
+        <https://rinf-atlas.matdata.eu/ns#group> "Climate" ;
+        <http://www.w3.org/ns/shacl#path> <http://data.europa.eu/949/snowIceHailConditions> ;
+        <https://rinf-atlas.matdata.eu/ns#compareTo> "hasSevereWeatherConditions" ;
+        <https://rinf-atlas.matdata.eu/ns#constraint> <http://www.w3.org/ns/shacl#in> ;
+        <https://rinf-atlas.matdata.eu/ns#option> [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/ice-conditions/Nominal> ; <http://www.w3.org/2000/01/rdf-schema#label> "Nominal" ; <http://www.w3.org/ns/shacl#order> 1 ; <https://rinf-atlas.matdata.eu/ns#matches> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/ice-conditions/S1> ; <http://www.w3.org/2000/01/rdf-schema#label> "Nominal, S1" ; <http://www.w3.org/ns/shacl#order> 2 ; <https://rinf-atlas.matdata.eu/ns#matches> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/ice-conditions/S2> ; <http://www.w3.org/2000/01/rdf-schema#label> "Nominal, S2" ; <http://www.w3.org/ns/shacl#order> 3 ; <https://rinf-atlas.matdata.eu/ns#matches> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/ice-conditions/S3> ; <http://www.w3.org/2000/01/rdf-schema#label> "Nominal, S3" ; <http://www.w3.org/ns/shacl#order> 4 ; <https://rinf-atlas.matdata.eu/ns#matches> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ], [ <https://rinf-atlas.matdata.eu/ns#value> <http://data.europa.eu/949/concepts/ice-conditions/Severe> ; <http://www.w3.org/2000/01/rdf-schema#label> "Severe" ; <http://www.w3.org/ns/shacl#order> 5 ; <https://rinf-atlas.matdata.eu/ns#anyTrack> true ] ;
+        <https://rinf-atlas.matdata.eu/ns#derogable> true ;
+    ] ,
+    [
         <https://rinf-atlas.matdata.eu/ns#characteristic> "maxSpeed" ;
         <http://www.w3.org/2000/01/rdf-schema#label> "Maximum speed" ;
         <http://www.w3.org/2000/01/rdf-schema#comment> "The train's maximum speed (km/h): the lowest of its vehicles', or entered for the train. Not checked on its own: the load capability rules read it." ;
