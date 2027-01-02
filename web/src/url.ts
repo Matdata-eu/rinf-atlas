@@ -8,7 +8,7 @@
 // Older links (the JSON `f` and `lp`, space separated `ds` and `colh`, full IRIs) still open.
 // Continuous changes (pan, zoom, legend toggles, typing) replace the current history entry;
 // meaningful navigation (filters, selection, opening a tool) pushes one, so Back undoes it.
-import type { FilterValue, Meta, ProfileSpec, TermValue, Validity, VehicleValues } from './api';
+import type { FilterValue, Meta, PointCode, ProfileSpec, TermValue, Validity, VehicleValues } from './api';
 import { EUROPE, isFilterEmpty, type AppState, type DescribeNav, type DetailTab, type MapView, type SideTab } from './state';
 
 // ---------- IRI prefixes ----------
@@ -135,6 +135,25 @@ export function decProfile(s: string): ProfileSpec | null {
   return null;
 }
 
+// ---------- codes of a route's ends: <UOPID>,<dataset>;<UOPID>,<dataset> in the order of the route ----------
+/** What the api takes; a longer code is not one. */
+const MAX_CODE = 200;
+/** The codes of the ends of this route among `codes`, by position; an end without one leaves its place empty. */
+export function encCodes(p: ProfileSpec | null, codes: PointCode[] | null): string {
+  if (p?.mode !== 'route' || !codes) return '';
+  const of = [p.from, p.to].map((iri) => codes.find((c) => c.iri === iri));
+  return of.some(Boolean) ? of.map((c) => (c ? [encStr(c.uopid), ...(c.graph ? [encStr(c.graph)] : [])].join(',') : '')).join(';') : '';
+}
+export function decCodes(p: ProfileSpec | null, s: string): PointCode[] | null {
+  if (p?.mode !== 'route') return null;
+  const parts = s.split(';');
+  const out = [p.from, p.to].flatMap((iri, i) => {
+    const [uopid, graph] = (parts[i] ?? '').split(',').map(decStr);
+    return uopid && uopid.length <= MAX_CODE ? [{ iri, uopid, graph: graph || null }] : [];
+  });
+  return out.length ? out : null;
+}
+
 // ---------- map view: zoom/lat/lng ----------
 /** MapLibre's own maximum, which the map keeps. */
 const MAX_ZOOM = 22;
@@ -157,7 +176,7 @@ const VALIDITIES: Validity[] = ['today', 'not_yet', 'no_longer', 'all'];
 export const URL_DEFAULTS: Partial<AppState> = {
   classes: [], filters: {}, graphs: [], q: '', validity: 'today', limitToView: false, orm: false, layers: [], qa: false, allZoom: [],
   selected: null, detailTab: 'properties', describe: null, sideTab: 'filters',
-  colorBy: null, colorHidden: [], profileOpen: false, profile: null, profileRows: null, vehicle: null, vehicleOpen: false,
+  colorBy: null, colorHidden: [], profileOpen: false, profile: null, profileCodes: null, profileRows: null, vehicle: null, vehicleOpen: false,
   lens: null,
 };
 
@@ -200,6 +219,7 @@ export function parseHash(hash: string): Partial<AppState> {
   if (p.has('lp')) {
     out.profileOpen = true;
     out.profile = get('lp') ? decProfile(get('lp')) : null;
+    if (get('lpc')) out.profileCodes = decCodes(out.profile, get('lpc'));
     if (get('lpr')) out.profileRows = get('lpr') === '-' ? [] : get('lpr').split(',').filter(Boolean);
   }
   if (p.has('veh')) {
@@ -258,6 +278,8 @@ export function hashParams(s: AppState): [string, string][] {
   if (s.allZoom.length) p.push(['az', s.allZoom.join(',')]);
   if (s.profileOpen) {
     p.push(['lp', s.profile ? encProfile(s.profile) : '']);
+    const codes = encCodes(s.profile, s.profileCodes);
+    if (codes) p.push(['lpc', codes]);
     if (s.profileRows) p.push(['lpr', s.profileRows.length ? s.profileRows.join(',') : '-']);
   }
   if (s.vehicle) {

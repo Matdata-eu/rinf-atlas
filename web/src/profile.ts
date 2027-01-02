@@ -284,8 +284,11 @@ async function load() {
   loading = true;
   renderStatus();
   try {
-    data = await api.profile(s.env, spec, s.profileRows, s.validity, ctl.signal);
+    const ends = spec.mode === 'route' ? [spec.from, spec.to] : [];
+    data = await api.profile(s.env, spec, s.profileRows, s.validity, (s.profileCodes ?? []).filter((c) => ends.includes(c.iri)), ctl.signal);
     error = null;
+    // The link gets the codes of its ends, for when their addresses are no longer in RINF (rinf-atlas#468).
+    if (spec.mode === 'route' && data.codes) store.set({ profileCodes: data.codes });
   } catch (e) {
     if (isAbort(e)) return;
     data = null;
@@ -394,7 +397,8 @@ function replacedNote(all: NonNullable<ProfileResponse['replaced']>): HTMLElemen
   const what = all.length > 2 ? `${all.length} operational points` : names.join(' and ');
   const as = AS_THEY_ARE[store.get().validity];
   const period = (p: { period: Period | null }) => (p.period ? periodText(p.period) : 'no period');
-  return h('div', { class: 'muted small profile-replaced', title: all.map((r) => `${r.by.label}: ${period(r.by)}, instead of ${period(r)}`).join('\n') },
+  const old = (r: (typeof all)[number]) => (r.status === 'gone' ? 'an address that is no longer in RINF' : period(r));
+  return h('div', { class: 'muted small profile-replaced', title: all.map((r) => `${r.by.label}: ${period(r.by)}, instead of ${old(r)}`).join('\n') },
     `Uses ${what} as ${one ? `it ${as.replace(/^are/, 'is').replace(/^were/, 'was')}` : `they ${as}`}.`);
 }
 

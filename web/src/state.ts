@@ -1,5 +1,5 @@
 // Tiny observable store (the URL hash is read and written by url.ts).
-import type { FilterValue, Meta, ProfileSpec, QueryState, Theme, Validity, VehicleValues } from './api';
+import type { FilterValue, Meta, PointCode, ProfileSpec, QueryState, Theme, Validity, VehicleValues } from './api';
 
 export type DetailTab = 'properties' | 'describe' | 'graph';
 export type SideTab = 'filters' | 'results';
@@ -43,6 +43,8 @@ export interface AppState {
   /** Line profile panel open, and what it shows (null = nothing chosen yet). */
   profileOpen: boolean;
   profile: ProfileSpec | null;
+  /** The codes of a route's ends, for its link; only those whose address is an end of `profile` count. */
+  profileCodes: PointCode[] | null;
   /** Rows (facet keys) of the line profile strip; null = the API's default rows. */
   profileRows: string[] | null;
   /** Vehicle compatibility shown on the map, for this profile; null = off. */
@@ -77,7 +79,7 @@ class Store {
 export const store = new Store({
   env: '', classes: [], filters: {}, graphs: [], q: '', validity: 'today', limitToView: false, bbox: null,
   view: EUROPE, selected: null, detailTab: 'properties', describe: null, orm: false, layers: [], qa: false, allZoom: [], sideTab: 'filters', vehicleOpen: false,
-  colorBy: null, colorHidden: [], profileOpen: false, profile: null, profileRows: null, vehicle: null, lens: null, meta: null, theme: null,
+  colorBy: null, colorHidden: [], profileOpen: false, profile: null, profileCodes: null, profileRows: null, vehicle: null, lens: null, meta: null, theme: null,
 });
 
 /** Show a class at every zoom, or back from its own min_zoom only. */

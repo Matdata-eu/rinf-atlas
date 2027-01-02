@@ -416,6 +416,9 @@ export type ProfileSpec =
   | { mode: 'sections'; sections: string[]; reverse?: boolean }
   | { mode: 'route'; from: string; to: string; reverse?: boolean };
 
+/** An operational point of a route by its UOPID and dataset, for when its address is no longer in RINF. */
+export interface PointCode { iri: string; uopid: string; graph: string | null }
+
 export interface LineHit { line: string; graph_iri: string; provider: string | null; sections: number; length_km: number | null }
 
 export interface ProfileParam { key: string; label: string; kind: 'terms' | 'range' | 'boolean'; unit: string | null }
@@ -440,9 +443,12 @@ export interface ProfileResponse {
   line: { id: string; graph_iri: string | null; provider: string | null; alternatives: { graph_iri: string; provider: string | null; sections: number }[] } | null;
   params: ProfileParam[]; length_km: number; gaps: number;
   sections: ProfileSection[]; points: ProfilePoint[]; missing: string[]; truncated: boolean;
-  /** Points of a route that are outside `validity`, and the same station in it, which the route uses instead. */
-  replaced?: { iri: string; label: string; period: Period | null; status: 'today' | 'not_yet' | 'no_longer';
+  /** Points of a route that are outside `validity`, or no longer in the data (`gone`), and the same station in it,
+   *  which the route uses instead. */
+  replaced?: { iri: string; label: string; period: Period | null; status: 'today' | 'not_yet' | 'no_longer' | 'gone';
     by: { iri: string; label: string; period: Period | null } }[];
+  /** Of a route: the codes of its points as they were asked for, for the link. */
+  codes?: PointCode[];
 }
 
 export interface RdfTerm { type: 'uri' | 'literal' | 'bnode'; value: string; datatype?: string; lang?: string }
@@ -720,9 +726,9 @@ export const api = {
   labels: (env: string, iris: string[], signal?: AbortSignal) =>
     post<{ labels: Record<string, string> }>('/labels', { env, iris }, signal),
   lines: (env: string, q: string, validity: Validity, signal?: AbortSignal) => request<LineHit[]>(`/lines?${qs({ env, q, validity })}`, { signal }),
-  profile: (env: string, spec: ProfileSpec, params: string[] | null, validity: Validity, signal?: AbortSignal) => {
+  profile: (env: string, spec: ProfileSpec, params: string[] | null, validity: Validity, codes: PointCode[], signal?: AbortSignal) => {
     const { mode: _mode, ...rest } = spec;
-    return post<ProfileResponse>('/profile', { env, validity, ...rest, ...(params ? { params } : {}) }, signal);
+    return post<ProfileResponse>('/profile', { env, validity, ...rest, ...(codes.length ? { codes } : {}), ...(params ? { params } : {}) }, signal);
   },
   /** Its most frequent rules; with `version`, under that compared version of ERA's shapes. */
   qualitySummary: (env: string, graph: string, version = '') =>
