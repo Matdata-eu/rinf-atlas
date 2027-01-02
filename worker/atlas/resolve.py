@@ -11,7 +11,7 @@ load capabilities, documents... Three kinds of object stop the recursion:
   resolved one level anyway, e.g. the tracks of a section);
 * concepts and other vocabulary resources (SKOS values, countries,
   organisations), kept as a reference with the label found in the vocabulary
-  graphs;
+  graphs, also where the dataset describes the concept itself (rinf-atlas#482);
 * anything without triples in the provider graph (external documents, classes).
 
 Everything comes from one provider graph of the mirror, in `VALUES` batches of
@@ -209,6 +209,11 @@ class Resolver:
                         if is_element and v not in followed and not (depth == 0 and p in self.follow):
                             # Another element (a root of this batch included): a reference, never embedded.
                             refs.setdefault(v, Ref(v, "element"))
+                            continue
+                        if SKOS_CONCEPT in t and not _SKOLEM.match(v):
+                            # A code that the dataset describes itself, such as its country: what it is
+                            # matters, not that it is in a list.
+                            refs.setdefault(v, Ref(v, "concept"))
                             continue
                         if v in nodes or v in nxt:
                             continue  # resolved already, or queued

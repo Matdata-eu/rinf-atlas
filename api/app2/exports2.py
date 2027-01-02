@@ -305,7 +305,8 @@ def recipe(eid: str):
         + (" (except the objects of era:hasPart, which are resolved one level too);" if req.get("follow") else ";"),
         "   - anything else with triples in G (net references, geometries, validity periods, contact line systems,",
         "     ETCS, load capabilities, documents...): resolved the same way, up to 8 hops;",
-        "   - without triples in G (concepts, countries, organisations, external documents): a reference.",
+        "   - a concept (skos:Concept in G), or without triples in G (concepts, countries, organisations,\n"
+        "     external documents): a reference.",
         "3. References get a label: skos:prefLabel or rdfs:label from any graph",
         "     SELECT ?i ?l WHERE { VALUES ?i { <iri> ... } ?i skos:prefLabel|rdfs:label ?l }",
     ]

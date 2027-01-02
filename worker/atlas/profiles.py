@@ -219,6 +219,8 @@ def node_text(n: Node, values: str, depth: int = 0) -> str:
     for p, vals in n.props.items():
         texts = [cell_text(v, values, depth + 1) for v in vals]
         parts.append(f"{local(p)}: {' | '.join(t for t in texts if t)}")
+    if not parts and not n.bnode:
+        return n.id   # only its type is known: the address is all there is to show
     return "{" + "; ".join(parts) + "}"
 
 
