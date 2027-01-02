@@ -101,6 +101,14 @@ component with its own shape (`sh:node`) flattens into sub-columns
 (`Contact line system / Energy supply system`). In the dialog, *Choose
 columns…* picks a subset per class.
 
+The period in which an element is valid is two columns, **Valid from** and **Valid until**, with the first and
+the last day as `2027-01-01`: real dates in Excel and GeoPackage, text before 1900 in Excel. A side that RINF
+leaves open is empty. Where a dataset gives only a date and time, such as Austria's `1999-12-31T22:00:00+00:00`
+(local midnight in UTC), it is the day of the nearest midnight. The RDF formats keep what the dataset says.
+
+A component without a shape of its own is one cell with its properties as text, without those that have a column
+of their own: **Net reference** does not repeat the geometry of `Net reference / Geometry / WKT`.
+
 ```turtle
 xp:full a atlas:ExportProfile ; atlas:key "full" ; rdfs:label "Full RINF" ; atlas:order 20 .
 

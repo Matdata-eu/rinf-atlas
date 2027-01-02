@@ -150,6 +150,7 @@ def test_generated_profile_loads_and_flattens(store, tmp_path):
     keys = {c.key for c in op.leaves()}
     assert {"opName", "uopid", "opType"} <= keys
     assert "inCountry" in keys, "properties of the era:InfrastructureElement shape are inherited"
+    assert {"validity.hasBeginning.inXSDDate", "validity.hasEnd.inXSDDate"} <= keys and "validity" not in keys
     name = next(c for c in op.leaves() if c.key == "opName")
     assert name.rinf == "1.2.0.0.0.1" and name.path == [ERA + "opName"]
     track = full.classes[ERA + "RunningTrack"]
@@ -312,3 +313,94 @@ def test_rows_per_value_and_rdf_have_the_codes_that_the_dataset_describes(descri
         out = io.BytesIO()
         write_rdf(_Job(st, profiles, fmt), out, 1)
         assert all(c in out.getvalue().decode() for c in ("concepts/DEU", "concepts/unnamed", "concepts/AC")), fmt
+
+
+TIME = "http://www.w3.org/2006/time#"
+
+
+@pytest.fixture(scope="module")
+def periods(tmp_path_factory) -> list:
+    """The bundled profile's columns of a period and the net reference."""
+    (folder := tmp_path_factory.mktemp("days")).joinpath("p.ttl").write_text(f"""PREFIX atlas: <https://rinf-atlas.matdata.eu/ns#>
+PREFIX xp: <http://ex/> PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX era: <{ERA}> PREFIX time: <{TIME}>
+PREFIX gsp: <http://www.opengis.net/ont/geosparql#> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+xp:p a atlas:ExportProfile ; atlas:key "full" .
+xp:Tunnel a sh:NodeShape ; atlas:profile xp:p ; sh:targetClass era:Tunnel ; sh:property
+  [ sh:path era:netReference ; sh:order 1 ], [ sh:path ( era:netReference gsp:hasGeometry gsp:asWKT ) ; sh:order 2 ],
+  [ sh:path ( era:validity time:hasBeginning time:inXSDDate ) ; rdfs:label "Valid from" ; sh:order 3 ],
+  [ sh:path ( era:validity time:hasEnd time:inXSDDate ) ; rdfs:label "Valid until" ; sh:order 4 ] .
+""", encoding="utf-8")
+    return load_profiles(folder)
+
+
+def _tunnel(rest: str) -> ox.Store:
+    st = ox.Store()
+    st.load(f"""PREFIX era: <{ERA}> PREFIX time: <{TIME}> PREFIX gsp: <http://www.opengis.net/ont/geosparql#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> <http://ex/t> a era:Tunnel . {rest}""".encode(),
+            format=ox.RdfFormat.TURTLE, to_graph=ox.NamedNode(GRAPH))
+    return st
+
+
+def _period(begin: str = "", end: str = "") -> ox.Store:
+    return _tunnel("<http://ex/t> era:validity <http://ex/v> . <http://ex/v> a time:Interval ."
+                   + (f"<http://ex/v> time:hasBeginning <http://ex/b> . <http://ex/b> a time:Instant ; {begin} ." if begin else "")
+                   + (f"<http://ex/v> time:hasEnd <http://ex/e> . <http://ex/e> a time:Instant ; {end} ." if end else ""))
+
+
+DATE, STAMP = 'time:inXSDDate "{}"^^xsd:date', 'time:inXSDDateTimeStamp "{}"^^xsd:dateTimeStamp'
+
+
+@pytest.mark.parametrize(("st", "days"), [
+    (_period(DATE.format("2017-11-17"), DATE.format("2078-12-31")), ("2017-11-17", "2078-12-31")),
+    (_period(DATE.format("2024-04-26-00:00"), DATE.format("2099-12-31-00:00")), ("2024-04-26", "2099-12-31")),
+    # local midnight in UTC is the evening before the day it stands for, also next to a date
+    (_period(STAMP.format("1999-12-31T22:00:00+00:00")), ("2000-01-01", "")),
+    (_period(DATE.format("2027-01-01") + " ; " + STAMP.format("2026-12-31T23:00:00+00:00")), ("2027-01-01", "")),
+    (_period(), ("", "")),
+    (_tunnel(""), ("", "")),
+], ids=["both", "with a time zone", "only a date-time", "a date and a date-time", "without days", "without a period"])
+@pytest.mark.parametrize("fmt", ["csv", "geojson", "gpkg"])
+def test_a_period_is_two_days(periods, tmp_path, st, days, fmt):
+    row = _table(_Job(st, periods, fmt), tmp_path)
+    assert (row["validity.hasBeginning.inXSDDate"] or "", row["validity.hasEnd.inXSDDate"] or "") == days
+    assert not any(v and "{" in v for v in row.values())
+
+
+def test_the_days_are_dates_in_excel_and_geopackage(periods, tmp_path):
+    st = _period(DATE.format("2017-11-17"), DATE.format("1899-12-31"))
+    write_xlsx(_Job(st, periods, "xlsx"), tmp_path / "x.xlsx", 1)
+    with zipfile.ZipFile(tmp_path / "x.xlsx") as z:
+        row = z.read("xl/worksheets/sheet2.xml").decode().split("</row>")[1]
+        assert 'formatCode="yyyy\\-mm\\-dd"' in z.read("xl/styles.xml").decode().replace("yyyy-mm-dd", "yyyy\\-mm\\-dd")
+    assert "<v>43056</v>" in row  # days since 1899-12-30
+    assert "1899-12-31" in row    # Excel has no such date: text
+    write_gpkg(_Job(st, periods, "gpkg"), tmp_path / "x.gpkg", 1)
+    con = sqlite3.connect(tmp_path / "x.gpkg")
+    types = {r[1]: r[2] for r in con.execute("PRAGMA table_info(tunnel)")}
+    con.close()
+    assert types["validity_hasBeginning_inXSDDate"] == types["validity_hasEnd_inXSDDate"] == "DATE"
+
+
+def test_a_net_reference_does_not_repeat_the_geometry(periods, tmp_path):
+    geo = '<http://ex/t> era:netReference <http://ex/n> . <http://ex/n> a era:NetPointReference ; gsp:hasGeometry <http://ex/g> . ' \
+          '<http://ex/g> a gsp:Geometry ; gsp:asWKT "POINT (1 2)"^^gsp:wktLiteral . '
+    row = _table(_Job(_tunnel(geo), periods, "csv"), tmp_path)
+    assert (row["netReference"], row["netReference.hasGeometry.asWKT"]) == ("", "POINT (1 2)")
+    # what no other column has, such as the position in kilometres, stays
+    st = _tunnel(geo + "<http://ex/n> era:hasLrsCoordinate <http://ex/c> . <http://ex/c> a era:C ; era:offsetFromKilometricPost 85 .")
+    row = _table(_Job(st, periods, "csv"), tmp_path)
+    assert row["netReference"] == "{hasLrsCoordinate: {offsetFromKilometricPost: 85}}"
+
+
+def test_rdf_keeps_the_whole_period(periods):
+    st = _period(DATE.format("2024-04-26-00:00"), DATE.format("2099-12-31-00:00"))
+    out = io.BytesIO()
+    write_rdf(_Job(st, periods, "nt"), out, 1)
+    assert "2024-04-26-00:00" in out.getvalue().decode() and "hasEnd" in out.getvalue().decode()
+
+
+def test_every_class_of_the_bundled_profile_has_the_days():
+    full = next(p for p in load_profiles(Path(__file__).resolve().parents[2] / "shapes" / "export") if p.key == "full")
+    for c in full.classes.values():
+        found = [(x.label, x.datatype) for x in c.leaves() if x.path[0] == ERA + "validity"]
+        assert found == [(label, "http://www.w3.org/2001/XMLSchema#date") for label in ("Valid from", "Valid until")], c.label
