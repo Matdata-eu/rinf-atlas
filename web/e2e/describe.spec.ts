@@ -88,3 +88,27 @@ test('Describe says Loading while it waits', async ({ page, errors: _ }) => {
   answer();
   await expect(table(page)).toContainText('triples');
 });
+
+test('the full describe page has the same outgoing triples as the Describe tab', async ({ page, errors: _ }) => {
+  const section = (await (await page.request.get('/tt/prod/tiles/features?collection=section-of-line&limit=1')).json()).features[0].iri as string;
+  await openApp(page, `sel=${section}&tab=describe`);
+  const link = page.locator('#detail').getByRole('link', { name: /Full describe/ });
+  const shown = async () => Number(/^([\d,]+) triples?$/.exec(await table(page).locator('p').first().innerText())![1].replace(',', ''));
+
+  // of the section, and of the operational point that its list leads to
+  const point = table(page).locator('tr', { hasText: 'era:opStart' }).locator('.iri-btn').last();
+  for (const follow of [false, true]) {
+    if (follow) {
+      const iri = (await point.getAttribute('title'))!;
+      await point.click();
+      await expect(here(page)).toHaveAttribute('title', iri);
+    }
+    await expect(table(page).locator('p').first()).toHaveText(/^[\d,]+ triples?$/);
+    const n = await shown();
+    expect(n).toBeGreaterThan(0);
+    const full = await page.context().newPage();
+    await full.goto((await link.getAttribute('href'))!);
+    await expect(full.getByRole('tab', { name: /^All properties/ })).toHaveText(`All properties${n}`);
+    await full.close();
+  }
+});
